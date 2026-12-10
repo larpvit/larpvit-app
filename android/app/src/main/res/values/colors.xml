@@ -1,0 +1,4 @@
+<resources>
+    <!-- The day paper, so a launch shows no white before the app draws. -->
+    <color name="paper">#EFE8DA</color>
+</resources>

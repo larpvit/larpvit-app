@@ -1,0 +1,3 @@
+Indoor floor plans for TT, SJT and PRP: Atlas by VinnovateIT, as served by Jeman's vit-map
+(https://vit-map.vercel.app), used with permission. The room index ships here so a venue can be
+found offline; each building's plan is fetched the first time it's opened and kept on the phone.

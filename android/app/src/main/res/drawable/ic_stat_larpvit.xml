@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Status-bar icon: the paper cut's three strips as a white silhouette, from the Logo's 96 units. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="24dp"
+    android:viewportWidth="24" android:viewportHeight="24">
+    <group android:translateX="-2.28" android:translateY="-0.88" android:scaleX="0.28" android:scaleY="0.28">
+        <group android:rotation="-4" android:pivotX="33" android:pivotY="43">
+            <path android:fillColor="#FFFFFFFF" android:pathData="M22,10h22v66h-22z" />
+        </group>
+        <group android:rotation="3" android:pivotX="52" android:pivotY="71">
+            <path android:fillColor="#FFFFFFFF" android:pathData="M24,60h56v22h-56z" />
+        </group>
+        <group android:rotation="9" android:pivotX="63" android:pivotY="29">
+            <path android:fillColor="#FFFFFFFF" android:pathData="M50,16h26v26h-26z" />
+        </group>
+    </group>
+</vector>

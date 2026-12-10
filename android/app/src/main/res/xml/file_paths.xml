@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Only the downloads folder (to open or share a file), a downloaded update (to Android's installer), your points' files (to open or share them) and exports are ever handed to another app. -->
+<paths>
+    <files-path name="vtop" path="vtop-files/" />
+    <files-path name="updates" path="updates/" />
+    <files-path name="points" path="points/" />
+    <cache-path name="exports" path="exports/" />
+</paths>

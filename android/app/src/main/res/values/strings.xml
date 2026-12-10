@@ -1,0 +1,10 @@
+<resources>
+    <string name="widget_name">Now · Snap</string>
+    <string name="widget_description">Your class now or next. Snap the board into it.</string>
+    <string name="attendance_widget_name">Attendance</string>
+    <string name="attendance_widget_description">Overall, and the courses near the line.</string>
+    <string name="tile_snap">Snap the board</string>
+    <string name="tile_point">Add a point</string>
+    <string name="shortcut_snap">Snap the board</string>
+    <string name="shortcut_point">Add a point</string>
+</resources>

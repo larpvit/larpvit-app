@@ -1,0 +1,4 @@
+<resources>
+    <!-- The night paper, so a dark launch shows no light flash. -->
+    <color name="paper">#111112</color>
+</resources>

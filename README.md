@@ -1,0 +1,122 @@
+<div align="center">
+
+<img src="docs/assets/banner.svg" alt="larpVIT: VTOP, printed in two inks" width="100%">
+
+<br>
+
+[![Latest release](https://img.shields.io/github/v/release/larpvit/larpvit-app?label=release&labelColor=26262A&color=D44A3F)](https://github.com/larpvit/larpvit-app/releases/latest)
+[![Downloads](https://img.shields.io/github/downloads/larpvit/larpvit-app/total?label=downloads&labelColor=26262A&color=B77167)](https://github.com/larpvit/larpvit-app/releases)
+[![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-8A8780?labelColor=26262A)](LICENSE)
+
+**[Get larpVIT →](https://github.com/larpvit/larpvit-app/releases/latest)**
+<br>
+<sub>Android 8+ · Windows · macOS · Linux · only from releases</sub>
+
+<br><br>
+
+<img src="docs/screenshots/today.png" alt="Today" width="15.5%">
+<img src="docs/screenshots/attendance.png" alt="Attendance" width="15.5%">
+<img src="docs/screenshots/week.png" alt="Week" width="15.5%">
+<img src="docs/screenshots/month.png" alt="Month" width="15.5%">
+<img src="docs/screenshots/map.png" alt="Campus map" width="15.5%">
+<img src="docs/screenshots/campus.png" alt="Campus" width="15.5%">
+
+</div>
+
+<br>
+
+```
+01 ─ TODAY ──────────────────────────────────────────────────────────
+```
+
+**One screen, read at a glance.** Your attendance, the class at risk, the next room and what's due this week. Pin the tiles you use and set your own picture.
+
+```
+02 ─ ATTENDANCE ─────────────────────────────────────────────────────
+```
+
+**The 75% maths, done for you.** How many you can skip or must attend, a strip of every day on VTOP, and what a leave would cost. Mark a class you were at, or an OD, and it counts straight away while VTOP catches up.
+
+```
+03 ─ STUDY ──────────────────────────────────────────────────────────
+```
+
+**Marks, grades, CGPA and notes.** Embedded courses get one grade for theory and lab. Keep a one-line point in any class (a reminder, a photo or a file), all gathered in a Notes library you can share as a PDF.
+
+```
+04 ─ WEEK ───────────────────────────────────────────────────────────
+```
+
+**Day, grid or month.** Tap a day for its classes and the points you kept. Skip mode shows what missing a day does to each course before you miss it. Free time with friends by QR code, and FFCS for next semester.
+
+```
+05 ─ CAMPUS ─────────────────────────────────────────────────────────
+```
+
+**A map you'd actually look at.** Every block in 2.5D, lit windows at night, halftone shade and trees, and a walk to your next room. The mess menu with each meal's hours, hostel requests, circulars, clubs and faculty.
+
+```
+06 ─ YOURS ──────────────────────────────────────────────────────────
+```
+
+**Two inks, your pick.** Accent colours, day on cream paper or night on near-black, bigger text and higher contrast, the same on every screen.
+
+<br>
+
+## Private by design
+
+Your password and data stay on your device, encrypted. No server, no account, no analytics. Nothing changes on VTOP until you've seen it whole and confirmed, and payments and registration are never touched. Signing out erases everything. [The security model →](docs/06-security-and-encryption.md)
+
+<details>
+<summary><b>Installing on a phone</b></summary>
+<br>
+
+Open the APK and allow installs from your browser when Android asks. After that, larpVIT offers new versions itself.
+
+On OnePlus, Oppo, Realme and Xiaomi phones, let it run in the background (Settings → Sync) so reminders arrive.
+
+</details>
+
+<details>
+<summary><b>Installing on a computer</b></summary>
+<br>
+
+The installers aren't signed with a paid certificate, so your system warns you the first time.
+
+- **Windows**: run the `-setup.exe`. On SmartScreen, choose More info, then Run anyway.
+- **macOS**: drag larpVIT from the `.dmg` to Applications, then right-click it and choose Open.
+- **Linux**: install the `.deb`, or make the `.AppImage` executable. It needs a keyring such as GNOME Keyring.
+
+Closing the window leaves larpVIT in the tray, so syncs and reminders carry on. `Ctrl K` searches everything, `1`–`5` switch tabs, `N` keeps a point and `M` opens the map.
+
+</details>
+
+<details>
+<summary><b>Building from source</b></summary>
+<br>
+
+Android needs JDK 17 and the Android SDK (API 35):
+
+```bash
+cd android && ./gradlew assembleDebug
+```
+
+Desktop is [Tauri](https://tauri.app), so it needs Rust and Node:
+
+```bash
+cd desktop && npm ci && npx tauri build
+```
+
+The captcha model and slot timetable aren't in this repository, so a build from source runs but can't sign in. See [the captcha solver](docs/05-captcha-solver.md) and [VTOP's endpoints](docs/04-vtop-api-reference.md).
+
+</details>
+
+<br>
+
+<div align="center">
+<sub>
+Campus map by <a href="https://www.linkedin.com/in/jemankalita/">Jeman</a> (MIT) · map data © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors · faculty reviews from <a href="https://no8am.site">No8AM</a> · IBM Plex Mono (OFL)
+<br>
+<a href="LICENSE">Apache-2.0</a> · not affiliated with VIT · <a href="https://github.com/larpvit/larpvit-app/issues">issues and ideas</a>
+</sub>
+</div>

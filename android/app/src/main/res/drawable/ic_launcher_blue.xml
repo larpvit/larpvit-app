@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Made from the paper-cut Logo's numbers (design/Logo.kt): don't edit by hand. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <group android:translateX="20.4" android:translateY="20.4" android:scaleX="0.7" android:scaleY="0.7">
+        <group android:rotation="-4" android:pivotX="33" android:pivotY="43">
+            <path android:fillColor="#ECEAE4" android:pathData="M22,10h22v66h-22z" />
+        </group>
+        <group android:rotation="3" android:pivotX="52" android:pivotY="71">
+            <path android:fillColor="#5A86D0" android:pathData="M24,60h56v22h-56z" />
+        </group>
+        <group android:rotation="9" android:pivotX="63" android:pivotY="29">
+            <path android:fillColor="#7A8FB0" android:pathData="M50,16h26v26h-26z" />
+        </group>
+        <path android:fillColor="#ECEAE4" android:fillAlpha="0.55" android:pathData="M51.1,18a0.9,0.9 0 1,0 1.8,0a0.9,0.9 0 1,0 -1.8,0zM55.1,18a0.9,0.9 0 1,0 1.8,0a0.9,0.9 0 1,0 -1.8,0zM59.1,18a0.9,0.9 0 1,0 1.8,0a0.9,0.9 0 1,0 -1.8,0zM63.1,18a0.9,0.9 0 1,0 1.8,0a0.9,0.9 0 1,0 -1.8,0zM67.1,18a0.9,0.9 0 1,0 1.8,0a0.9,0.9 0 1,0 -1.8,0zM71.1,18a0.9,0.9 0 1,0 1.8,0a0.9,0.9 0 1,0 -1.8,0zM53.1,22a0.9,0.9 0 1,0 1.8,0a0.9,0.9 0 1,0 -1.8,0zM57.1,22a0.9,0.9 0 1,0 1.8,0a0.9,0.9 0 1,0 -1.8,0zM61.1,22a0.9,0.9 0 1,0 1.8,0a0.9,0.9 0 1,0 -1.8,0zM65.1,22a0.9,0.9 0 1,0 1.8,0a0.9,0.9 0 1,0 -1.8,0zM69.1,22a0.9,0.9 0 1,0 1.8,0a0.9,0.9 0 1,0 -1.8,0zM73.1,22a0.9,0.9 0 1,0 1.8,0a0.9,0.9 0 1,0 -1.8,0zM51.1,26a0.9,0.9 0 1,0 1.8,0a0.9,0.9 0 1,0 -1.8,0zM55.1,26a0.9,0.9 0 1,0 1.8,0a0.9,0.9 0 1,0 -1.8,0zM59.1,26a0.9,0.9 0 1,0 1.8,0a0.9,0.9 0 1,0 -1.8,0zM63.1,26a0.9,0.9 0 1,0 1.8,0a0.9,0.9 0 1,0 -1.8,0zM67.1,26a0.9,0.9 0 1,0 1.8,0a0.9,0.9 0 1,0 -1.8,0zM71.1,26a0.9,0.9 0 1,0 1.8,0a0.9,0.9 0 1,0 -1.8,0zM53.1,30a0.9,0.9 0 1,0 1.8,0a0.9,0.9 0 1,0 -1.8,0zM57.1,30a0.9,0.9 0 1,0 1.8,0a0.9,0.9 0 1,0 -1.8,0zM61.1,30a0.9,0.9 0 1,0 1.8,0a0.9,0.9 0 1,0 -1.8,0zM65.1,30a0.9,0.9 0 1,0 1.8,0a0.9,0.9 0 1,0 -1.8,0zM69.1,30a0.9,0.9 0 1,0 1.8,0a0.9,0.9 0 1,0 -1.8,0zM73.1,30a0.9,0.9 0 1,0 1.8,0a0.9,0.9 0 1,0 -1.8,0zM51.1,34a0.9,0.9 0 1,0 1.8,0a0.9,0.9 0 1,0 -1.8,0zM55.1,34a0.9,0.9 0 1,0 1.8,0a0.9,0.9 0 1,0 -1.8,0zM59.1,34a0.9,0.9 0 1,0 1.8,0a0.9,0.9 0 1,0 -1.8,0zM63.1,34a0.9,0.9 0 1,0 1.8,0a0.9,0.9 0 1,0 -1.8,0zM67.1,34a0.9,0.9 0 1,0 1.8,0a0.9,0.9 0 1,0 -1.8,0zM71.1,34a0.9,0.9 0 1,0 1.8,0a0.9,0.9 0 1,0 -1.8,0zM53.1,38a0.9,0.9 0 1,0 1.8,0a0.9,0.9 0 1,0 -1.8,0zM57.1,38a0.9,0.9 0 1,0 1.8,0a0.9,0.9 0 1,0 -1.8,0zM61.1,38a0.9,0.9 0 1,0 1.8,0a0.9,0.9 0 1,0 -1.8,0zM65.1,38a0.9,0.9 0 1,0 1.8,0a0.9,0.9 0 1,0 -1.8,0zM69.1,38a0.9,0.9 0 1,0 1.8,0a0.9,0.9 0 1,0 -1.8,0zM73.1,38a0.9,0.9 0 1,0 1.8,0a0.9,0.9 0 1,0 -1.8,0z" />
+    </group>
+</vector>
