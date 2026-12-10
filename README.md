@@ -115,7 +115,7 @@ The captcha model and slot timetable aren't in this repository, so a build from 
 
 <div align="center">
 <sub>
-Campus map by <a href="https://www.linkedin.com/in/jemankalita/">Jeman</a> (MIT) · map data © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors · faculty reviews from <a href="https://no8am.site">No8AM</a> · IBM Plex Mono (OFL)
+Campus map by <a href="https://www.linkedin.com/in/jemankalita/">Jeman</a> (MIT) · indoor plans from Atlas by VinnovateIT · map data © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors · faculty reviews from <a href="https://no8am.site">No8AM</a> · IBM Plex Mono (OFL)
 <br>
 <a href="LICENSE">Apache-2.0</a> · not affiliated with VIT · <a href="https://github.com/larpvit/larpvit-app/issues">issues and ideas</a>
 </sub>
