@@ -69,9 +69,10 @@ class FacultyBook(val faculty: List<ReviewedFaculty>, val snapshotAt: String = "
     private val byId = faculty.associateBy { it.id }
     private val byEmpId = faculty.filter { it.empId.isNotBlank() }.associateBy { it.empId.trim().uppercase() }
 
-    // VTOP here is Vellore's. A name two Vellore teachers share finds neither: no rating beats the wrong teacher's.
-    private val byName = faculty.filter { it.campus == "vellore" }.groupBy { facultyMatchKey(it.name) }
-        .filterValues { it.size == 1 }.mapValues { it.value.single() }
+    // Names only within your campus. A name two teachers there share finds neither: no rating beats the wrong teacher's.
+    private val byName = faculty.groupBy { it.campus }.mapValues { (_, l) ->
+        l.groupBy { facultyMatchKey(it.name) }.filterValues { it.size == 1 }.mapValues { it.value.single() }
+    }
 
     // Built here, off the main thread, so typing in the search stays quick.
     private val haystacks = faculty.associate { f ->
@@ -81,8 +82,8 @@ class FacultyBook(val faculty: List<ReviewedFaculty>, val snapshotAt: String = "
     fun byId(id: String): ReviewedFaculty? = byId[id]
 
     /** A VTOP teacher: by employee id if No8AM has it, else by a name only one teacher has. */
-    fun find(empId: String?, name: String): ReviewedFaculty? =
-        empId?.trim()?.uppercase()?.let { byEmpId[it] } ?: byName[facultyMatchKey(name)]
+    fun find(empId: String?, name: String, campus: String = "vellore"): ReviewedFaculty? =
+        empId?.trim()?.uppercase()?.let { byEmpId[it] } ?: byName[campus]?.get(facultyMatchKey(name))
 
     /** Most reviewed first. With no [query], only teachers who have reviews. */
     fun search(query: String, campus: String): List<ReviewedFaculty> {

@@ -218,6 +218,12 @@ private sealed interface Pick {
 @Composable
 internal fun MapTab(snapshot: Snapshot, onBack: (() -> Unit)? = null) {
     val repo = LocalRepo.current
+    val campus = repo.state.value.campus
+    // Nothing links here on a campus with no map; a stray route just goes back.
+    if (!campus.hasMap) {
+        LaunchedEffect(Unit) { onBack?.invoke() }
+        return
+    }
     val st by repo.maps.state.collectAsState()
     LaunchedEffect(Unit) { repo.maps.ensure() }
     val map = st.map
@@ -561,24 +567,14 @@ private fun MapScreen(scene: Scene, snapshot: Snapshot, onBack: (() -> Unit)?) {
             )
         }
         val glMesh = mesh
+        // The GPU map draws from the overlay's draw below, so map and pins land in the same frame.
+        var glView by remember { mutableStateOf<MapGlView?>(null) }
         if (glMesh != null) {
             androidx.compose.runtime.key(glMesh, inks) {
-                val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
-                var view by remember { mutableStateOf<MapGlView?>(null) }
-                androidx.compose.runtime.DisposableEffect(lifecycle, view) {
-                    val v = view
-                    val obs = androidx.lifecycle.LifecycleEventObserver { _, e ->
-                        if (e == androidx.lifecycle.Lifecycle.Event.ON_PAUSE) v?.onPause()
-                        if (e == androidx.lifecycle.Lifecycle.Event.ON_RESUME) v?.onResume()
-                    }
-                    lifecycle.addObserver(obs)
-                    onDispose { lifecycle.removeObserver(obs) }
-                }
                 androidx.compose.ui.viewinterop.AndroidView(
-                    factory = { MapGlView(it, glMesh, painter, inks, density).also { v -> view = v } },
+                    factory = { MapGlView(it, glMesh, painter, inks, density).also { v -> glView = v } },
                     modifier = Modifier.fillMaxSize(),
-                    // Reads the camera and the selection itself, so a move redraws the map without recomposing the screen.
-                    update = { v -> v.show(camera.copy(tilt = tiltAnim.value), overlay(false)) },
+                    onRelease = { v -> if (glView === v) glView = null },
                 )
             }
         }
@@ -624,6 +620,7 @@ private fun MapScreen(scene: Scene, snapshot: Snapshot, onBack: (() -> Unit)?) {
         ) {
             val o = overlay(true)
             val cam = camera.copy(tilt = tiltAnim.value)
+            if (glMesh != null) glView?.render(cam, overlay(false))
             drawIntoCanvas {
                 val c = it.nativeCanvas
                 if (glMesh == null) painter.drawStatic(c, size.width, size.height, cam, o)
@@ -1303,7 +1300,7 @@ internal fun MapChip(venue: String, modifier: Modifier = Modifier, label: String
         modifier
             .clip(shape)
             .border(1.5.dp, inks.text, shape)
-            .feltClickable(role = Role.Button, onClickLabel = "Show on the map") { nav.showOnMap(repo, venue) }
+            .then(if (repo.state.value.campus.hasMap) Modifier.feltClickable(role = Role.Button, onClickLabel = "Show on the map") { nav.showOnMap(repo, venue) } else Modifier)
             .padding(start = 7.dp, end = 10.dp, top = 4.dp, bottom = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

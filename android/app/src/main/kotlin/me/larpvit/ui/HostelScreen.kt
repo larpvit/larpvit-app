@@ -206,7 +206,7 @@ private fun MessCard() {
     }
     if (m?.open == true) InkText("Changing your mess happens on VTOP.", style = RisoType.small.copy(color = LocalInks.current.rule), modifier = Modifier.padding(top = 6.dp))
     val nav = LocalNav.current
-    me.larpvit.design.InkButton("Mess menu", { nav.go(Route.MessMenu) }, quiet = true, fillWidth = true, modifier = Modifier.fillMaxWidth().padding(top = 10.dp))
+    if (repo.state.value.campus.hasMess) me.larpvit.design.InkButton("Mess menu", { nav.go(Route.MessMenu) }, quiet = true, fillWidth = true, modifier = Modifier.fillMaxWidth().padding(top = 10.dp))
 }
 
 @Composable

@@ -72,12 +72,26 @@ const Grades = {
   },
 };
 
-function parseSlots(text) {
-  const map = new Map();
+/** A slot table: a lab pair it only lists as halves (L17+L18, a break apart) reads as both halves. */
+class SlotMap extends Map {
+  get(slot) {
+    const whole = super.get(slot);
+    if (whole || !slot.includes("+")) return whole;
+    const halves = slot.split("+").flatMap((x) => super.get(x) || []);
+    return halves.length ? halves : undefined;
+  }
+}
+
+/** Your campus's slot table: lines above any `[campus]` header are Vellore's. */
+function parseSlots(text, campus = "vellore") {
+  const map = new SlotMap();
+  let section = "vellore";
   for (const raw of (text || "").split("\n")) {
     const line = raw.trim();
     if (!line || line.startsWith("#")) continue;
-    const [slot, ...fields] = line.split(" ");
+    if (line.startsWith("[") && line.endsWith("]")) { section = line.slice(1, -1).trim().toLowerCase(); continue; }
+    if (section !== campus) continue;
+    const [slot, ...fields] = line.split(" ").filter(Boolean);
     const mins = (t) => Number(t.slice(0, 2)) * 60 + Number(t.slice(2));
     map.set(slot, fields.map((f) => {
       const [day, range] = f.split(":");

@@ -362,7 +362,7 @@ private fun PinnedRow(look: Look, hold: () -> Unit) {
     }
     Spacer(Modifier.height(8.dp))
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        val pins = look.pins.mapNotNull(::pinOf).take(me.larpvit.data.Pins.Max)
+        val pins = homePins(look.pins, repo.state.value.campus).take(me.larpvit.data.Pins.Max)
         pins.forEach { p -> PinButton(p.icon, p.label, { p.open(nav, repo) }, Modifier.weight(1f), onLongClick = hold) }
         if (pins.size < me.larpvit.data.Pins.Max) {
             PinButton(RisoIcon.Plus, "Add", { nav.go(Route.EditHome) }, Modifier.weight(1f))

@@ -32,8 +32,10 @@ class FacultyReviewsTest {
         assertNull(book.find(null, "Ravi S"))
     }
 
-    @Test fun `a name is only matched in Vellore`() {
+    @Test fun `a name is only matched on your campus`() {
         assertNull(book.find(null, "Meena K"))
+        assertEquals("4", book.find(null, "Meena K", "chennai")?.id)
+        assertNull(book.find(null, "RAMAN ASHA", "chennai"))
     }
 
     @Test fun `blank search lists only reviewed teachers on the campus`() {

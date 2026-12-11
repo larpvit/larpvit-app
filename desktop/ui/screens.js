@@ -102,7 +102,7 @@ function todayPicture(s, opts = {}) {
 }
 
 function mapButton(venue) {
-  return button(venue, () => go("map", { find: venue }));
+  return here().map ? button(venue, () => go("map", { find: venue })) : h("span.mono", null, venue);
 }
 
 const courseName = (n) => n;
@@ -189,7 +189,7 @@ function screenHome(s) {
           h("div.strong", { style: { fontSize: "1.2rem" } }, slot.course.courseName),
           small([slot.isLab ? "Lab" : "Theory", `ends ${Dates.clock(slot.meeting.end)}`, keptNext ? `${keptNext} kept` : null].filter(Boolean).join(" · ")),
           h("div.grow"),
-          slot.course.venue ? h("div", { style: { marginTop: "10px" } }, h("span.linkish", { role: "button", tabindex: "0", onclick: (e) => { e.stopPropagation(); go("map", { find: slot.course.venue }); } }, `Find ${slot.course.venue} →`)) : null))
+          slot.course.venue && here().map ? h("div", { style: { marginTop: "10px" } }, h("span.linkish", { role: "button", tabindex: "0", onclick: (e) => { e.stopPropagation(); go("map", { find: slot.course.venue }); } }, `Find ${slot.course.venue} →`)) : null))
         : h("div.tile", null, h("div.tilebody", null, h("div.label", null, "Classes"), h("div.display", { style: { fontSize: "2.4rem", marginTop: "10px" } }, "None ahead"), small(s.timetable.length ? "Nothing in the next three weeks." : `No timetable for ${s.semester.name} yet.`))),
       h("div.side2", null,
         tile("", () => go("academics", { tab: 1 }), `${due.length} due this week`, h("div.tilebody", null, h("div.display", { style: { fontSize: "2.6rem" } }, String(due.length)), h("div.grow"), h("div.label", null, "Due this week"))),
@@ -203,8 +203,8 @@ function screenHome(s) {
     kept,
 
     h("div.hubhead", null, h("h2", null, "Pinned")),
-    h("div.hub", null, [["Mess", "food", "mess"], ["Leave", "leave", "leave"], ["Marks", "marks", "academics", { tab: 0 }], ["Map", "map", "map"], ["Notes", "note", "notes"], ["Exam board", "calendar", "examboard"]]
-      .map(([t, ic, r, a]) => tile(".small", () => go(r, a), t, icon(ic), h("span", null, t)))),
+    h("div.hub", null, [here().mess ? ["Mess", "food", "mess"] : ["Library", "book", "library"], ["Leave", "leave", "leave"], ["Marks", "marks", "academics", { tab: 0 }], here().map ? ["Map", "map", "map"] : null, ["Notes", "note", "notes"], ["Exam board", "calendar", "examboard"]]
+      .filter(Boolean).map(([t, ic, r, a]) => tile(".small", () => go(r, a), t, icon(ic), h("span", null, t)))),
 
     serious.length || pending.length || open.length || s.feeds.proctorNote ? [h("h2", null, "From VTOP"), h("div.index", null,
       serious.map((r) => h("div.indexrow", null, h("div.indexhead", { style: { cursor: "default" } }, h("span.label.accent", { style: { width: "110px" } }, "Remark"), h("div.grow.strong", null, `${r.name}: ${r.remark}`)))),
@@ -388,7 +388,7 @@ function facultyBody(s, args, people) {
           f ? small([f.designation, [f.department, f.school].filter(Boolean).join(", ")].filter(Boolean).join(" · ")) : null,
           h("div.row.wrap", { style: { marginTop: "5px" } },
             ratingLink(f?.empId, who),
-            f?.cabin ? button(`Cabin ${f.cabin}`, () => go("map", { find: f.cabin })) : null,
+            f?.cabin && here().map ? button(`Cabin ${f.cabin}`, () => go("map", { find: f.cabin })) : null,
             f?.email ? button(f.email, () => api("open_link", { url: `mailto:${f.email}` })) : null));
       }))));
     if (!found.length) list.replaceChildren(empty(`None of your courses match "${q}".`));
@@ -397,7 +397,7 @@ function facultyBody(s, args, people) {
   const person = (p) => {
     const get = (w) => p.fields.find(([k]) => k.toLowerCase().includes(w))?.[1] || "";
     return h("div.card", null, label(p.role), h("div.strong", null, titleCase(get("name"))), small(get("designation")),
-      h("div.row.wrap", { style: { marginTop: "5px" } }, get("cabin") ? button(`Cabin ${get("cabin")}`, () => go("map", { find: get("cabin") })) : null, get("mail") ? button(get("mail"), () => api("open_link", { url: `mailto:${get("mail")}` })) : null));
+      h("div.row.wrap", { style: { marginTop: "5px" } }, get("cabin") && here().map ? button(`Cabin ${get("cabin")}`, () => go("map", { find: get("cabin") })) : null, get("mail") ? button(get("mail"), () => api("open_link", { url: `mailto:${get("mail")}` })) : null));
   };
   return [
     h("input.field", { placeholder: "Course, code or any teacher", "aria-label": "Search faculty", value: q, oninput: (e) => { q = e.target.value; draw(); }, style: { marginBottom: "12px" } }),

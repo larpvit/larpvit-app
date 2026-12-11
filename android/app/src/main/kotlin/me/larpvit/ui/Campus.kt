@@ -96,7 +96,8 @@ internal fun CampusTab(state: UiState, snapshot: Snapshot) {
     TabColumn {
         TabTitle("Campus")
         Spacer(Modifier.height(14.dp))
-        Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (!state.campus.hasMap) LibraryTile(state.campus)
+        else Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             val meal = remember(state.alertPrefs.mess) { nextMeal(state.alertPrefs.mess) }
             val mess = Messes.of(state.alertPrefs.mess)
             Tile(
@@ -143,6 +144,21 @@ internal fun CampusTab(state: UiState, snapshot: Snapshot) {
         LinkRow("Proctor, HOD, dean", campus.proctor?.name?.let(::titleCase)) { nav.go(Route.People) }
         LinkRow("Faculty projects", snapshot.feeds.projects.size.takeIf { it > 0 }?.let { "$it open" }) { nav.go(Route.Projects) }
         LinkRow("Free with friends", null) { nav.go(Route.Friends) }
+    }
+}
+
+/** The library's catalogue, for a campus whose catalogue is open: find a book, see if it's on the shelf. */
+@Composable
+private fun LibraryTile(campus: me.larpvit.vtop.Campus) {
+    if (campus.library == null) return
+    val nav = LocalNav.current
+    val inks = LocalInks.current
+    Tile(Modifier.fillMaxWidth(), onClick = { nav.go(Route.Library) }, description = "Library: search the catalogue and see what's on the shelf") {
+        Mono("Library", color = inks.a)
+        Spacer(Modifier.height(8.dp))
+        Figure("Find a book", 26.sp)
+        Spacer(Modifier.height(8.dp))
+        Mono("Search →")
     }
 }
 

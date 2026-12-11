@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  VIT Chennai's VTOP and library send their certificate without Sectigo's intermediate,
+  which browsers fetch for themselves and Android doesn't. The intermediate ships here
+  (res/raw, from crt.sectigo.com), trusted for those hosts only; the rest stays on the system store.
+-->
+<network-security-config>
+    <domain-config>
+        <domain includeSubdomains="false">vtopcc.vit.ac.in</domain>
+        <domain includeSubdomains="false">webopaccc.vit.ac.in</domain>
+        <trust-anchors>
+            <certificates src="system" />
+            <certificates src="@raw/sectigo_dv_r36" />
+        </trust-anchors>
+    </domain-config>
+</network-security-config>

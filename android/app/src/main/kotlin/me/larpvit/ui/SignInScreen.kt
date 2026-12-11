@@ -45,6 +45,10 @@ import me.larpvit.design.InkCard
 import me.larpvit.design.InkField
 import me.larpvit.design.InkText
 import me.larpvit.design.RisoType
+import me.larpvit.design.InkChip
+import me.larpvit.design.feltClickable
+import androidx.compose.ui.semantics.Role
+import me.larpvit.vtop.Campus
 
 /**
  * The "poster": sign in with VTOP plus three plain promises. The
@@ -52,8 +56,9 @@ import me.larpvit.design.RisoType
  * the VTOP username and password.
  */
 @Composable
-internal fun SignInScreen(state: UiState, onSignIn: (String, String) -> Unit, onLook: (() -> Unit)? = null) {
+internal fun SignInScreen(state: UiState, onSignIn: (String, String, Campus) -> Unit, onLook: (() -> Unit)? = null) {
     var regNo by rememberSaveable { mutableStateOf("") }
+    var campus by rememberSaveable { mutableStateOf(state.campus) }
     var password by remember { mutableStateOf("") }
     val focus = LocalFocusManager.current
     val busy = state.busy != null
@@ -61,7 +66,7 @@ internal fun SignInScreen(state: UiState, onSignIn: (String, String) -> Unit, on
     val submit = {
         if (ready) {
             focus.clearFocus()
-            onSignIn(regNo.trim(), password)
+            onSignIn(regNo.trim(), password, campus)
         }
     }
 
@@ -82,6 +87,16 @@ internal fun SignInScreen(state: UiState, onSignIn: (String, String) -> Unit, on
         Spacer(Modifier.height(12.dp))
         me.larpvit.design.Mono("On this phone · only VTOP · no tracking", maxLines = 2)
         Spacer(Modifier.height(26.dp))
+
+        // Each campus runs its own VTOP; this picks whose.
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            me.larpvit.design.Mono("Campus")
+            Spacer(Modifier.width(4.dp))
+            Campus.entries.forEach { c ->
+                Box(Modifier.feltClickable(enabled = !busy, role = Role.Button) { campus = c }) { InkChip(c.label, solid = campus == c) }
+            }
+        }
+        Spacer(Modifier.height(16.dp))
 
         InkField(
             value = regNo,

@@ -88,6 +88,12 @@ internal fun MessMenuScreen(route: Route) {
     val repo = LocalRepo.current
     val inks = LocalInks.current
     val state by repo.state.collectAsState()
+    // Nothing links here on a campus without mess sheets; a stray route just goes back.
+    if (!state.campus.hasMess) {
+        val nav = LocalNav.current
+        androidx.compose.runtime.LaunchedEffect(Unit) { nav.back() }
+        return
+    }
     val prefs = state.alertPrefs
     val mess = Messes.of(prefs.mess)
     val today = remember { LocalDate.now() }

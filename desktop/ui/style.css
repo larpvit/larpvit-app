@@ -427,3 +427,12 @@ button.settingrow:hover:not(:disabled) .strong { text-decoration: underline; }
 .sheet .point .text { font-size: .9rem; }
 .calwrap > div { min-width: 0; }
 @media (max-width: 1100px) { .calwrap { grid-template-columns: 1fr; } .sheet { position: static; } }
+
+/* A new version, in the corner until you restart into it or close it. */
+.updatecard { position: fixed; right: 20px; bottom: 20px; z-index: 60; width: min(440px, calc(100vw - 40px)); display: flex; align-items: center; gap: 12px; padding: 12px 10px 12px 14px; background: var(--raised); border: 1px solid var(--rule); border-left: 4px solid var(--accent); border-radius: var(--r); box-shadow: 0 18px 40px -16px rgba(0, 0, 0, .55); overflow: hidden; opacity: 0; transform: translateY(16px); pointer-events: none; transition: opacity .25s, transform .35s cubic-bezier(.2, .8, .2, 1); }
+.updatecard.in { opacity: 1; transform: none; pointer-events: auto; }
+.updatecard .mark { width: 32px; height: 32px; flex: none; }
+.updatecard .words { flex: 1; min-width: 0; text-align: left; background: none; border: 0; padding: 0; color: inherit; cursor: pointer; font: inherit; }
+.updatecard .words .strong, .updatecard .words .small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.updatecard .bar { position: absolute; left: 0; bottom: 0; height: 3px; background: var(--accent); transition: width .2s; }
+.notes { padding: 8px 0 4px; display: grid; gap: 4px; }

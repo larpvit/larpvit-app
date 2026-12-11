@@ -82,8 +82,18 @@ impl Store {
         Some((v["u"].as_str()?.to_string(), v["p"].as_str()?.to_string()))
     }
 
-    /// Sign-out: nothing of the account stays behind, the key included.
+    /// Your campus id ("vellore", "chennai"). Plain text: it says which VTOP to use, nothing about you.
+    pub fn campus(&self) -> String {
+        std::fs::read_to_string(self.dir.join("campus")).map(|s| s.trim().to_string()).unwrap_or_default()
+    }
+
+    pub fn set_campus(&self, id: &str) {
+        let _ = std::fs::write(self.dir.join("campus"), id);
+    }
+
+    /// Sign-out: nothing of the account stays behind, the key included. The campus stays picked.
     pub fn wipe(&self) {
+        let campus = self.campus();
         if let Ok(e) = entry("credentials") {
             let _ = e.delete_credential();
         }
@@ -94,5 +104,8 @@ impl Store {
         std::fs::create_dir_all(&self.dir).ok();
         std::fs::remove_dir_all(&self.previews).ok();
         std::fs::create_dir_all(&self.previews).ok();
+        if !campus.is_empty() {
+            self.set_campus(&campus);
+        }
     }
 }

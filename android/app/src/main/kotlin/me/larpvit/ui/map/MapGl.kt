@@ -8,7 +8,18 @@ import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Typeface
 import android.opengl.GLES30.*
-import android.opengl.GLSurfaceView
+import android.graphics.SurfaceTexture
+import android.opengl.EGL14
+import android.opengl.EGLConfig
+import android.opengl.EGLContext
+import android.opengl.EGLDisplay
+import android.opengl.EGLExt
+import android.opengl.EGLSurface
+import android.os.Handler
+import android.os.HandlerThread
+import android.view.TextureView
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import android.opengl.GLUtils
 import android.util.Log
 import androidx.compose.ui.graphics.Color
@@ -17,10 +28,6 @@ import androidx.compose.ui.graphics.toArgb
 import me.larpvit.design.Inks
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
-import javax.microedition.khronos.egl.EGL10
-import javax.microedition.khronos.egl.EGLConfig
-import javax.microedition.khronos.egl.EGLDisplay
-import javax.microedition.khronos.opengles.GL10
 import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.sin
@@ -34,50 +41,151 @@ fun glMapSupported(context: Context): Boolean =
  * in buffers from the start; a frame only sets the camera, so turning, leaning and zooming all
  * cost the same and the buildings stay upright at every angle. Pins, labels and you are drawn
  * over it on an ordinary canvas ([MapPainter.drawLive]).
+ *
+ * A TextureView with its own GL thread, not a GLSurfaceView: [render] is called from the
+ * overlay's draw and waits for the frame, so the map and the pins over it reach the screen
+ * together. A SurfaceView shows its frames on their own clock, a frame ahead of the pins, and
+ * the names slid off their buildings while you dragged.
  */
 @SuppressLint("ViewConstructor")
-class MapGlView(context: Context, mesh: MapMesh, painter: MapPainter, inks: Inks, density: Float) : GLSurfaceView(context) {
+class MapGlView(context: Context, mesh: MapMesh, painter: MapPainter, inks: Inks, density: Float) :
+    TextureView(context), TextureView.SurfaceTextureListener {
     private val r = MapRenderer(mesh, painter, inks, density)
+    // Lives as long as the surface does: started when it appears, ended after it's gone.
+    private var thread: HandlerThread? = null
+    private var gl: Handler? = null
+
+    private var display: EGLDisplay = EGL14.EGL_NO_DISPLAY
+    private var eglContext: EGLContext = EGL14.EGL_NO_CONTEXT
+    private var surface: EGLSurface = EGL14.EGL_NO_SURFACE
+
+    @Volatile private var ready = false
+    private var shown: Any? = null
 
     init {
-        setEGLContextClientVersion(3)
-        setEGLConfigChooser(Chooser())
-        setRenderer(r)
-        renderMode = RENDERMODE_WHEN_DIRTY
-        preserveEGLContextOnPause = true
+        isOpaque = true
+        surfaceTextureListener = this
     }
 
-    fun show(cam: Camera, o: Overlay) {
+    /**
+     * Draws [cam] now and returns once the frame is queued, so it shows in the same screen
+     * frame as whatever the caller draws next. Skips the work when nothing changed; never
+     * holds the caller more than a frame.
+     */
+    fun render(cam: Camera, o: Overlay) {
+        val gl = gl
+        if (!ready || gl == null) {
+            r.next = cam to o
+            return
+        }
+        val key = listOf(cam, o.selectedBuilding, o.selectedPrp, o.selectedPoi, o.route?.contentHashCode())
+        if (key == shown) return
+        shown = key
         r.next = cam to o
-        requestRender()
+        val done = CountDownLatch(1)
+        gl.post {
+            try {
+                frame()
+            } finally {
+                done.countDown()
+            }
+        }
+        done.await(24, TimeUnit.MILLISECONDS)
     }
 
-    /** Four samples a pixel when the phone offers them, with depth and stencil; plain otherwise. */
-    private class Chooser : EGLChooserFallback()
-}
+    private fun frame() {
+        if (surface == EGL14.EGL_NO_SURFACE || r.next == null) return
+        r.onDrawFrame(null)
+        EGL14.eglSwapBuffers(display, surface)
+    }
 
-/** RGBA 8888, 24-bit depth, 8-bit stencil; 4× multisampling first, then without. */
-open class EGLChooserFallback : GLSurfaceView.EGLConfigChooser {
-    override fun chooseConfig(egl: EGL10, display: EGLDisplay): EGLConfig {
+    override fun onSurfaceTextureAvailable(st: SurfaceTexture, width: Int, height: Int) {
+        val t = HandlerThread("map-gl").apply { start() }
+        thread = t
+        gl = Handler(t.looper).apply { post {
+            try {
+                start(st, width, height)
+                ready = true
+                shown = null
+                frame()
+            } catch (e: Exception) {
+                Log.w("larpVIT", "map GL failed to start", e)
+            }
+        } }
+    }
+
+    override fun onSurfaceTextureSizeChanged(st: SurfaceTexture, width: Int, height: Int) {
+        gl?.post {
+            r.onSurfaceChanged(null, width, height)
+            shown = null
+            frame()
+        }
+    }
+
+    override fun onSurfaceTextureDestroyed(st: SurfaceTexture): Boolean {
+        ready = false
+        val gl = gl ?: return true
+        // Finish with the surface before Android releases it.
+        val done = CountDownLatch(1)
+        gl.post {
+            stop()
+            done.countDown()
+        }
+        done.await(500, TimeUnit.MILLISECONDS)
+        thread?.quitSafely()
+        thread = null
+        this.gl = null
+        return true
+    }
+
+    override fun onSurfaceTextureUpdated(st: SurfaceTexture) = Unit
+
+    private fun start(st: SurfaceTexture, width: Int, height: Int) {
+        display = EGL14.eglGetDisplay(EGL14.EGL_DEFAULT_DISPLAY)
+        val version = IntArray(2)
+        check(EGL14.eglInitialize(display, version, 0, version, 1)) { "eglInitialize" }
+        val config = chooseConfig(display)
+        eglContext = EGL14.eglCreateContext(display, config, EGL14.EGL_NO_CONTEXT, intArrayOf(EGL14.EGL_CONTEXT_CLIENT_VERSION, 3, EGL14.EGL_NONE), 0)
+        check(eglContext != EGL14.EGL_NO_CONTEXT) { "eglCreateContext" }
+        surface = EGL14.eglCreateWindowSurface(display, config, st, intArrayOf(EGL14.EGL_NONE), 0)
+        check(surface != EGL14.EGL_NO_SURFACE) { "eglCreateWindowSurface" }
+        check(EGL14.eglMakeCurrent(display, surface, surface, eglContext)) { "eglMakeCurrent" }
+        // Mailbox: a newer frame replaces one not shown yet, so the screen always takes the latest.
+        EGL14.eglSwapInterval(display, 0)
+        r.onSurfaceCreated(null, null)
+        r.onSurfaceChanged(null, width, height)
+    }
+
+    private fun stop() {
+        if (display == EGL14.EGL_NO_DISPLAY) return
+        EGL14.eglMakeCurrent(display, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_CONTEXT)
+        if (surface != EGL14.EGL_NO_SURFACE) EGL14.eglDestroySurface(display, surface)
+        if (eglContext != EGL14.EGL_NO_CONTEXT) EGL14.eglDestroyContext(display, eglContext)
+        EGL14.eglTerminate(display)
+        surface = EGL14.EGL_NO_SURFACE
+        eglContext = EGL14.EGL_NO_CONTEXT
+        display = EGL14.EGL_NO_DISPLAY
+    }
+
+    /** RGBA 8888, 24-bit depth, 8-bit stencil; 4× multisampling first, then without. */
+    private fun chooseConfig(display: EGLDisplay): EGLConfig {
         for (samples in intArrayOf(4, 0)) {
             val spec = intArrayOf(
-                EGL10.EGL_RED_SIZE, 8, EGL10.EGL_GREEN_SIZE, 8, EGL10.EGL_BLUE_SIZE, 8, EGL10.EGL_ALPHA_SIZE, 8,
-                EGL10.EGL_DEPTH_SIZE, 24, EGL10.EGL_STENCIL_SIZE, 8,
-                EGL10.EGL_RENDERABLE_TYPE, 0x40, // EGL_OPENGL_ES3_BIT_KHR
-                EGL10.EGL_SAMPLE_BUFFERS, if (samples > 0) 1 else 0, EGL10.EGL_SAMPLES, samples,
-                EGL10.EGL_NONE,
+                EGL14.EGL_RED_SIZE, 8, EGL14.EGL_GREEN_SIZE, 8, EGL14.EGL_BLUE_SIZE, 8, EGL14.EGL_ALPHA_SIZE, 8,
+                EGL14.EGL_DEPTH_SIZE, 24, EGL14.EGL_STENCIL_SIZE, 8,
+                EGL14.EGL_RENDERABLE_TYPE, EGLExt.EGL_OPENGL_ES3_BIT_KHR,
+                EGL14.EGL_SAMPLE_BUFFERS, if (samples > 0) 1 else 0, EGL14.EGL_SAMPLES, samples,
+                EGL14.EGL_NONE,
             )
+            val configs = arrayOfNulls<EGLConfig>(1)
             val n = IntArray(1)
-            if (!egl.eglChooseConfig(display, spec, null, 0, n) || n[0] <= 0) continue
-            val configs = arrayOfNulls<EGLConfig>(n[0])
-            egl.eglChooseConfig(display, spec, configs, n[0], n)
-            configs.firstOrNull { it != null }?.let { return it }
+            if (EGL14.eglChooseConfig(display, spec, 0, configs, 0, 1, n, 0) && n[0] > 0) configs[0]?.let { return it }
         }
         throw IllegalStateException("No GLES3 config")
     }
 }
 
-private class MapRenderer(private val mesh: MapMesh, private val painter: MapPainter, private val inks: Inks, private val density: Float) : GLSurfaceView.Renderer {
+private class MapRenderer(private val mesh: MapMesh, private val painter: MapPainter, private val inks: Inks, private val density: Float) {
     @Volatile var next: Pair<Camera, Overlay>? = null
 
     private var w = 1
@@ -110,7 +218,7 @@ private class MapRenderer(private val mesh: MapMesh, private val painter: MapPai
 
     // ---- set-up -------------------------------------------------------------------------------
 
-    override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
+    fun onSurfaceCreated(gl: Any?, config: Any?) {
         fillProg = program(FILL_VS, FILL_FS)
         wallProg = program(WALL_VS, WALL_FS)
         lineProg = program(LINE_VS, LINE_FS)
@@ -157,7 +265,7 @@ private class MapRenderer(private val mesh: MapMesh, private val painter: MapPai
         makeSignature()
     }
 
-    override fun onSurfaceChanged(gl: GL10?, width: Int, height: Int) {
+    fun onSurfaceChanged(gl: Any?, width: Int, height: Int) {
         w = max(1, width)
         h = max(1, height)
         glViewport(0, 0, w, h)
@@ -165,7 +273,7 @@ private class MapRenderer(private val mesh: MapMesh, private val painter: MapPai
 
     // ---- a frame ------------------------------------------------------------------------------
 
-    override fun onDrawFrame(gl: GL10?) {
+    fun onDrawFrame(gl: Any?) {
         val (cam, o) = next ?: return
         val p = painter
         val night = p.night

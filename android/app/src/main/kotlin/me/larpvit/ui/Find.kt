@@ -45,11 +45,17 @@ import me.larpvit.design.Words
 import java.time.LocalDate
 
 /** A screen Find can open, with other words it goes by. */
-private data class Place(val title: String, val words: String, val icon: RisoIcon, val open: (Nav, me.larpvit.data.Repo) -> Unit)
+private data class Place(
+    val title: String,
+    val words: String,
+    val icon: RisoIcon,
+    val open: (Nav, me.larpvit.data.Repo) -> Unit,
+    val on: (me.larpvit.vtop.Campus) -> Boolean = { true },
+)
 
 private fun go(r: Route): (Nav, me.larpvit.data.Repo) -> Unit = { nav, _ -> nav.go(r) }
 
-private val Places: List<Place> = AllPins.map { Place(it.label, it.id, it.icon, it.open) } + listOf(
+private val Places: List<Place> = AllPins.map { Place(it.label, it.id, it.icon, it.open, it.on) } + listOf(
     Place("Plan a leave", "skip bunk what if", RisoIcon.Leave, go(Route.LeavePlanner)),
     Place("Marked wrong", "attendance correction", RisoIcon.Flag, go(Route.Corrections)),
     Place("Exam board", "seat room venue", RisoIcon.Exams, go(Route.ExamBoard)),
@@ -63,6 +69,7 @@ private val Places: List<Place> = AllPins.map { Place(it.label, it.id, it.icon, 
     Place("All clubs", "chapters", RisoIcon.Flag, go(Route.ClubDirectory)),
     Place("Sports and gym", "fees", RisoIcon.Sport, go(Route.Sports)),
     Place("Faculty reviews", "no8am ratings teacher", RisoIcon.Faculty, go(Route.FacultyReviews)),
+    Place("Library", "books catalogue shelf call number", RisoIcon.Book, go(Route.Library)) { it.library != null },
     Place("Proctor, HOD, dean", "people contact", RisoIcon.People, go(Route.People)),
     Place("Faculty projects", "research", RisoIcon.Faculty, go(Route.Projects)),
     Place("Bonafide", "certificate request", RisoIcon.Certificate, go(Route.Bonafide)),
@@ -126,7 +133,8 @@ internal fun FindScreen(route: Route) {
         }
         var any = false
 
-        val places = Places.filter { it.title.has(query) || it.words.has(query) }.distinctBy { it.title }
+        val here = repo.state.value.campus
+        val places = Places.filter { it.on(here) && (it.title.has(query) || it.words.has(query)) }.distinctBy { it.title }
         if (places.isNotEmpty()) {
             any = true
             ListHead(null, "Screens")

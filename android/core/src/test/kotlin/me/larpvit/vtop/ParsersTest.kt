@@ -129,4 +129,16 @@ class ParsersTest {
         assertEquals(14 * 60, lab.start)
         assertEquals(15 * 60 + 40, lab.end)
     }
+
+    @Test
+    fun slotTablesPerCampus() {
+        val tables = SlotTimes.parse("# made up\nA1 1:0800-0850\n\n[chennai]\nA1 1:0800-0850 3:0855-0945\nL17 3:1140-1230\nL18 3:1235-1325\n")
+        assertEquals(listOf(1 to 480), SlotTimes.meetings("A1", tables.getValue("vellore")).map { it.day to it.start })
+        val chennai = tables.getValue("chennai")
+        assertEquals(listOf(1 to 480, 3 to 535), SlotTimes.meetings("A1", chennai).map { it.day to it.start })
+        // A pair the table only lists as halves.
+        assertEquals(listOf(700, 755), SlotTimes.meetings("L17+L18", chennai).map { it.start })
+        assertEquals(Campus.Vellore, Campus.of("nowhere"))
+        assertEquals(Campus.Chennai, Campus.of("chennai"))
+    }
 }

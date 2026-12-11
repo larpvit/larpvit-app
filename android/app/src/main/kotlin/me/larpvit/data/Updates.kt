@@ -15,8 +15,8 @@ import java.util.concurrent.TimeUnit
 object Updates {
     private const val LATEST = "https://api.github.com/repos/larpvit/larpvit-app/releases/latest"
 
-    /** [apk] is the download link and [sha256] its hash, when the release has an APK. */
-    data class Release(val version: String, val url: String, val apk: String?, val sha256: String?)
+    /** [apk] is the download link and [sha256] its hash, when the release has an APK; [notes] its changelog lines. */
+    data class Release(val version: String, val url: String, val apk: String?, val sha256: String?, val notes: List<String> = emptyList(), val size: Long = 0)
 
     private val http by lazy {
         OkHttpClient.Builder().connectTimeout(10, TimeUnit.SECONDS).readTimeout(30, TimeUnit.SECONDS).build()
@@ -41,14 +41,22 @@ object Updates {
             url = o.getString("html_url"),
             apk = apk?.optString("browser_download_url")?.ifBlank { null },
             sha256 = apk?.optString("digest")?.takeIf { it.startsWith("sha256:") }?.removePrefix("sha256:"),
+            notes = notes(o.optString("body")),
+            size = apk?.optLong("size") ?: 0,
         )
     }
+
+    /** The release's "- " lines without their markdown: what's new, one change a line. */
+    fun notes(body: String): List<String> =
+        body.lineSequence().map { it.trim() }.filter { it.startsWith("- ") }
+            .map { it.removePrefix("- ").replace("**", "").replace("`", "").trim() }
+            .filter { it.isNotEmpty() }.toList()
 
     /**
      * Downloads [release]'s APK to [into], through a temporary file so a half-finished
      * download never looks ready. Throws if it fails or the hash doesn't match. Blocking.
      */
-    fun download(release: Release, into: File): File {
+    fun download(release: Release, into: File, progress: (Float) -> Unit = {}): File {
         val url = checkNotNull(release.apk) { "This release has no APK" }
         into.parentFile?.mkdirs()
         val part = File(into.path + ".part")
@@ -56,6 +64,8 @@ object Updates {
         http.newCall(Request.Builder().url(url).build()).execute().use { res ->
             check(res.isSuccessful) { "GitHub answered ${res.code}" }
             val body = checkNotNull(res.body)
+            val total = body.contentLength().takeIf { it > 0 } ?: release.size
+            var got = 0L
             part.outputStream().use { out ->
                 body.byteStream().use { input ->
                     val buf = ByteArray(64 * 1024)
@@ -64,6 +74,8 @@ object Updates {
                         if (n < 0) break
                         sha.update(buf, 0, n)
                         out.write(buf, 0, n)
+                        got += n
+                        if (total > 0) progress((got.toFloat() / total).coerceIn(0f, 1f))
                     }
                 }
             }

@@ -65,6 +65,7 @@ sealed class Route(val id: String) {
     data object ClubDirectory : Route("clubdirectory")
     data object SignIns : Route("signins")
     data object Map : Route("map")
+    data object Library : Route("library")
     data object You : Route("you")
     data object Find : Route("find")
     data object Backup : Route("backup")
@@ -96,7 +97,7 @@ sealed class Route(val id: String) {
 
     companion object {
         // Lazy: the first screen object touched starts this class, so eagerly it would see that object as null.
-        private val plain by lazy { listOf(Search, Messages, Spotlight, Events, People, Money, Gate, Curriculum, SemesterGrades, Hostel, Downloads, Settings, Notifications, Bonafide, CourseFeedback, PaperSeeing, Activities, Allocation, FfcsResult, Look, LeavePlanner, EditHome, CourseNames, Corrections, ExamBoard, Friends, Planner, MessMenu, FacultyReviews, Circulars, Windows, Projects, Rules, OtherExams, Certificates, Sports, ClubDirectory, SignIns, Map, You, Find, Backup, Trash, Mascot) }
+        private val plain by lazy { listOf(Search, Messages, Spotlight, Events, People, Money, Gate, Curriculum, SemesterGrades, Hostel, Downloads, Settings, Notifications, Bonafide, CourseFeedback, PaperSeeing, Activities, Allocation, FfcsResult, Look, LeavePlanner, EditHome, CourseNames, Corrections, ExamBoard, Friends, Planner, MessMenu, FacultyReviews, Circulars, Windows, Projects, Rules, OtherExams, Certificates, Sports, ClubDirectory, SignIns, Map, Library, You, Find, Backup, Trash, Mascot) }
 
         fun parse(id: String): Route? {
             plain.firstOrNull { it.id == id }?.let { return it }

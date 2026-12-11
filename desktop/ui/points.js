@@ -203,7 +203,7 @@ function screenClass(s, args) {
             } }, t)));
         })] : null,
       h("div.row.wrap", { style: { marginTop: "22px" } },
-        button("Materials", () => go("academics", { tab: 4 })), button("Marks", () => go("academics", { tab: 0 })), course?.venue ? button(`Find ${course.venue}`, () => go("map", { find: course.venue })) : null),
+        button("Materials", () => go("academics", { tab: 4 })), button("Marks", () => go("academics", { tab: 0 })), course?.venue && here().map ? button(`Find ${course.venue}`, () => go("map", { find: course.venue })) : null),
     ].flat(Infinity).filter(Boolean));
   };
   draw();

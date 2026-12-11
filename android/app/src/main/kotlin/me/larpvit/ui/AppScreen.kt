@@ -29,6 +29,10 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.clickable
+import me.larpvit.design.Caption
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
@@ -207,6 +211,7 @@ private fun Main(state: UiState, repo: Repo, tabState: MutableIntState, stack: S
                             }
                         }
                     }
+                    if (stack.isEmpty()) UpdateCard(Modifier.align(Alignment.BottomCenter))
                 }
                 RisoNavBar(Tabs, tab, {
                     if (it != tab || stack.isNotEmpty()) haptics.tick()
@@ -306,6 +311,7 @@ private fun RouteHost(route: Route) = when (route) {
     Route.ClubDirectory -> ClubDirectoryScreen(route)
     Route.SignIns -> SignInsScreen(route)
     Route.Map -> MapScreen(route)
+    Route.Library -> LibraryScreen(route)
     Route.You -> YouScreen(route)
     Route.Mascot -> MascotScreen(route)
     Route.Find -> FindScreen(route)
@@ -358,6 +364,65 @@ private fun ErrorBanner(text: String, onRetry: () -> Unit, onDismiss: () -> Unit
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 InkButton("Retry", onRetry, Modifier.weight(1f), fillWidth = true)
                 InkButton("Dismiss", onDismiss, Modifier.weight(1f), fillWidth = true, quiet = true)
+            }
+        }
+    }
+}
+
+/**
+ * A new larpVIT, said over the tabs until you install it or close the card: "ready" once it's
+ * downloaded, "out" when updating by itself is off. Tapping the words opens Settings › About,
+ * where what's new is listed.
+ */
+@Composable
+private fun UpdateCard(modifier: Modifier = Modifier) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val nav = LocalNav.current
+    val inks = LocalInks.current
+    val s by me.larpvit.sync.AutoUpdate.status.collectAsState()
+    val closed by me.larpvit.sync.AutoUpdate.dismissed.collectAsState()
+    val phase = s.phase
+    val shown = s.version != null && s.version != closed &&
+        phase in setOf(me.larpvit.sync.AutoUpdate.Phase.Ready, me.larpvit.sync.AutoUpdate.Phase.Available, me.larpvit.sync.AutoUpdate.Phase.Downloading)
+    AnimatedVisibility(
+        shown,
+        modifier,
+        enter = androidx.compose.animation.slideInVertically { it } + fadeIn(),
+        exit = androidx.compose.animation.slideOutVertically { it } + fadeOut(),
+    ) {
+        Box(Modifier.padding(horizontal = Gutter, vertical = 10.dp)) {
+            me.larpvit.design.InkCard(Modifier.fillMaxWidth(), plate = inks.a, fill = inks.raised, contentPadding = PaddingValues(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 12.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Logo(size = 34.dp, description = null)
+                    Spacer(Modifier.width(12.dp))
+                    Column(
+                        Modifier.weight(1f).clickable { nav.go(Route.SettingsPage("about")) },
+                    ) {
+                        Words(
+                            when (phase) {
+                                me.larpvit.sync.AutoUpdate.Phase.Ready -> "larpVIT ${s.version} is ready"
+                                me.larpvit.sync.AutoUpdate.Phase.Downloading -> "Downloading ${s.version} · ${(s.progress * 100).toInt()}%"
+                                else -> "larpVIT ${s.version} is out"
+                            },
+                            size = 15.sp,
+                            bold = true,
+                        )
+                        Caption(s.notes.firstOrNull() ?: "See what's new", maxLines = 1)
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    when (phase) {
+                        me.larpvit.sync.AutoUpdate.Phase.Ready -> InkButton("Install", { me.larpvit.sync.AutoUpdate.install(context) }, accent = true)
+                        me.larpvit.sync.AutoUpdate.Phase.Available -> InkButton("Download", { me.larpvit.sync.AutoUpdate.downloadNow(context) }, accent = true)
+                        else -> {}
+                    }
+                    me.larpvit.design.IconBox(RisoIcon.Close, "Later", { s.version?.let { me.larpvit.sync.AutoUpdate.dismiss(context, it) } }, border = false, size = 40.dp)
+                }
+                if (phase == me.larpvit.sync.AutoUpdate.Phase.Downloading) {
+                    Spacer(Modifier.height(10.dp))
+                    Box(Modifier.fillMaxWidth().padding(end = 8.dp).height(3.dp).background(inks.rule)) {
+                        Box(Modifier.fillMaxWidth(s.progress.coerceIn(0f, 1f)).height(3.dp).background(inks.a))
+                    }
+                }
             }
         }
     }

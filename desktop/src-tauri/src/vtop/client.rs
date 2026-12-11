@@ -15,7 +15,29 @@ use std::path::Path;
 use std::sync::Arc;
 use tokio::io::AsyncWriteExt;
 
-pub const BASE: &str = "https://vtop.vit.ac.in/vtop";
+/// Each campus runs its own VTOP: (id, address, the library's open catalogue if it has one).
+pub const CAMPUSES: &[(&str, &str, Option<&str>)] = &[
+    ("vellore", "https://vtop.vit.ac.in/vtop", None),
+    ("chennai", "https://vtopcc.vit.ac.in/vtop", Some("https://webopaccc.vit.ac.in")),
+];
+
+/// The campus for [id]; anything unknown is Vellore.
+pub fn campus(id: &str) -> (&'static str, &'static str, Option<&'static str>) {
+    *CAMPUSES.iter().find(|c| c.0 == id).unwrap_or(&CAMPUSES[0])
+}
+
+/// Chennai's VTOP and library send their certificate without Sectigo's intermediate, which
+/// browsers fetch for themselves and this client doesn't. It ships here (from crt.sectigo.com).
+const SECTIGO_DV_R36: &[u8] = include_bytes!("../../../../android/app/src/main/res/raw/sectigo_dv_r36.pem");
+
+/// An HTTP client that also trusts [SECTIGO_DV_R36].
+pub fn http_builder() -> reqwest::ClientBuilder {
+    let b = reqwest::Client::builder();
+    match reqwest::Certificate::from_pem(SECTIGO_DV_R36) {
+        Ok(c) => b.add_root_certificate(c),
+        Err(_) => b,
+    }
+}
 /// VTOP answered with a file that has nothing in it.
 const EMPTY_FILE: &str = "VTOP sent an empty file. It may be broken on VTOP's side, so try again later.";
 const AGENT: &str = "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Mobile Safari/537.36";
@@ -114,7 +136,7 @@ impl Vtop {
         let jar = Arc::new(CookieStoreMutex::new(CookieStore::default()));
         let mut headers = HeaderMap::new();
         headers.insert(USER_AGENT, HeaderValue::from_static(AGENT));
-        let http = reqwest::Client::builder()
+        let http = http_builder()
             .cookie_provider(jar.clone())
             .default_headers(headers)
             .connect_timeout(std::time::Duration::from_secs(15))

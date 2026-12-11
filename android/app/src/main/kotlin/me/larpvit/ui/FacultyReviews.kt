@@ -57,7 +57,8 @@ private fun sourceText(source: String) = when (source) {
 @Composable
 internal fun FacultyRatingLink(empId: String?, name: String, modifier: Modifier = Modifier) {
     val nav = LocalNav.current
-    val found = rememberFacultyBook()?.find(empId, name)?.takeIf { it.reviewCount > 0 } ?: return
+    val campus = LocalRepo.current.state.value.campus.id
+    val found = rememberFacultyBook()?.find(empId, name, campus)?.takeIf { it.reviewCount > 0 } ?: return
     Box(modifier.feltClickable(role = Role.Button) { nav.go(Route.FacultyReview(found.id)) }) {
         InkChip("Rated ${ratingText(found.rating)} · ${reviewsText(found.reviewCount)}")
     }
@@ -69,7 +70,8 @@ internal fun FacultyReviewsScreen(route: Route) {
     val nav = LocalNav.current
     val book = rememberFacultyBook()
     var query by rememberSaveable { mutableStateOf("") }
-    var campus by rememberSaveable { mutableStateOf("vellore") }
+    val repo = LocalRepo.current
+    var campus by rememberSaveable { mutableStateOf(repo.state.value.campus.id) }
     RouteScreen(route, "Faculty reviews", "Student ratings from No8AM. Works offline.") {
         SearchField(query, { query = it }, {}, autoFocus = false)
         Spacer(Modifier.height(10.dp))

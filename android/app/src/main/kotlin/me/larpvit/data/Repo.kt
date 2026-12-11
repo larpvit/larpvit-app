@@ -32,6 +32,8 @@ import java.io.File
 data class UiState(
     val signedIn: Boolean = false,
     val regNo: String? = null,
+    /** Your campus: which VTOP, whose slot times, and whether the campus map is yours. */
+    val campus: me.larpvit.vtop.Campus = me.larpvit.vtop.Campus.Vellore,
     val snapshot: Snapshot? = null,
     /** What's happening right now ("Solving captcha · try 2"), or null when idle. */
     val busy: String? = null,
@@ -79,13 +81,18 @@ data class UiState(
 /**
  * The app's single source of truth. Credentials, the VTOP session and the data cache are
  * all sealed with [Vault] before they touch storage; nothing leaves the phone except
- * requests to vtop.vit.ac.in.
+ * requests to your campus's VTOP.
  */
 class Repo(private val context: Context) {
     private val prefs = context.getSharedPreferences("larpvit", Context.MODE_PRIVATE)
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val lock = Mutex()
-    private val client = VtopClient(BitmapDecoder, netLog = if (context.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0) { s -> android.util.Log.i("larpVIT-net", s) } else null)
+    private var client = newClient(me.larpvit.vtop.Campus.of(prefs.getString(K_CAMPUS, null)))
+
+    private fun newClient(campus: me.larpvit.vtop.Campus): VtopClient {
+        me.larpvit.vtop.SlotTimes.campus = campus
+        return VtopClient(BitmapDecoder, baseUrl = campus.base, netLog = if (context.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0) { s -> android.util.Log.i("larpVIT-net", s) } else null)
+    }
 
     private val _state = MutableStateFlow(UiState())
 
@@ -154,6 +161,7 @@ class Repo(private val context: Context) {
         _state.value = UiState(
             signedIn = creds != null,
             regNo = creds?.first,
+            campus = me.larpvit.vtop.Campus.of(prefs.getString(K_CAMPUS, null)),
             snapshot = prefs.getString(K_CACHE, null)?.let(Vault::decrypt)?.let(Snapshot::fromJson),
             look = Look.fromJson(prefs.getString(K_LOOK, null)),
             dumpPages = prefs.getBoolean(K_DUMP, false),
@@ -186,11 +194,17 @@ class Repo(private val context: Context) {
         if (age > 15 * 60_000) scope.launch { lock.withLock { syncLocked(everything = false) } }
     }
 
-    fun signIn(regNo: String, password: String) {
+    fun signIn(regNo: String, password: String, campus: me.larpvit.vtop.Campus = _state.value.campus) {
         if (_state.value.busy != null) return
         scope.launch {
             lock.withLock {
                 _state.update { it.copy(busy = "Connecting to VTOP", error = null) }
+                if (campus != _state.value.campus) {
+                    // Another VTOP: a fresh client, and the slot times that go with it.
+                    client = newClient(campus)
+                    prefs.edit().putString(K_CAMPUS, campus.id).apply()
+                    _state.update { it.copy(campus = campus) }
+                }
                 try {
                     client.login(regNo, password, onProgress = ::showLoginProgress)
                     prefs.edit()
@@ -551,7 +565,8 @@ class Repo(private val context: Context) {
                 val look = prefs.getString(K_LOOK, null)
                 val mascot = prefs.getString(K_MASCOT, "").orEmpty()
                 val theme = prefs.getInt(K_THEME, 0)
-                prefs.edit().clear().putString(K_LOOK, look).putString(K_MASCOT, mascot).putInt(K_THEME, theme)
+                val where = _state.value.campus
+                prefs.edit().clear().putString(K_LOOK, look).putString(K_MASCOT, mascot).putInt(K_THEME, theme).putString(K_CAMPUS, where.id)
                     .putBoolean(K_WELCOMED, true).apply()
                 Notifier.forget(context)
                 PhoneCalendar.turnOff(context)
@@ -563,7 +578,7 @@ class Repo(private val context: Context) {
                 scanner.close()
                 Vault.deleteKey()
                 BackgroundSync.apply(context, false)
-                _state.value = UiState(look = Look.fromJson(look), mascot = mascot, theme = theme, pictureAt = picturePhoto.lastModified())
+                _state.value = UiState(campus = where, look = Look.fromJson(look), mascot = mascot, theme = theme, pictureAt = picturePhoto.lastModified())
                 NowWidget.refresh(context)
             }
         }
@@ -937,6 +952,7 @@ class Repo(private val context: Context) {
         private const val K_THEME = "theme"
         private const val K_BACKED_UP = "backedUpAt"
         private const val K_LOCK = "appLock"
+        private const val K_CAMPUS = "campus"
         private const val K_ALERT_PREFS = "alertPrefs"
         private const val K_CAL_GROUP = "calendarGroup:"
         private const val K_CAL_MANUAL = "calendarGroupManual:"

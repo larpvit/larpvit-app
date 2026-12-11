@@ -210,16 +210,18 @@ internal fun EditHomeScreen(route: Route) {
         })
 
         Spacer(Modifier.height(18.dp))
+        // What Home shows, so a mess pin swapped for the library reads as the library here too.
+        val pinned = homePins(look.pins, state.campus).map { it.id }
         Row(verticalAlignment = Alignment.Bottom) {
             Figure("Pinned", 18.sp, Modifier.weight(1f))
-            Mono("${look.pins.size} of ${Pins.Max}")
+            Mono("${pinned.size} of ${Pins.Max}")
         }
         Spacer(Modifier.height(8.dp))
-        AllPins.chunked(4).forEach { row ->
+        pinsFor(state.campus).chunked(4).forEach { row ->
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(bottom = 6.dp)) {
                 row.forEach { p ->
-                    val on = p.id in look.pins
-                    val full = look.pins.size >= Pins.Max
+                    val on = p.id in pinned
+                    val full = pinned.size >= Pins.Max
                     Column(
                         Modifier
                             .weight(1f)
@@ -228,8 +230,8 @@ internal fun EditHomeScreen(route: Route) {
                             .background(if (on) inks.text else inks.surface)
                             .then(if (on) Modifier else Modifier.border(1.dp, inks.rule, TileShape))
                             .combinedClickableSafe {
-                                if (on) repo.updateLook { it.copy(pins = it.pins - p.id) }
-                                else if (!full) repo.updateLook { it.copy(pins = it.pins + p.id) }
+                                if (on) repo.updateLook { it.copy(pins = pinned - p.id) }
+                                else if (!full) repo.updateLook { it.copy(pins = pinned + p.id) }
                                 else haptics.reject()
                             }
                             .semantics { contentDescription = p.label; selected = on }

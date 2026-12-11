@@ -1,7 +1,11 @@
 // The shell: sign-in, the sidebar, routes and syncing.
 "use strict";
 
-const App = { slots: new Map(), snapshot: null, version: "", route: "home", args: null, syncing: false };
+const App = { slots: new Map(), snapshot: null, version: "", route: "home", args: null, syncing: false, campus: "vellore" };
+
+/** What each campus has: the map and mess sheets are Vellore's, an open library catalogue Chennai's. */
+const CAMPUSES = { vellore: { label: "Vellore", map: true, mess: true, library: false }, chennai: { label: "Chennai", map: false, mess: false, library: true } };
+const here = () => CAMPUSES[App.campus] || CAMPUSES.vellore;
 
 
 const api = (cmd, args) => window.__TAURI__.core.invoke(cmd, args || {});
@@ -80,7 +84,7 @@ const SCREENS = {
   circulars: screenCirculars, windows: screenWindows, projects: screenProjects, messages: screenMessages, spotlight: screenSpotlight,
   events: screenEvents, clubs: screenClubs, sports: screenSports, curriculum: screenCurriculum, certificates: screenCertificates,
   rules: screenRules, money: screenMoney, gate: screenGate, signins: screenSignIns, ffcsresult: screenRegistered, hostel: screenHostel,
-  reviews: screenReviews, review: screenReview, settings: screenSettings, settingsPage: screenSettingsPage, ffcs: screenFfcsModes, leave: screenLeave, mess: screenMess,
+  reviews: screenReviews, review: screenReview, settings: screenSettings, settingsPage: screenSettingsPage, ffcs: screenFfcsModes, leave: screenLeave, mess: screenMess, library: screenLibrary,
   assignment: screenAssignment, scanner: screenScanner, bonafide: screenBonafide, feedback: screenCourseFeedback, paperseeing: screenPaperSeeing,
   examboard: screenExamBoard, otherexams: screenOtherExams, corrections: screenCorrections, friends: screenFriends, course: screenCourse, search: screenSearch,
   downloads: screenDownloads, activities: screenActivities, allocation: screenAllocation, grades: screenSemesterGrades, people: screenPeople,
@@ -88,7 +92,7 @@ const SCREENS = {
 };
 
 /** Screens that need no sync behind them. */
-const STANDALONE = new Set(["map", "more", "reviews", "review", "settings", "settingsPage", "mess", "ffcs", "hostel", "events", "scanner", "bonafide", "feedback", "paperseeing", "downloads", "activities", "allocation", "people", "notifications", "colours", "displaycard", "coursenames"]);
+const STANDALONE = new Set(["map", "library", "more", "reviews", "review", "settings", "settingsPage", "mess", "ffcs", "hostel", "events", "scanner", "bonafide", "feedback", "paperseeing", "downloads", "activities", "allocation", "people", "notifications", "colours", "displaycard", "coursenames"]);
 
 /** Screens that redraw when a sync brings new data; the rest keep your place, your forms above all. */
 const LIVE = new Set(["home", "attendance", "academics", "week", "examboard", "corrections", "course"]);
@@ -96,6 +100,8 @@ const LIVE = new Set(["home", "attendance", "academics", "week", "examboard", "c
 function go(route, args, keep) {
   // Notes live under Study, as on the phone.
   if (route === "notes") { route = "academics"; args = { ...(args || {}), tab: 6 }; }
+  // What your campus doesn't have, nothing links to; a stray route lands on Campus.
+  if ((route === "map" && !here().map) || (route === "mess" && !here().mess) || (route === "library" && !here().library)) { route = "more"; args = null; }
   if (!keep) history.pushState({ route, args: args || null }, "");
   App.route = route;
   App.args = args || null;
@@ -123,7 +129,8 @@ function render() {
       h("div.brand", null, h("img", { src: "logo.png", alt: "" }), h("span", null, wordmark())),
       NAV.map(([id, title, ic], i) => h("button.nav", { type: "button", class: id === route ? "on" : "", "aria-current": id === route ? "page" : null, title: `${title} (${i + 1})`, onclick: () => go(id) }, icon(ic), h("span", null, title), h("kbd", null, String(i + 1)))),
       h("button.nav", { type: "button", title: "Search (Ctrl+K)", onclick: () => Palette.open() }, icon("search"), h("span", null, "Search"), h("kbd", null, "Ctrl K")),
-      h("button.nav", { type: "button", class: App.route === "map" ? "on" : "", onclick: () => go("map") }, icon("map"), h("span", null, "Map")),
+      here().map ? h("button.nav", { type: "button", class: App.route === "map" ? "on" : "", onclick: () => go("map") }, icon("map"), h("span", null, "Map"))
+        : here().library ? h("button.nav", { type: "button", class: App.route === "library" ? "on" : "", onclick: () => go("library") }, icon("book"), h("span", null, "Library")) : null,
       h("div.grow"),
       h("div.synced", { id: "synced" }, syncLine()),
       h("button.nav", { type: "button", id: "syncbtn", onclick: () => sync(true), disabled: App.syncing }, icon("sync"), h("span", null, App.syncing ? "Syncing…" : "Sync now")),
@@ -228,7 +235,8 @@ const Palette = {
       const out = [];
       for (const [id, t] of NAV) out.push([t, "Tab", () => go(id)]);
       for (const [, items] of hubGroups(s)) for (const [r, t, note] of items) out.push([t, note, () => go(r)]);
-      out.push(["Settings", "Look, alerts, sync", () => go("settings")], ["Map", "The campus", () => go("map")], ["Notes", "What you kept in class", () => go("notes")], ["Plan a leave", "What days away cost", () => go("leave")]);
+      if (here().map) out.push(["Map", "The campus", () => go("map")]);
+      out.push(["Settings", "Look, alerts, sync", () => go("settings")], ["Notes", "What you kept in class", () => go("notes")], ["Plan a leave", "What days away cost", () => go("leave")]);
       if (s) for (const r of s.attendance) out.push([r.courseName, `${Rules.isLab(r.classType) ? "Lab" : "Theory"} · ${Rules.percent(r)}%`, () => go("klass", { key: Rules.key(r) })]);
       for (const p of Points.all()) out.push([p.text, `Kept · ${Points.courseLabel(p.course)}`, () => go("klass", { code: p.course })]);
       return out;
@@ -262,10 +270,14 @@ addEventListener("keydown", (e) => {
   const n = Number(e.key);
   if (n >= 1 && n <= NAV.length) go(NAV[n - 1][0]);
   else if (e.key.toLowerCase() === "n") go("notes", { add: true });
-  else if (e.key.toLowerCase() === "m") go("map");
+  else if (e.key.toLowerCase() === "m" && here().map) go("map");
 });
 
 function signIn(canSignIn) {
+  let campus = App.campus;
+  const chips = h("div.chips", { role: "radiogroup", "aria-label": "Campus" });
+  const drawChips = () => chips.replaceChildren(...Object.entries(CAMPUSES).map(([id, c]) => h("button.chip", { type: "button", role: "radio", "aria-checked": String(id === campus), class: id === campus ? "on" : "", onclick: () => { campus = id; drawChips(); } }, c.label)));
+  drawChips();
   const message = h("div.err", { role: "alert" });
   const step = h("div.small", { role: "status" });
   const submit = h("button.btn.solid.wide", { type: "submit" }, "Sign in");
@@ -276,7 +288,7 @@ function signIn(canSignIn) {
     submit.textContent = "Signing in…";
     step.textContent = "Solving VTOP's captcha here, then checking your password.";
     try {
-      await api("sign_in", { username: form.elements.username.value, password: form.elements.password.value });
+      await api("sign_in", { username: form.elements.username.value, password: form.elements.password.value, campusId: campus });
       form.elements.password.value = "";
       boot();
     } catch (err) {
@@ -290,6 +302,7 @@ function signIn(canSignIn) {
     h("h1.hero", { style: { marginBottom: "14px" } }, "Sign in with VTOP"),
     [["01", "Stays on this computer", "Your password is sealed in this computer's keychain."], ["02", "Talks only to VTOP", "No server of ours in between. The captcha is solved here."], ["03", "No accounts, no tracking", "Nothing to sign up for. No analytics."]].map(([n, t, b]) => h("div.row", { style: { alignItems: "flex-start", padding: "6px 0" } }, h("span.mono.accent", { style: { width: "30px", paddingTop: "3px" } }, n), h("div.grow", null, h("div.strong", null, t), small(b)))),
     h("div.stack", { style: { marginTop: "18px" } },
+      h("div", null, label("Campus"), chips),
       h("label", null, label("VTOP username"), h("input.field", { name: "username", required: true, autocomplete: "username", autofocus: true, spellcheck: "false", oninput: (e) => { e.target.value = e.target.value.replace(/\s/g, "").toUpperCase(); } })),
       h("label", null, label("VTOP password"), h("input.field", { name: "password", type: "password", required: true, autocomplete: "current-password" })),
       message, submit, step,
@@ -302,7 +315,8 @@ async function boot() {
   applyTheme();
   await Yours.load();
   const st = await api("status");
-  App.slots = parseSlots(st.slots);
+  App.campus = CAMPUSES[st.campus] ? st.campus : "vellore";
+  App.slots = parseSlots(st.slots, App.campus);
   App.version = st.version;
   App.snapshot = st.snapshot || null;
   App.signedIn = st.signedIn;
@@ -323,6 +337,7 @@ async function boot() {
   if (App.snapshot && localStore.get("setupDone", "") !== "1") screenSetup(App.snapshot, render);
   if (!App.listening) {
     App.listening = true;
+    Updates.start();
     window.__TAURI__.event?.listen("sync-progress", (e) => {
       const at = performance.now();
       if (App.stages) {
@@ -345,7 +360,6 @@ async function boot() {
         sync(false);
         localStore.set("lastBackground", new Date().toLocaleString("en-GB", { weekday: "short", hour: "2-digit", minute: "2-digit" }));
       }
-      Updates.daily();
     }, 60000);
   }
   App.tick();

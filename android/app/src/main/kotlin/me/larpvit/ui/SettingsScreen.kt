@@ -100,24 +100,16 @@ private fun rememberUpdateAction(): UpdateAction {
     var update by remember { mutableStateOf<String?>(null) }
     var checking by remember { mutableStateOf(false) }
     if (AutoUpdate.supported(context)) {
-        val ready by AutoUpdate.ready.collectAsState()
-        val r = ready
-        if (r != null) {
-            return UpdateAction("Install", "Install ${r.version}", "${r.version} is downloaded. Install keeps your data and sign-in.", false, true) { AutoUpdate.install(context) }
-        }
-        return UpdateAction(if (checking) "Checking" else "Check", if (checking) "Checking…" else "Check for updates", update, checking, false) {
-            if (!checking) {
-                checking = true
-                update = "Checking GitHub…"
-                scope.launch {
-                    update = try {
-                        if (AutoUpdate.check(context) == null) "You're on the latest version." else null
-                    } catch (e: Exception) {
-                        "Couldn't download the update. Try again later."
-                    }
-                    checking = false
-                }
-            }
+        val s by AutoUpdate.status.collectAsState()
+        val check = { scope.launch { runCatching { AutoUpdate.check(context) } }; Unit }
+        return when (s.phase) {
+            AutoUpdate.Phase.Ready -> UpdateAction("Install", "Install ${s.version}", "${s.version} is downloaded. Install keeps your data and sign-in.", false, true) { AutoUpdate.install(context) }
+            AutoUpdate.Phase.Downloading -> UpdateAction("${(s.progress * 100).toInt()}%", "Downloading…", "Downloading ${s.version} · ${(s.progress * 100).toInt()}%", true, false) {}
+            AutoUpdate.Phase.Available -> UpdateAction("Download", "Download ${s.version}", "${s.version} is out.", false, true) { AutoUpdate.downloadNow(context) }
+            AutoUpdate.Phase.Checking -> UpdateAction("Checking", "Checking…", "Checking GitHub…", true, false) {}
+            AutoUpdate.Phase.Current -> UpdateAction("Check", "Check for updates", "You're on the latest version.", false, false, check)
+            AutoUpdate.Phase.Error -> UpdateAction("Retry", "Check again", s.error, false, false, check)
+            AutoUpdate.Phase.Idle -> UpdateAction("Check", "Check for updates", null, false, false, check)
         }
     }
     var release by remember { mutableStateOf<Updates.Release?>(null) }
@@ -307,10 +299,15 @@ private fun AboutSettings() {
         val updates = rememberUpdateAction()
         SettingRow("larpVIT $version", updates.message ?: "Check GitHub for a newer release.", updates.label, updates.onTap)
         if (AutoUpdate.supported(context)) {
+            val s by AutoUpdate.status.collectAsState()
+            if (s.notes.isNotEmpty() && s.phase in setOf(AutoUpdate.Phase.Available, AutoUpdate.Phase.Downloading, AutoUpdate.Phase.Ready)) {
+                me.larpvit.design.Mono("New in ${s.version}", Modifier.padding(top = 10.dp))
+                s.notes.forEach { me.larpvit.design.Caption("· $it", Modifier.padding(top = 4.dp), maxLines = 4) }
+            }
             var auto by remember { mutableStateOf(AutoUpdate.enabled(context)) }
             ToggleRow(
                 "Update by itself",
-                "Every three hours, asks GitHub for a new release and downloads it. Installing is always your tap.",
+                "Downloads new releases by itself. Installing is your tap; off, you're still told.",
                 auto,
             ) {
                 auto = !auto
@@ -439,7 +436,7 @@ internal fun NotificationsScreen(route: Route) {
             }
         }
 
-        SettingsCard("Meals") {
+        if (state.campus.hasMess) SettingsCard("Meals") {
             val nav = LocalNav.current
             SettingRow("Meal reminders", if (p.meals.isEmpty()) "Off. Set them from the bell on the mess menu." else "${p.meals.size} of 4 meals, set from the bell on the mess menu.", "Open") { nav.go(Route.MessMenu) }
         }

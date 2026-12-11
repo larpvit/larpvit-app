@@ -1053,7 +1053,7 @@ function screenPeople(s) {
   const person = (p) => {
     const get = (w) => p.fields.find(([k]) => k.toLowerCase().includes(w))?.[1] || "";
     return h("div.card.people", null, label(p.role), h("div.strong", null, titleCase(get("name"))), small(get("designation")),
-      h("div.row.wrap", { style: { marginTop: "5px" } }, get("cabin") ? button(`Cabin ${get("cabin")}`, () => go("map", { find: get("cabin") })) : null, get("mail") ? button(get("mail"), () => api("open_link", { url: `mailto:${get("mail")}` })) : null));
+      h("div.row.wrap", { style: { marginTop: "5px" } }, get("cabin") && here().map ? button(`Cabin ${get("cabin")}`, () => go("map", { find: get("cabin") })) : null, get("mail") ? button(get("mail"), () => api("open_link", { url: `mailto:${get("mail")}` })) : null));
   };
   const hit = (x) => {
     const details = h("div");
@@ -1069,7 +1069,7 @@ function screenPeople(s) {
             const r = await api("section", { name: "faculty", arg: x.empId, force: null });
             const c = r.data;
             details.replaceChildren(...(!c ? [small("VTOP didn't open this card.")] : [c.department ? small(c.department) : null, !c.cabin && !c.email ? small("No cabin or email on VTOP.") : null,
-              h("div.row.wrap", { style: { marginTop: "6px" } }, c.cabin ? button(`Cabin ${c.cabin}`, () => go("map", { find: c.cabin })) : null, c.email ? button(c.email, () => api("open_link", { url: `mailto:${c.email}` })) : null)].filter(Boolean)));
+              h("div.row.wrap", { style: { marginTop: "6px" } }, c.cabin && here().map ? button(`Cabin ${c.cabin}`, () => go("map", { find: c.cabin })) : null, c.email ? button(c.email, () => api("open_link", { url: `mailto:${c.email}` })) : null)].filter(Boolean)));
           } catch (err) {
             details.replaceChildren(h("div.small.err", null, String(err)));
           }
@@ -1096,7 +1096,7 @@ function screenPeople(s) {
 function hubGroups(s) {
   return [
     ["Plan", [["examboard", "Exam board", "Every paper, room and seat", "exams"], ["ffcs", "FFCS", "Next semester's timetable, smart or by hand", "classes"], ["ffcsresult", "FFCS result", "What you registered for", "classes"], ["friends", "Free with friends", "Swap weeks by QR code", "people"], ["corrections", "Attendance corrections", "Absent by mistake? Keep track", "attendance"], ["leave", "Plan a leave", "What days away cost", "attendance"]]],
-    ["Every day", [["mess", "Mess menu", "Today's meals, with reminders", "events"]]],
+    ["Every day", [here().mess ? ["mess", "Mess menu", "Today's meals, with reminders", "events"] : null, here().library ? ["library", "Library", "Books, the shelf, call numbers", "classes"] : null].filter(Boolean)],
     ["News and people", [["messages", "Messages", "Class and proctor", "people"], ["circulars", "Circulars", "Every official PDF, searchable", "people"], ["windows", "What's open", "Registrations open right now", "people"], ["spotlight", "Spot-light", "VTOP's notices and files", "people"], ["events", "Club events", "Register, certificates", "events"], ["clubs", "All clubs", "Every club and yours", "events"], ["sports", "Sports and gym", "Fees and seats left", "events"], ["projects", "Faculty projects", "Research open to students", "people"], ["reviews", "Faculty reviews", "Ratings and reviews, offline", "people"], ["people", "Proctor, HOD, dean", "Who to ask", "people"]]],
     ["Requests", [s?.profile?.hostel || !s ? ["hostel", "Hostel", "Leave, night slips, mess", "vtop"] : null, ["bonafide", "Bonafide", "Apply for a certificate", "vtop"], ["feedback", "Course feedback", "To your teachers, any time", "vtop"], ["paperseeing", "Paper seeing", "Or re-evaluation, after results", "vtop"]].filter(Boolean)],
     ["Records", [["grades", "Semester GPA", "Each term's results", "exams"], ["curriculum", "Curriculum", "Credits and syllabus PDFs", "classes"], ["allocation", "Course allocation", "Next semester's classes", "classes"], ["activities", "Activities and QCM", "Co-curricular, class meetings", "events"], ["money", "Receipts and dues", "Fees letters, library", "vtop"], ["gate", "Gate log", "Biometric in and out", "vtop"], ["certificates", "Certificates", "graVITas and University Day", "events"], ["rules", "Rules and FAQ", "Regulations, malpractice, answers", "vtop"], ["signins", "Sign-in activity", "Every login, with its IP", "vtop"]]],
@@ -1118,10 +1118,15 @@ function screenMore(s) {
   const groups = hubGroups(s).filter(([t]) => t !== "Every day");
   return h("div.page", null,
     h("div.title", null, h("h1", null, "Campus"), iconButton("search", "Search (Ctrl+K)", () => Palette.open())),
-    h("div.sub", null, s ? [shortSemester(s.semester.name), s.profile?.hostel?.block ? s.profile.hostel.block : null].filter(Boolean).join(" · ") : "VTOP, the mess, the map"),
-    h("div.todaygrid", { style: { marginTop: "14px" } }, messTile(), mapTile(next)),
+    h("div.sub", null, s ? [shortSemester(s.semester.name), s.profile?.hostel?.block ? s.profile.hostel.block : null].filter(Boolean).join(" · ") : here().map ? "VTOP, the mess, the map" : "VTOP and the library"),
+    here().map ? h("div.todaygrid", { style: { marginTop: "14px" } }, messTile(), mapTile(next)) : here().library ? h("div", { style: { marginTop: "14px" } }, libraryTile()) : null,
     groups.map(([title, items], gi) => [h("h2", null, h("span.chip-cut", { "aria-hidden": "true" }), title),
       h("div.index", { style: { borderTop: 0 } }, items.map(([r, t, note]) => h("div.indexrow", null, h("button.indexhead", { type: "button", style: { padding: "13px 0" }, onclick: () => go(r) }, h("div.grow.strong", null, t), h("span.label", null, note)))))]));
+}
+
+/** The library's catalogue, where a campus has no mess sheets or map to show here. */
+function libraryTile() {
+  return tile("", () => go("library"), "Library", h("div.tilebody", null, h("div.label.accent", null, "Library"), h("div.display", { style: { fontSize: "2.6rem", margin: "10px 0 8px" } }, "Find a book"), h("div.label", null, "Search →")));
 }
 
 /** The next meal, big, on the accent when it's the one coming. */
@@ -1289,22 +1294,28 @@ function computerSettings(s, redraw) {
 function aboutSettings(_, redraw) {
   const link = (url) => () => api("open_link", { url });
   const status = h("div");
-  const row = (message, action, act) => status.replaceChildren(settingRow(`larpVIT ${App.version}`, message, action, act));
-  const check = async () => {
-    row("Checking GitHub", null);
-    try {
-      const u = await window.__TAURI__.updater?.check?.();
-      if (u) row(`${u.version} is out.`, "Install", () => Updates.install(u, row));
-      else row("You're on the newest version.", "Check again", check);
-    } catch {
-      api("latest_version").then((v) => (v && v !== App.version ? row(`${v} is out.`, "Get it", link("https://github.com/larpvit/larpvit-app/releases/latest")) : row("You're on the newest version.", "Check again", check))).catch(() => row("Couldn't reach GitHub.", "Try again", check));
-    }
+  const show = () => {
+    const s = Updates.state;
+    const pct = `${Math.round(s.progress * 100)}%`;
+    const [msg, action, act] = {
+      checking: ["Checking GitHub", null],
+      current: ["You're on the newest version.", "Check again", () => Updates.check(false)],
+      available: [`${s.version} is out.`, s.canInstall ? "Download" : "Get it", () => Updates.download()],
+      downloading: [`Downloading ${s.version} · ${pct}`, null],
+      ready: [`${s.version} is downloaded. Restart to update.`, "Restart", () => Updates.install()],
+      error: [s.error || "Couldn't reach GitHub.", "Try again", () => Updates.check(false)],
+    }[s.phase] || ["Check GitHub for a newer release.", "Check", () => Updates.check(false)];
+    const notes = s.notes.length && ["available", "downloading", "ready"].includes(s.phase)
+      ? h("div.notes", null, label(`New in ${s.version}`), s.notes.map((n) => small(`· ${n}`)))
+      : null;
+    status.replaceChildren(...[settingRow(`larpVIT ${App.version}`, msg, action, act), notes].filter(Boolean));
   };
-  row("Check GitHub for a newer release.", "Check", check);
+  show();
+  Updates.watch(status, show);
   const pages = localStore.get("savePages", "0") === "1";
   return [
     settingsCard("Updates", status,
-      toggleRow("Update by itself", "Installs new versions when they're out, checked once a day. They're signed, so only larpVIT's own updates install. When a release can't update itself, you're told it's out.", localStore.get("autoUpdate", "1") === "1", () => { localStore.set("autoUpdate", localStore.get("autoUpdate", "1") === "1" ? "0" : "1"); redraw(); })),
+      toggleRow("Update by itself", "Downloads new versions when they're out, checked when you open larpVIT and every six hours. They're signed, so only larpVIT's own updates install. Off, you're still told.", Updates.auto(), () => { localStore.set("autoUpdate", Updates.auto() ? "0" : "1"); redraw(); })),
     settingsCard("Privacy", small("Your password stays in this computer's keychain and your data is encrypted on this computer. There's no server, account or analytics. Money, passwords and course registration stay on VTOP; anything else larpVIT sends goes only after you've seen it and confirmed.")),
     settingsCard("Credits",
       settingRow("Campus map by Jeman", "Shared under the MIT licence.", "Jeman", link("https://www.linkedin.com/in/jemankalita/")),
@@ -1316,31 +1327,118 @@ function aboutSettings(_, redraw) {
   ];
 }
 
+/**
+ * New versions, the way SCANCORE does it: a quiet check five seconds after opening and every six
+ * hours, a download in the background, then a card over the window ("is ready", Restart) and a
+ * notification, each with what's new. With updating by itself off, or a build that can't
+ * replace itself, you're still told it's out.
+ */
 const Updates = {
-  async install(u, row) {
-    row(`Downloading ${u.version}`, null);
+  state: { phase: "idle", version: null, notes: [], progress: 0, error: null, canInstall: false },
+  update: null,
+  release: null,
+  views: new Set(),
+  auto: () => localStore.get("autoUpdate", "1") === "1",
+  newer(a, b) {
+    const p = (v) => String(v).split("-")[0].split(".").map((x) => parseInt(x, 10) || 0);
+    const [x, y] = [p(a), p(b)];
+    for (let i = 0; i < Math.max(x.length, y.length); i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0);
+    return false;
+  },
+  set(change) {
+    Object.assign(this.state, change);
+    for (const [el, show] of this.views) el.isConnected ? show() : this.views.delete([el, show]);
+    this.views = new Set([...this.views].filter(([el]) => el.isConnected));
+    UpdateCard.draw();
+  },
+  /** Redraw [el] with [show] while it's on screen. */
+  watch(el, show) { this.views.add([el, show]); },
+  start() {
+    setTimeout(() => this.check(true), 5000);
+    setInterval(() => this.check(true), 6 * 3600e3);
+  },
+  /** [quiet]: no "checking" or "up to date" on screen, for the checks you didn't ask for. */
+  async check(quiet) {
+    if (["checking", "downloading", "ready"].includes(this.state.phase)) return;
+    if (!quiet) this.set({ phase: "checking", error: null });
+    const [release, update] = await Promise.all([
+      api("latest_release").catch(() => null),
+      Promise.resolve().then(() => window.__TAURI__.updater?.check?.()).catch(() => null),
+    ]);
+    const version = update?.version || release?.version;
+    if (!version) return this.set(quiet ? { phase: "idle" } : { phase: "error", error: "Couldn't reach GitHub." });
+    if (!this.newer(version, App.version)) return this.set({ phase: quiet ? "idle" : "current" });
+    this.update = update;
+    this.release = release;
+    this.set({ phase: "available", version, notes: release?.version === version ? release.notes || [] : [], canInstall: !!update });
+    if (update && this.auto()) this.download();
+    else this.tell(false);
+  },
+  async download() {
+    const u = this.update;
+    if (!u) return api("open_link", { url: this.release?.url || "https://github.com/larpvit/larpvit-app/releases/latest" });
+    if (this.state.phase === "downloading") return;
+    this.set({ phase: "downloading", progress: 0 });
+    let total = 0, got = 0;
     try {
-      await u.downloadAndInstall();
-      await window.__TAURI__.process.relaunch();
+      await u.download((e) => {
+        if (e.event === "Started") total = e.data.contentLength || 0;
+        else if (e.event === "Progress") {
+          got += e.data.chunkLength;
+          if (total) this.set({ progress: Math.min(1, got / total) });
+        }
+      });
+      this.set({ phase: "ready", progress: 1 });
+      this.tell(true);
     } catch (e) {
-      row(`Couldn't install it: ${e}`, "Get it", () => api("open_link", { url: "https://github.com/larpvit/larpvit-app/releases/latest" }));
+      this.set({ phase: "error", error: `Couldn't download ${this.state.version}.` });
     }
   },
-  /** Quietly, once a day, when you've left it on. */
-  async daily() {
-    if (localStore.get("autoUpdate", "1") !== "1") return;
-    const last = Number(localStore.get("updateChecked", "0"));
-    if (Date.now() - last < 864e5) return;
-    localStore.set("updateChecked", String(Date.now()));
+  async install() {
     try {
-      const u = await window.__TAURI__.updater?.check?.();
-      if (u) await u.downloadAndInstall();
-      if (u) api("notify", { title: `larpVIT ${u.version} ready`, body: "Installs on next launch" }).catch(() => {});
-    } catch {
-      // A release without signed updates: at least say it's out, once.
-      const v = await api("latest_version").catch(() => null);
-      if (v && v !== App.version) Alerts.post([{ key: `update:${v}`, title: `larpVIT ${v} is out`, text: "Update in Settings › About" }]);
+      await this.update.install();
+      await window.__TAURI__.process.relaunch();
+    } catch (e) {
+      this.set({ phase: "error", error: `Couldn't install it: ${e}` });
     }
+  },
+  /** A notification, once a version: "is out" when found, "is ready" when downloaded. */
+  tell(ready) {
+    const s = this.state;
+    const key = `${s.version}:${ready ? "ready" : "out"}`;
+    if (localStore.get("updateTold", "") === key) return;
+    localStore.set("updateTold", key);
+    api("notify", {
+      title: `larpVIT ${s.version} ${ready ? "is ready" : "is out"}`,
+      body: (s.notes[0] || "") + (ready ? (s.notes[0] ? " · " : "") + "Restart larpVIT to update." : (s.notes[0] ? "" : "Update in Settings › About.")),
+    }).catch(() => {});
+  },
+};
+
+/** The card in the corner: a new version, until you restart into it or close it. */
+const UpdateCard = {
+  draw() {
+    let el = document.getElementById("update");
+    const s = Updates.state;
+    const shown = ["available", "downloading", "ready"].includes(s.phase) && s.version && localStore.get("updateClosed", "") !== s.version;
+    if (!shown) return el?.classList.remove("in");
+    if (!el) {
+      el = h("div.updatecard", { id: "update", role: "status" });
+      document.body.append(el);
+      requestAnimationFrame(() => el.classList.add("in"));
+    } else el.classList.add("in");
+    const pct = Math.round(s.progress * 100);
+    const title = s.phase === "ready" ? `larpVIT ${s.version} is ready` : s.phase === "downloading" ? `Downloading ${s.version} · ${pct}%` : `larpVIT ${s.version} is out`;
+    const action = s.phase === "ready" ? button("Restart", () => Updates.install(), "solid")
+      : s.phase === "available" ? button(s.canInstall ? "Download" : "Get it", () => Updates.download(), "solid") : null;
+    el.replaceChildren(...[
+      h("img.mark", { src: "logo.png", alt: "" }),
+      h("button.words", { type: "button", onclick: () => go("settingsPage", { group: "about" }), title: "What's new" },
+        h("div.strong", null, title), small(s.notes[0] || "See what's new")),
+      action,
+      button("✕", () => { localStore.set("updateClosed", s.version); el.classList.remove("in"); }, "quiet"),
+      s.phase === "downloading" ? h("i.bar", { style: { width: `${pct}%` } }) : null,
+    ].filter(Boolean));
   },
 };
 
@@ -1407,7 +1505,7 @@ function screenNotifications(s) {
             h("div", { style: { marginTop: "6px" } }, choiceRow(["Off", "5 min", "10 min", "15 min", "20 min"], [0, 5, 10, 15, 20].indexOf(p.beforeClass), (i) => set({ ...p, beforeClass: [0, 5, 10, 15, 20][i] }))),
             p.beforeClass > 0 ? [h("div.strong", { style: { marginTop: "10px" } }, "For"), h("div", { style: { marginTop: "6px" } }, choiceRow(["Courses near the line", "Every class"], p.beforeClassNearLine ? 0 : 1, (i) => set({ ...p, beforeClassNearLine: i === 0 }))),
               small(p.beforeClassNearLine ? `Near the line: below ${p.warnBelow}%, or two skips or fewer from 75%.` : "Every class, with its room.")] : null),
-          settingsCard("Meals", settingRow("Meal reminders", p.meals.length ? `${p.meals.length} of 4 meals, set from the bell on the mess menu.` : "Off. Set them from the bell on the mess menu.", "Mess menu", () => go("mess"))),
+          here().mess && settingsCard("Meals", settingRow("Meal reminders", p.meals.length ? `${p.meals.length} of 4 meals, set from the bell on the mess menu.` : "Off. Set them from the bell on the mess menu.", "Mess menu", () => go("mess"))),
           settingsCard("Also tell me about",
             toggleRow("VTOP remarks", "A course marked Debarred or Revoked, or a change in which exams it covers.", p.remarks, flip("remarks")),
             toggleRow("New marks", "A quiz, CAT or assignment score as it appears.", p.marks, flip("marks")),

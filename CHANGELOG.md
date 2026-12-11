@@ -2,6 +2,12 @@
 
 Downloads are on the [releases page](https://github.com/larpvit/larpvit-app/releases). larpVIT updates itself after the first install.
 
+## 0.3.0 — 2026-12-11
+
+- **Chennai**: pick your campus when you sign in. Chennai gets its own VTOP, slot times and faculty reviews, and a library search that shows which copies are on the shelf.
+- **Campus map**: names and pins stay on their buildings while you drag.
+- **Updates**: a card and a notification when a new version is out, with what changed on the About page.
+
 ## 0.2.2 — 2026-12-11
 
 - **Campus map**: drawn on the GPU now, so turning, tilting and zooming stay smooth on any phone, and a pinch can turn the map at any point.

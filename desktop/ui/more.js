@@ -199,16 +199,17 @@ const Reviews = {
   load() {
     this.book ||= fetch("data/reviews.json").then((r) => r.json()).then((d) => {
       const byEmp = new Map(d.faculty.filter((f) => f.empId).map((f) => [f.empId.trim().toUpperCase(), f]));
-      const names = new Map();
+      // A name only matches on your own campus, and only when it's one teacher's there.
+      const names = {};
       for (const f of d.faculty) {
-        if (f.campus !== "vellore") continue;
+        const on = (names[f.campus] ||= new Map());
         const k = matchKey(f.name);
-        names.set(k, names.has(k) ? null : f);
+        on.set(k, on.has(k) ? null : f);
       }
       return {
         faculty: d.faculty,
         snapshotAt: d.snapshotAt,
-        find: (emp, name) => (emp && byEmp.get(String(emp).trim().toUpperCase())) || names.get(matchKey(name)) || null,
+        find: (emp, name) => (emp && byEmp.get(String(emp).trim().toUpperCase())) || names[App.campus]?.get(matchKey(name)) || null,
         byId: (id) => d.faculty.find((f) => f.id === id),
       };
     });
@@ -218,7 +219,7 @@ const Reviews = {
 
 function screenReviews() {
   let q = "";
-  let campus = "vellore";
+  let campus = App.campus;
   const list = h("div.grid2");
   const chips = h("div.chips", { style: { marginBottom: "12px" } });
   const head = h("h2", { style: { marginTop: 0 } });
@@ -255,4 +256,90 @@ function screenReview(_, args) {
       })));
   });
   return box;
+}
+
+// ---- library --------------------------------------------------------------------------------------
+
+/** One results page of the catalogue (Koha), read the same way as on the phone. A search with one hit lands on that title's own page. */
+function parseLibrary(html, base, url) {
+  const doc = new DOMParser().parseFromString(html, "text/html");
+  const text = (el) => (el?.textContent || "").replace(/\s+/g, " ").trim();
+  const detail = (id) => `${base}/cgi-bin/koha/opac-detail.pl?biblionumber=${id}`;
+  const rows = [...doc.querySelectorAll("div[id^=title_summary_]")];
+  if (!rows.length) {
+    const id = /biblionumber=(\d+)/.exec(url || "")?.[1];
+    const title = text(doc.querySelector("h1.title, h2.title"));
+    if (!id || !title) return { total: 0, books: [] };
+    const authors = [...new Set([...doc.querySelectorAll("span.author a, ul.author a")].map(text).filter(Boolean))];
+    return { total: 1, books: [{ id, title, authors, edition: "", year: "", where: "", available: false, call: "", url: detail(id) }] };
+  }
+  const books = rows.map((row) => {
+    const id = row.id.replace("title_summary_", "");
+    const avail = text(row.querySelector(".results_summary.availability")).replace(/^Availability:/, "").trim();
+    const colon = avail.indexOf(":");
+    const where = (colon >= 0 ? avail.slice(colon + 1) : avail).split("Call number")[0].trim().replace(/[.\s]+$/, "");
+    const call = avail.includes("Call number:") ? avail.split("Call number:")[1].trim().replace(/[.\s]+$/, "") : "";
+    const edition = text(row.querySelector(".results_summary.edition"));
+    return {
+      id,
+      title: text(row.querySelector("a.title")),
+      authors: [...row.querySelectorAll("ul.author li")].map((li) => text(li).replace(/^"+|"+$/g, "").trim()).filter(Boolean),
+      edition: edition.includes(":") ? edition.slice(edition.indexOf(":") + 1).trim() : "",
+      year: [...row.querySelectorAll(".publisher_date")].map(text).find(Boolean) || "",
+      where,
+      available: /^Items available/i.test(avail),
+      call,
+      url: detail(id),
+    };
+  });
+  const total = Number((/returned ([\d,]+) results/.exec(text(doc.body)) || [])[1]?.replace(/,/g, ""));
+  return { total: total || books.length, books };
+}
+
+const SMALL_WORDS = new Set(["a", "an", "and", "as", "at", "by", "for", "in", "of", "on", "or", "the", "to", "with"]);
+/** Catalogue titles come in capitals: "INTRODUCTION TO ALGORITHMS" → "Introduction to Algorithms". */
+const bookCase = (t) => t.trim().split(/\s+/).map((w, i) => { const low = w.toLowerCase(); return i > 0 && SMALL_WORDS.has(low) ? low : low.charAt(0).toUpperCase() + low.slice(1); }).join(" ");
+
+function screenLibrary() {
+  let searched = "";
+  let books = [];
+  let total = 0;
+  let busy = false;
+  const out = h("div");
+  const input = h("input.field", { placeholder: "A title, an author or a subject", "aria-label": "Search the library", autofocus: true, style: { marginBottom: "12px" } });
+  const card = (b) => h("button.card.click", { type: "button", onclick: () => api("open_link", { url: b.url }) },
+    h("div.strong", null, bookCase(b.title)),
+    small([b.authors.map(titleCase).join(", "), b.edition ? `ed. ${b.edition.toLowerCase()}` : "", b.year].filter(Boolean).join(" · ")),
+    b.where || b.call ? h("div.row", { style: { marginTop: "8px", gap: "8px" } }, h("span.badge", { class: b.available ? "on" : "" }, b.available ? "On the shelf" : "Out"), h("span.label.clip", null, [titleCase(b.where), b.call].filter(Boolean).join(" · "))) : null);
+  const draw = () => {
+    if (busy && !books.length) return out.replaceChildren(small("Searching the catalogue…"));
+    if (!searched) return out.replaceChildren(small("Type a title, an author or a subject, then press Enter."));
+    if (!books.length) return out.replaceChildren(empty(`Nothing in the catalogue matches "${searched}".`));
+    out.replaceChildren(h("h2", null, total === 1 ? "1 title" : `${total} titles`), h("div.stack", null, books.map(card)),
+      books.length < total ? h("button.btn.wide", { type: "button", style: { marginTop: "12px" }, disabled: busy, onclick: () => run(searched, true) }, busy ? "Loading" : "More") : null);
+  };
+  const run = async (q, more) => {
+    q = q.trim();
+    if (!q || busy) return;
+    busy = true;
+    if (!more) books = [];
+    draw();
+    try {
+      const page = await api("library_page", { query: q, offset: more ? books.length : 0 });
+      const r = parseLibrary(page.html, page.base, page.url);
+      const seen = new Set(books.map((b) => b.id));
+      books = more ? books.concat(r.books.filter((b) => !seen.has(b.id))) : r.books;
+      total = r.total;
+      searched = q;
+      busy = false;
+      draw();
+    } catch {
+      busy = false;
+      draw();
+      out.prepend(h("div.err", { role: "alert" }, "The library didn't answer. Check your connection and try again."));
+    }
+  };
+  input.addEventListener("keydown", (e) => { if (e.key === "Enter") run(input.value, false); });
+  draw();
+  return h("div.page", null, pageTitle("Library"), input, out);
 }

@@ -65,6 +65,7 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         if (!(locked && lockWanted())) repo.onAppOpen()
+        me.larpvit.sync.AutoUpdate.onAppOpen(this)
     }
 
     private fun lockWanted() = repo.state.value.appLock && canLock(this)

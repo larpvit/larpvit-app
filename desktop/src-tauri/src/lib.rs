@@ -20,7 +20,7 @@ use tauri_plugin_autostart::{MacosLauncher, ManagerExt};
 use tauri_plugin_notification::NotificationExt;
 use tokio::sync::Mutex;
 use vtop::captcha::Solver;
-use vtop::client::{Consent, VtopError, Vtop, BASE};
+use vtop::client::{campus, http_builder, Consent, VtopError, Vtop};
 
 #[cfg(has_private_data)]
 const MODEL: Option<&[u8]> = Some(include_bytes!(concat!(env!("OUT_DIR"), "/captcha_model.bin")));
@@ -67,13 +67,22 @@ async fn status(app: State<'_, App>) -> Out<Value> {
         "canSignIn": MODEL.is_some(),
         "snapshot": snapshot,
         "slots": SLOTS,
+        "campus": campus(&app.store.campus()).0,
         "version": env!("CARGO_PKG_VERSION"),
     }))
 }
 
 #[tauri::command]
-async fn sign_in(app: State<'_, App>, username: String, password: String) -> Out<()> {
+async fn sign_in(app: State<'_, App>, username: String, password: String, campus_id: Option<String>) -> Out<()> {
     let mut v = app.vtop.lock().await;
+    if let Some(id) = campus_id {
+        let picked = campus(&id);
+        if picked.0 != campus(&app.store.campus()).0 {
+            // Another VTOP: a fresh client pointed at it.
+            *v = Vtop::new(MODEL.and_then(Solver::parse), picked.1);
+        }
+        app.store.set_campus(picked.0);
+    }
     v.login(&username, &password).await.map_err(err)?;
     v.set_credentials(username.trim().to_string(), password.clone());
     app.store.save_credentials(username.trim(), &password)?;
@@ -587,6 +596,41 @@ async fn latest_version() -> Out<Option<String>> {
     Ok(v["tag_name"].as_str().map(|t| t.trim_start_matches('v').to_string()))
 }
 
+/// The newest release with what's new in it: its "- " lines, without their markdown.
+#[tauri::command]
+async fn latest_release() -> Out<Option<Value>> {
+    let client = reqwest::Client::builder().user_agent("larpVIT").build().map_err(|e| e.to_string())?;
+    let resp = client.get("https://api.github.com/repos/larpvit/larpvit-app/releases/latest").send().await.map_err(|e| e.to_string())?;
+    let v: Value = resp.json().await.map_err(|e| e.to_string())?;
+    let notes: Vec<String> = v["body"]
+        .as_str()
+        .unwrap_or("")
+        .lines()
+        .map(str::trim)
+        .filter_map(|l| l.strip_prefix("- "))
+        .map(|l| l.replace("**", "").replace('`', "").trim().to_string())
+        .filter(|l| !l.is_empty())
+        .collect();
+    Ok(v["tag_name"].as_str().map(|t| json!({ "version": t.trim_start_matches('v'), "notes": notes, "url": v["html_url"] })))
+}
+
+/// One page of your campus library's catalogue search, as HTML for the window to read. Only
+/// the words typed are sent, and only to the catalogue of the campus you picked.
+#[tauri::command]
+async fn library_page(app: State<'_, App>, query: String, offset: u32) -> Out<Value> {
+    let Some(base) = campus(&app.store.campus()).2 else { return Err("No catalogue to search.".into()) };
+    let http = http_builder().connect_timeout(std::time::Duration::from_secs(15)).timeout(std::time::Duration::from_secs(30)).build().map_err(|e| e.to_string())?;
+    let res = http
+        .get(format!("{base}/cgi-bin/koha/opac-search.pl"))
+        .query(&[("idx", "kw"), ("q", query.trim()), ("offset", &offset.to_string()), ("count", "20")])
+        .send()
+        .await
+        .map_err(|_| "The library didn't answer. Check your connection and try again.".to_string())?;
+    let url = res.url().to_string();
+    let html = res.text().await.map_err(|e| e.to_string())?;
+    Ok(json!({ "html": html, "url": url, "base": base }))
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let builder = tauri::Builder::default().plugin(tauri_plugin_notification::init());
@@ -602,7 +646,7 @@ pub fn run() {
             let dir = tauri_app.path().app_data_dir()?;
             let cache = tauri_app.path().app_cache_dir()?;
             let store = Store::new(dir, cache);
-            let mut v = Vtop::new(MODEL.and_then(Solver::parse), BASE);
+            let mut v = Vtop::new(MODEL.and_then(Solver::parse), campus(&store.campus()).1);
             if let Some((u, p)) = store.credentials() {
                 v.set_credentials(u, p);
                 if let Some(s) = store.read(SESSION) {
@@ -633,7 +677,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             status, sign_in, sign_out, sync_now, section, form_read, vtop_send, yours_load, yours_save, notify, files_list, file_delete, save_made, qr_encode, qr_decode,
-            set_background, set_autostart, autostart_on, tray_text, save_pages, fetch_file, open_file, open_link, latest_version
+            set_background, set_autostart, autostart_on, tray_text, save_pages, fetch_file, open_file, open_link, latest_version, latest_release, library_page
         ])
         .run(tauri::generate_context!())
         .expect("larpVIT");
