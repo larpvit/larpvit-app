@@ -2,6 +2,13 @@
 
 Downloads are on the [releases page](https://github.com/larpvit/larpvit-app/releases). larpVIT updates itself after the first install.
 
+## 0.4.0 — 2026-12-11
+
+- **iPhone and iPad**: laid out like the Android app, with tabs along the bottom and pull down to sync. An iPad held sideways keeps the sidebar.
+- **Warn me below**: 90% and 95% join 75, 80 and 85.
+- **Attendance**: a course with no classes yet shows a dash instead of 100%.
+- **Desktop sign-in**: builds without the captcha solver show VTOP's captcha to type. Thanks to C S Tarun Kumar.
+
 ## 0.3.0 — 2026-12-11
 
 - **Chennai**: pick your campus when you sign in. Chennai gets its own VTOP, slot times and faculty reviews, and a library search that shows which copies are on the shelf.
