@@ -7,6 +7,12 @@ const App = { slots: new Map(), snapshot: null, version: "", route: "home", args
 const CAMPUSES = { vellore: { label: "Vellore", map: true, mess: true, library: false }, chennai: { label: "Chennai", map: false, mess: false, library: true } };
 const here = () => CAMPUSES[App.campus] || CAMPUSES.vellore;
 
+/** The iPhone and iPad build: the same pages, laid out for touch. (iPadOS reports itself as a Mac with a touch screen.) */
+App.mobile = /iPhone|iPad|iPod|Android/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+document.documentElement.classList.toggle("touch", App.mobile);
+/** What the copy calls the device larpVIT is on. */
+App.device = !App.mobile ? "computer" : /iPad/.test(navigator.userAgent) || navigator.platform === "MacIntel" ? "iPad" : "phone";
+
 
 const api = (cmd, args) => window.__TAURI__.core.invoke(cmd, args || {});
 
@@ -78,7 +84,7 @@ function icon(name, size) {
   el.innerHTML = ICONS[name] || "";
   return el;
 }
-const iconButton = (name, title, onclick) => h("button.iconbtn", { type: "button", title, "aria-label": title, onclick }, icon(name));
+const iconButton = (name, title, onclick) => { const t = App.mobile ? title.replace(/ \([^)]*\)$/, "") : title; return h("button.iconbtn", { type: "button", title: t, "aria-label": t, onclick }, icon(name)); };
 const SCREENS = {
   home: screenHome, attendance: screenAttendance, academics: screenAcademics, week: screenWeek, map: screenMap, more: screenMore,
   circulars: screenCirculars, windows: screenWindows, projects: screenProjects, messages: screenMessages, spotlight: screenSpotlight,
@@ -136,9 +142,13 @@ function render() {
       h("button.nav", { type: "button", id: "syncbtn", onclick: () => sync(true), disabled: App.syncing }, icon("sync"), h("span", null, App.syncing ? "Syncing…" : "Sync now")),
       h("div.sidefoot", null, h("span", { id: "sidemascot" }, avatar(34, () => go("settings"))),
         h("button.linkrow.who", { type: "button", onclick: () => go("settings") }, h("div.strong.clip", null, name ? titleCase(name.split(" ")[0]) : "You"), h("div.label", null, "Settings")))),
-    h("div", { style: { display: "flex", flexDirection: "column", minWidth: 0, minHeight: 0 } },
+    h("div.column", null,
       h("div.progress", { id: "progress", hidden: true, role: "status" }),
-      main));
+      App.mobile ? pullToSync(main) : null,
+      main),
+    // On a phone the sidebar gives way to the five tabs along the bottom, as on Android.
+    App.mobile ? h("nav.tabbar", { "aria-label": "Tabs" },
+      NAV.map(([id, title, ic]) => h("button.bartab", { type: "button", class: id === route ? "on" : "", "aria-current": id === route ? "page" : null, onclick: () => go(id) }, icon(ic), h("span", null, title)))) : null);
   document.getElementById("app").replaceChildren(shell);
   const s = App.snapshot;
   if (!s && !STANDALONE.has(App.route)) {
@@ -179,6 +189,7 @@ async function sync(everything) {
     if (App.snapshot) toast(String(e));
     else render();
   }
+  document.querySelector(".pull")?.classList.remove("spin");
   const after = document.getElementById("syncbtn");
   if (after) { after.disabled = false; after.lastChild.textContent = "Sync now"; }
   const bar = document.getElementById("progress");
@@ -317,7 +328,7 @@ function signIn(canSignIn) {
   } },
     h("div.row", { style: { gap: "12px", marginBottom: "22px" } }, h("img", { src: "logo.png", alt: "", style: { width: "44px", height: "44px", margin: 0 } }), h("div.wordmark", null, wordmark())),
     h("h1.hero", { style: { marginBottom: "14px" } }, "Sign in with VTOP"),
-    [["01", "Stays on this computer", "Your password is sealed in this computer's keychain."], ["02", "Talks only to VTOP", canSignIn ? "No server of ours in between. The captcha is solved here." : "No server of ours in between. You type the captcha."], ["03", "No accounts, no tracking", "Nothing to sign up for. No analytics."]].map(([n, t, b]) => h("div.row", { style: { alignItems: "flex-start", padding: "6px 0" } }, h("span.mono.accent", { style: { width: "30px", paddingTop: "3px" } }, n), h("div.grow", null, h("div.strong", null, t), small(b)))),
+    [["01", `Stays on this ${App.device}`, `Your password is sealed in this ${App.device}'s keychain.`], ["02", "Talks only to VTOP", canSignIn ? "No server of ours in between. The captcha is solved here." : "No server of ours in between. You type the captcha."], ["03", "No accounts, no tracking", "Nothing to sign up for. No analytics."]].map(([n, t, b]) => h("div.row", { style: { alignItems: "flex-start", padding: "6px 0" } }, h("span.mono.accent", { style: { width: "30px", paddingTop: "3px" } }, n), h("div.grow", null, h("div.strong", null, t), small(b)))),
     h("div.stack", { style: { marginTop: "18px" } },
       h("div", null, label("Campus"), chips),
       h("label", null, label("VTOP username"), h("input.field", { name: "username", required: true, autocomplete: "username", autofocus: true, spellcheck: "false", oninput: (e) => { e.target.value = e.target.value.replace(/\s/g, "").toUpperCase(); } })),
@@ -389,3 +400,26 @@ async function boot() {
 boot().catch((e) => {
   document.getElementById("app").replaceChildren(h("div.page", null, h("div.err", null, String(e))));
 });
+
+/** Pull Today, or any tab, down from the top to sync, as on Android. Returns the cue that shows the pull. */
+function pullToSync(main) {
+  const cue = h("div.pull", { "aria-hidden": "true" }, icon("sync"));
+  if (App.syncing) cue.classList.add("spin");
+  let from = null, pulled = 0;
+  const show = (d) => { cue.style.transform = `translate(-50%, ${Math.min(d * .5, 64)}px) rotate(${d * 2}deg)`; cue.style.opacity = String(Math.min(d / 120, 1)); };
+  main.addEventListener("touchstart", (e) => { from = main.scrollTop <= 0 && !App.syncing && e.touches.length === 1 ? e.touches[0].clientY : null; pulled = 0; if (from !== null) cue.classList.add("drag"); }, { passive: true });
+  main.addEventListener("touchmove", (e) => {
+    if (from === null) return;
+    pulled = Math.max(0, e.touches[0].clientY - from);
+    cue.classList.toggle("ready", pulled > 120);
+    show(pulled);
+  }, { passive: true });
+  main.addEventListener("touchend", () => {
+    if (from === null) return;
+    from = null;
+    cue.classList.remove("ready", "drag");
+    cue.style.transform = cue.style.opacity = "";
+    if (pulled > 120) { cue.classList.add("spin"); sync(true); }
+  });
+  return cue;
+}

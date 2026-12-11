@@ -233,7 +233,7 @@ function screenNotes(s, args = {}) {
     ].flat(Infinity).filter(Boolean));
   };
   draw();
-  page.append(...[args.embedded ? null : h("div.title", null, h("h1", null, "Notes")), args.embedded ? null : h("div.sub", null, "Kept in class · on this computer"),
+  page.append(...[args.embedded ? null : h("div.title", null, h("h1", null, "Notes")), args.embedded ? null : h("div.sub", null, `Kept in class · on this ${App.device}`),
     addPointBox(s, { onadd: draw, autofocus: args.add }),
     h("input.field", { placeholder: "Search what you kept", "aria-label": "Search notes", style: { marginTop: "10px" }, oninput: (e) => { q = e.target.value; draw(); } }),
     list].filter(Boolean));

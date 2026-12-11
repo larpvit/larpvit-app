@@ -10,7 +10,7 @@ function h(tag, attrs, ...kids) {
     if (v == null || v === false) continue;
     if (k.startsWith("on")) el.addEventListener(k.slice(2), v);
     else if (k === "class") el.className += (el.className ? " " : "") + v;
-    else if (k === "style" && typeof v === "object") Object.assign(el.style, v);
+    else if (k === "style" && typeof v === "object") for (const [p, x] of Object.entries(v)) { if (p.startsWith("--")) el.style.setProperty(p, x); else el.style[p] = x; }
     else if (k === "value") el.value = v;
     else el.setAttribute(k, v === true ? "" : v);
   }
@@ -96,7 +96,7 @@ function todayPicture(s, opts = {}) {
   return h("button.tile.picture", { type: "button", onclick: opts.onclick || (() => go("attendance")), "aria-label": `Attendance ${overall ?? "not known"} percent overall` },
     bannerBackground(Banner.get()),
     h("div.caption", null,
-      h("div.display", { style: { fontSize: opts.size || "4.4rem" } }, overall == null ? "–" : String(overall), h("sup", { style: { fontSize: ".38em", verticalAlign: "top", marginLeft: "2px" } }, "%")),
+      h("div.display", { style: opts.size ? { fontSize: opts.size } : null }, overall == null ? "–" : String(overall), h("sup", { style: { fontSize: ".38em", verticalAlign: "top", marginLeft: "2px" } }, "%")),
       h("div.label", { style: { marginTop: "4px" } }, "Attendance")),
     opts.edit === false ? null : h("span.iconbtn.edit", { role: "button", tabindex: "0", title: "Change the picture", "aria-label": "Change the picture", onclick: (e) => { e.stopPropagation(); go("displaycard"); } }, icon("pen")));
 }
@@ -155,56 +155,65 @@ function screenHome(s) {
   };
   drawKept();
 
+  const keptBlock = [
+    h("div.hubhead", null, h("h2", null, "Kept today"), h("button.linkish", { type: "button", onclick: () => go("notes") }, "All notes")),
+    kept,
+  ];
   page.append(...[
     h("div.todayhead", null,
-      h("div.mono.grow", null, [now.toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" }), shortSemester(s.semester.name), dayNote, App.syncing ? "Syncing" : null].filter(Boolean).join(" · ")),
+      App.mobile ? h("div.wordmark.phoneonly.grow", null, wordmark()) : null,
+      h("div.mono.grow.todaydate", null, [now.toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" }), shortSemester(s.semester.name), dayNote, App.syncing ? "Syncing" : null].filter(Boolean).join(" · ")),
       iconButton("search", "Search (Ctrl+K)", () => Palette.open()),
-      iconButton("note", "Notes (N)", () => go("notes"))),
-    h("h1", { style: { margin: "6px 0 18px" } }, first ? `${greeting(now.getHours())}, ${first}.` : greeting(now.getHours())),
+      iconButton("note", "Notes (N)", () => go("notes")),
+      App.mobile ? h("span.phoneonly", null, avatar(44, () => go("settings"))) : null),
+    h("h1.greeting", { style: { margin: "6px 0 18px" } }, first ? `${greeting(now.getHours())}, ${first}.` : greeting(now.getHours())),
 
     h("div.todaygrid", null,
       todayPicture(s),
       worst
         ? tile(".accent.dots", () => openClass(worst), `${worst.courseName} at risk`, h("div.tilebody", null,
           h("div.label", null, "At risk"),
-          h("div.display", { style: { fontSize: "3.4rem", margin: "8px 0 6px" } }, `${Rules.percent(worst)}%`),
-          h("div.strong", { style: { fontSize: "1.3rem", lineHeight: 1.15 } }, worst.courseName),
+          h("div.display.riskfig", null, `${Rules.percent(worst)}%`),
+          h("div.strong.riskname", null, worst.courseName),
           h("div.grow"),
-          h("div.label", null, `${Rules.isLab(worst.classType) ? "Lab · " : ""}Go to the next ${Rules.mustAttend(worst)}`)))
+          h("div.label", null, App.mobile ? `Go to next ${Rules.mustAttend(worst)}` : `${Rules.isLab(worst.classType) ? "Lab · " : ""}Go to the next ${Rules.mustAttend(worst)}`)))
         : tile("", () => go("attendance"), "Attendance", h("div.tilebody", null,
           h("div.label", null, exempt ? "CGPA 9+ · exempt" : "All above 75"),
-          h("div.display", { style: { fontSize: "3.4rem", margin: "8px 0 6px" } }, String(rows.length)),
+          h("div.display.riskfig", null, String(rows.length)),
           h("div.strong", null, rows.length === 1 ? "course" : "courses"),
           h("div.grow"),
           closest ? h("div.label", null, `Closest · ${codeFor(closest)} · skip ${Rules.canSkipNow(closest)}`) : null))),
 
-    rows.length ? h("div.chipsrow", null, rows.map((r) => tile(Rules.atRisk(r) && !exempt ? ".coursechip.accent" : ".coursechip", () => openClass(r), `${r.courseName}, ${Rules.percent(r)} percent`,
+    rows.length ? h("div.chipsrow", { style: { "--across": String(evenAcross(rows.length, 6)) } }, rows.map((r) => tile(Rules.atRisk(r) && !exempt ? ".coursechip.accent" : ".coursechip", () => openClass(r), `${r.courseName}, ${Rules.percent(r)} percent`,
       h("div", { style: { width: "100%" } }, h("div.display", null, Rules.percent(r)), h("div.label", { style: { marginTop: "4px" } }, codeFor(r)))))) : null,
 
     h("div.quad", null,
       slot
         ? tile("", () => (slot.attendance ? openClass(slot.attendance) : null), `${when} ${slot.course.courseName}`, h("div.tilebody", null,
           h("div.label.accent", null, [when, slot.course.venue].filter(Boolean).join(" · ")),
-          h("div.display", { style: { fontSize: "3.6rem", margin: "10px 0 8px" } }, Dates.clock(slot.meeting.start)),
-          h("div.strong", { style: { fontSize: "1.2rem" } }, slot.course.courseName),
+          h("div.display.classfig", null, Dates.clock(slot.meeting.start)),
+          h("div.strong.classname", null, slot.course.courseName),
           small([slot.isLab ? "Lab" : "Theory", `ends ${Dates.clock(slot.meeting.end)}`, keptNext ? `${keptNext} kept` : null].filter(Boolean).join(" · ")),
           h("div.grow"),
-          slot.course.venue && here().map ? h("div", { style: { marginTop: "10px" } }, h("span.linkish", { role: "button", tabindex: "0", onclick: (e) => { e.stopPropagation(); go("map", { find: slot.course.venue }); } }, `Find ${slot.course.venue} →`)) : null))
+          slot.course.venue && here().map && !App.mobile ? h("div", { style: { marginTop: "10px" } }, h("span.linkish", { role: "button", tabindex: "0", onclick: (e) => { e.stopPropagation(); go("map", { find: slot.course.venue }); } }, `Find ${slot.course.venue} →`)) : null))
         : h("div.tile", null, h("div.tilebody", null, h("div.label", null, "Classes"), h("div.display", { style: { fontSize: "2.4rem", marginTop: "10px" } }, "None ahead"), small(s.timetable.length ? "Nothing in the next three weeks." : `No timetable for ${s.semester.name} yet.`))),
       h("div.side2", null,
-        tile("", () => go("academics", { tab: 1 }), `${due.length} due this week`, h("div.tilebody", null, h("div.display", { style: { fontSize: "2.6rem" } }, String(due.length)), h("div.grow"), h("div.label", null, "Due this week"))),
+        tile("", () => go("academics", { tab: 1 }), `${due.length} due this week`, h("div.tilebody", null, h("div.display.sidefig", null, String(due.length)), h("div.grow"), h("div.label", null, "Due this week"))),
         tile(examIn != null && examIn <= 7 ? ".dots" : ".dots", () => go(exam ? "examboard" : "week", exam ? null : { mode: 2 }), examIn != null ? `${examIn} days to ${examName}` : "No exam ahead",
-          h("div.tilebody", null, h("div.display", { style: { fontSize: "2.6rem" } }, examIn == null ? "–" : examIn === 0 ? "Today" : `${examIn}d`), h("div.grow"), h("div.label", null, examIn == null ? "No exam ahead" : `To ${examName}`))))),
+          h("div.tilebody", null, h("div.display.sidefig", null, examIn == null ? "–" : examIn === 0 ? "Today" : `${examIn}d`), h("div.grow"), h("div.label", null, examIn == null ? "No exam ahead" : `To ${examName}`))))),
 
     after ? tile(".nextrow", () => (after.attendance ? openClass(after.attendance) : null), `Then ${after.course.courseName}`,
       h("span.label.accent", null, "Then"), h("span.strong.grow", { style: { fontSize: "1.05rem" } }, `${Dates.clock(after.meeting.start)} ${after.course.courseName}`), h("span.label", null, after.course.venue || "")) : null,
 
-    h("div.hubhead", null, h("h2", null, "Kept today"), h("button.linkish", { type: "button", onclick: () => go("notes") }, "All notes")),
-    kept,
+    // Android puts Pinned straight after the tiles; a phone keeps today's points under it.
+    App.mobile ? null : keptBlock,
 
     h("div.hubhead", null, h("h2", null, "Pinned")),
-    h("div.hub", null, [here().mess ? ["Mess", "food", "mess"] : ["Library", "book", "library"], ["Leave", "leave", "leave"], ["Marks", "marks", "academics", { tab: 0 }], here().map ? ["Map", "map", "map"] : null, ["Notes", "note", "notes"], ["Exam board", "calendar", "examboard"]]
+    h("div.hub", null, (App.mobile
+      ? [here().mess ? ["Mess", "food", "mess"] : ["Library", "book", "library"], ["Leave", "leave", "leave"], ["Marks", "marks", "academics", { tab: 0 }], ["Notes", "note", "notes"]]
+      : [here().mess ? ["Mess", "food", "mess"] : ["Library", "book", "library"], ["Leave", "leave", "leave"], ["Marks", "marks", "academics", { tab: 0 }], here().map ? ["Map", "map", "map"] : null, ["Notes", "note", "notes"], ["Exam board", "calendar", "examboard"]])
       .filter(Boolean).map(([t, ic, r, a]) => tile(".small", () => go(r, a), t, icon(ic), h("span", null, t)))),
+    App.mobile ? keptBlock : null,
 
     serious.length || pending.length || open.length || s.feeds.proctorNote ? [h("h2", null, "From VTOP"), h("div.index", null,
       serious.map((r) => h("div.indexrow", null, h("div.indexhead", { style: { cursor: "default" } }, h("span.label.accent", { style: { width: "110px" } }, "Remark"), h("div.grow.strong", null, `${r.name}: ${r.remark}`)))),
@@ -216,6 +225,9 @@ function screenHome(s) {
   ].flat(Infinity).filter(Boolean));
   return page;
 }
+
+/** How many to a row so rows come out even: five make one row of five, eight two of four. */
+const evenAcross = (n, most) => { const lines = Math.ceil(n / most) || 1; return Math.ceil(n / lines); };
 
 const dayWord = (n) => (n === 0 ? "Today" : n === 1 ? "Tomorrow" : `${n} days`);
 
@@ -420,6 +432,59 @@ function ratingLink(empId, name) {
 // ---- week -----------------------------------------------------------------------------------------
 
 const WEEK_MODES = ["Week", "List", "Month"];
+const PHONE_WEEK_MODES = ["Day", "Grid", "Month"];
+
+/** One day, as Android's Week shows it: the week's days in a strip, then that day's classes in order. */
+function dayView(s, week, cal, picked, onpick) {
+  const now = new Date();
+  const today = Dates.addDays(now, 0);
+  const minute = now.getHours() * 60 + now.getMinutes();
+  const dates = [...weekDates(now), Dates.addDays(weekDates(now)[0], 6)];
+  const iso = Dates.iso(picked);
+  const strip = h("div.daystrip", { role: "tablist" }, dates.map((d) => {
+    const note = cal?.day(d);
+    const off = !!cal && note && !note.instructional;
+    const swapped = note?.order && note.order !== Dates.weekday(d);
+    const on = Dates.iso(d) === iso;
+    return h("button.daybox", { type: "button", role: "tab", "aria-selected": on, class: [on ? "on" : "", off ? "off" : "", d < today ? "past" : "", swapped && !on ? "dots" : ""].join(" "),
+      "aria-label": `${d.toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" })}${off ? ", no classes" : ""}${swapped ? `, runs ${Dates.dayName(note.order)}` : ""}`, onclick: () => onpick(d) },
+    h("span.mono", null, d.toLocaleDateString("en-GB", { weekday: "short" }).slice(0, 2)), h("span.display", null, String(d.getDate())));
+  }));
+  const swapDay = dates.find((d) => { const n = cal?.day(d); return n?.order && n.order !== Dates.weekday(d); });
+  const holidays = !!cal && dates.some((d) => { const n = cal.day(d); return n && !n.instructional; });
+  const legend = swapDay || holidays ? h("div.daylegend", null,
+    swapDay ? h("span", null, h("i.dotkey"), h("span.mono", null, `Runs ${Dates.dayName(cal.day(swapDay).order).slice(0, 3)}`)) : null,
+    holidays ? h("span", null, h("i.offkey"), h("span.mono", null, "No classes")) : null) : null;
+  const note = cal?.day(picked);
+  const dayNote = note && !note.instructional && note.type !== "None" ? [note.type, note.note].filter(Boolean).join(": ") : null;
+  const classes = classesOn(week, picked, cal);
+  const exempt = Rules.exempt(s);
+  const rows = [];
+  classes.forEach((c, i) => {
+    const m = c.meeting;
+    const isToday = iso === Dates.iso(today);
+    const live = isToday && minute >= m.start && minute < m.end;
+    const done = picked < today || (isToday && minute >= m.end);
+    const a = c.attendance;
+    const risk = !exempt && a && Rules.atRisk(a);
+    const type = c.isLab ? "Lab" : "Theory";
+    const kept = Points.on(c.course.courseCode, iso).length;
+    const where = [c.course.venue, type].filter(Boolean).join(" · ");
+    rows.push(h("button.dayclass", { type: "button", class: done ? "done" : "", onclick: () => (a ? openClass(a) : null) },
+      h("div.when", null, h("div.display", { class: live ? "accent" : "" }, Dates.clock(m.start)), h("div.mono", null, Dates.clock(m.end))),
+      live
+        ? h("div.tile.accent.dots.grow", null, h("div.tilebody", null, h("div.label", null, `Now · ${m.end - minute} min left`), h("div.strong", null, c.course.courseName), h("div.small", null, where)))
+        : h("div.grow", null, h("div.strong.name", null, c.course.courseName),
+          risk && !done ? h("div.small", null, h("b.accent", null, `${Rules.percent(a)}% · don't miss`), ` · ${where}`) : h("div.small", null, [where, a && !done ? `${Rules.percent(a)}%` : null].filter(Boolean).join(" · "))),
+      kept ? h("span.kept", null, icon("note", 16), h("span.mono", null, String(kept))) : null));
+    const next = classes[i + 1];
+    const gap = next ? next.meeting.start - m.end : 0;
+    if (gap >= 30) rows.push(h("div.freerow", null, h("span.mono.when", null, Dates.clock(m.end)), h("span.mono", null, `Free · ${gap >= 60 ? `${Math.floor(gap / 60)} h${gap % 60 ? ` ${gap % 60}` : ""}` : `${gap} min`}`)));
+  });
+  return h("div", null, strip, legend, dayNote ? h("div.mono.accent", { style: { marginTop: "8px" } }, dayNote) : null,
+    h("div.dayrule"),
+    rows.length ? rows : h("div.mono", { style: { textAlign: "center", marginTop: "18px" } }, s.timetable.length ? "No classes" : "No timetable yet"));
+}
 
 function screenWeek(s, args = {}) {
   const week = weekOf(s, App.slots);
@@ -431,13 +496,16 @@ function screenWeek(s, args = {}) {
   const dates = weekDates(now);
   const span = `${dates[0].getDate()}–${dates.at(-1).getDate()} ${dates.at(-1).toLocaleDateString("en-GB", { month: "short" })}`;
   const left = cal?.daysLeft(now);
+  // A phone opens on one day, as Android does; the grid is one tap away.
+  let day = Dates.addDays(now, 0);
   const draw = () => {
-    tabs.replaceChildren(...WEEK_MODES.map((t, i) => h("button.tab", { type: "button", role: "tab", "aria-selected": i === mode, class: i === mode ? "on" : "", onclick: () => { mode = i; draw(); } }, t)));
-    body.replaceChildren(mode === 0 ? gridView(week, cal) : mode === 1 ? listView(week, cal) : calendarView(s, week, cal));
+    tabs.replaceChildren(...(App.mobile ? PHONE_WEEK_MODES : WEEK_MODES).map((t, i) => h("button.tab", { type: "button", role: "tab", "aria-selected": i === mode, class: i === mode ? "on" : "", onclick: () => { mode = i; draw(); } }, t)));
+    body.replaceChildren(App.mobile && mode === 0 ? dayView(s, week, cal, day, (d) => { day = d; draw(); })
+      : mode === 0 || (App.mobile && mode === 1) ? gridView(week, cal) : mode === 1 ? listView(week, cal) : calendarView(s, week, cal));
   };
   draw();
   return h("div.page", null,
-    h("div.title", null, h("h1", null, "Week")),
+    h("div.title", null, h("h1.grow", null, "Week"), iconButton("search", "Search (Ctrl+K)", () => Palette.open())),
     h("div.sub", null, [span, shortSemester(s.semester.name), left > 0 ? `${left} days left` : null, cal?.group ? `Group ${cal.group}` : null].filter(Boolean).join(" · ")),
     tabs, body);
 }

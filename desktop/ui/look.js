@@ -210,7 +210,7 @@ function bannerBackground(b, cls = "bannerart") {
   return c;
 }
 
-/** Make the picture on Today yours: a print or your own photo. Nothing leaves this computer. */
+/** Make the picture on Today yours: a print or your own photo. Nothing leaves the device. */
 function screenDisplayCard(s) {
   const page = h("div.page");
   const fileInput = h("input", { type: "file", accept: "image/*", hidden: true, onchange: async (e) => {
@@ -318,7 +318,8 @@ function screenSetup(s, onDone) {
         settingsCard("Notifications",
           toggleRow("Let larpVIT notify you", "Low attendance, new marks, what's due and exams.", p.on, () => { AlertPrefs.set({ ...p, on: !p.on }); draw(); }),
           toggleRow("Before class", "10 minutes before, for courses near the line.", p.beforeClass > 0, () => { AlertPrefs.set({ ...p, beforeClass: p.beforeClass > 0 ? 0 : 10, beforeClassNearLine: true }); draw(); })),
-        settingsCard("Sync",
+        // A phone has no tray to sync from, nor a login to start with.
+        App.mobile ? null : settingsCard("Sync",
           toggleRow("In the background", "At :15 and :45 from the tray.", Background.on(), () => { Background.set(!Background.on()); draw(); }),
           autostartRow(draw)),
         s && s.semesters.length > 1 ? settingsCard("Semester",

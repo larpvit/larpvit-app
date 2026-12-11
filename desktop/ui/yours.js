@@ -29,6 +29,8 @@ const Choices = {
   },
 };
 
+/** The lines "Warn me below" offers: VTOP's own, then higher ones that warn while there's room. */
+const WARN_LINES = [75, 80, 85, 90, 95];
 const ALERT_DEFAULTS = { on: true, attendance: true, warnBelow: 75, skipsLeft: 0, muted: [], beforeClass: 0, beforeClassNearLine: true, remarks: true, marks: true, deadlines: true, exams: true, notices: true, meals: [], beforeMeal: 15, projectAreas: [] };
 
 const AlertPrefs = {
@@ -1100,7 +1102,7 @@ function hubGroups(s) {
     ["News and people", [["messages", "Messages", "Class and proctor", "people"], ["circulars", "Circulars", "Every official PDF, searchable", "people"], ["windows", "What's open", "Registrations open right now", "people"], ["spotlight", "Spot-light", "VTOP's notices and files", "people"], ["events", "Club events", "Register, certificates", "events"], ["clubs", "All clubs", "Every club and yours", "events"], ["sports", "Sports and gym", "Fees and seats left", "events"], ["projects", "Faculty projects", "Research open to students", "people"], ["reviews", "Faculty reviews", "Ratings and reviews, offline", "people"], ["people", "Proctor, HOD, dean", "Who to ask", "people"]]],
     ["Requests", [s?.profile?.hostel || !s ? ["hostel", "Hostel", "Leave, night slips, mess", "vtop"] : null, ["bonafide", "Bonafide", "Apply for a certificate", "vtop"], ["feedback", "Course feedback", "To your teachers, any time", "vtop"], ["paperseeing", "Paper seeing", "Or re-evaluation, after results", "vtop"]].filter(Boolean)],
     ["Records", [["grades", "Semester GPA", "Each term's results", "exams"], ["curriculum", "Curriculum", "Credits and syllabus PDFs", "classes"], ["allocation", "Course allocation", "Next semester's classes", "classes"], ["activities", "Activities and QCM", "Co-curricular, class meetings", "events"], ["money", "Receipts and dues", "Fees letters, library", "vtop"], ["gate", "Gate log", "Biometric in and out", "vtop"], ["certificates", "Certificates", "graVITas and University Day", "events"], ["rules", "Rules and FAQ", "Regulations, malpractice, answers", "vtop"], ["signins", "Sign-in activity", "Every login, with its IP", "vtop"]]],
-    ["Files", [["search", "Search materials", "Across every course", "assignments"], ["scanner", "Scan", "Pictures of pages into a PDF", "assignments"], ["downloads", "Downloads", "Saved on this computer", "assignments"]]],
+    ["Files", [["search", "Search materials", "Across every course", "assignments"], ["scanner", "Scan", "Pictures of pages into a PDF", "assignments"], ["downloads", "Downloads", `Saved on this ${App.device}`, "assignments"]]],
   ];
 }
 
@@ -1121,7 +1123,7 @@ function screenMore(s) {
     h("div.sub", null, s ? [shortSemester(s.semester.name), s.profile?.hostel?.block ? s.profile.hostel.block : null].filter(Boolean).join(" · ") : here().map ? "VTOP, the mess, the map" : "VTOP and the library"),
     here().map ? h("div.todaygrid", { style: { marginTop: "14px" } }, messTile(), mapTile(next)) : here().library ? h("div", { style: { marginTop: "14px" } }, libraryTile()) : null,
     groups.map(([title, items], gi) => [h("h2", null, h("span.chip-cut", { "aria-hidden": "true" }), title),
-      h("div.index", { style: { borderTop: 0 } }, items.map(([r, t, note]) => h("div.indexrow", null, h("button.indexhead", { type: "button", style: { padding: "13px 0" }, onclick: () => go(r) }, h("div.grow.strong", null, t), h("span.label", null, note)))))]));
+      h("div.index.hublist", { style: { borderTop: 0 } }, items.map(([r, t, note]) => h("div.indexrow", null, h("button.indexhead", { type: "button", style: { padding: "13px 0" }, onclick: () => go(r) }, h("div.grow.strong", null, t), App.mobile ? null : h("span.label", null, note)))))]));
 }
 
 /** The library's catalogue, where a campus has no mess sheets or map to show here. */
@@ -1160,6 +1162,12 @@ function mapTile(venue) {
 
 const SETTINGS_GROUPS = [["look", "Look"], ["yours", "Yours"], ["alerts", "Notifications"], ["sync", "Sync and semester"], ["computer", "On this computer"], ["about", "About and help"]];
 
+/** A group's name, the device's own word in it ("On this phone" on an iPhone). */
+const groupTitle = (g) => (g === "computer" ? `On this ${App.device}` : SETTINGS_GROUPS.find((x) => x[0] === g)[1]);
+
+/** What only a computer has: the tray, starting at login and installing its own updates. */
+const DESKTOP_ONLY = new Set(["Sync in the background", "Start with this computer", "Next class on the tray icon", "Update by itself"]);
+
 const SETTINGS_INDEX = [
   ["Accent", "colour color theme red blue green ochre violet", "look"], ["Day or night", "dark mode light night theme", "look"], ["Text size", "font bigger larger accessibility", "look"], ["Higher contrast", "accessibility contrast dots", "look"],
   ["Picture on Today", "banner photo background print picture", "yours"], ["Course names", "alias rename nickname subjects", "yours"], ["Notes", "points kept class reminders", "yours"],
@@ -1179,17 +1187,17 @@ function screenSettings(s) {
     if (g === "look") return [ACCENTS[Look.accent()][1], { system: "Day or night with the system", light: "Day", dark: "Night" }[Look.theme()], Look.textSize() !== 100 ? `Text ${Look.textSize()}%` : null, Look.contrast() ? "Higher contrast" : null].filter(Boolean).join(" · ");
     if (g === "yours") { const n = Object.keys(Names.all()).length; return `Picture, course names${n ? ` · ${n} renamed` : ""}`; }
     if (g === "alerts") return p.on ? alertSummary(p) : "Off";
-    if (g === "sync") return [Background.on() ? "Every 30 minutes" : "Background sync off", s?.semester.name.split(" - ")[0]].filter(Boolean).join(" · ");
+    if (g === "sync") return [App.mobile ? "Pull down to sync" : Background.on() ? "Every 30 minutes" : "Background sync off", s?.semester.name.split(" - ")[0]].filter(Boolean).join(" · ");
     if (g === "computer") return [localStore.get("lockHash", "") ? "App lock on" : null, "downloads, calendar file"].filter(Boolean).join(" · ");
     return `larpVIT ${App.version}`;
   };
   const draw = () => {
     const q = query.trim().toLowerCase();
     if (q) {
-      const hits = SETTINGS_INDEX.filter(([n, w]) => n.toLowerCase().includes(q) || w.includes(q));
-      list.replaceChildren(...(hits.length ? hits.map(([n, , g]) => settingRow(n, SETTINGS_GROUPS.find((x) => x[0] === g)[1], "Open", () => open(g))) : [small("Nothing called that. Try another word.")]));
+      const hits = SETTINGS_INDEX.filter(([n, w]) => (n.toLowerCase().includes(q) || w.includes(q)) && !(App.mobile && DESKTOP_ONLY.has(n)));
+      list.replaceChildren(...(hits.length ? hits.map(([n, , g]) => settingRow(n, groupTitle(g), "Open", () => open(g))) : [small("Nothing called that. Try another word.")]));
     } else {
-      list.replaceChildren(h("div.grid2", null, SETTINGS_GROUPS.map(([g, t]) => h("button.card.click", { type: "button", onclick: () => open(g) }, h("div.strong", { style: { fontSize: "16px" } }, t), small(summary(g))))));
+      list.replaceChildren(h("div.grid2", null, SETTINGS_GROUPS.map(([g]) => [g, groupTitle(g)]).map(([g, t]) => h("button.card.click", { type: "button", onclick: () => open(g) }, h("div.strong", { style: { fontSize: "16px" } }, t), small(summary(g))))));
     }
   };
   draw();
@@ -1213,7 +1221,7 @@ function alertSummary(p) {
 function screenSettingsPage(s, args) {
   const page = h("div.page");
   const redraw = () => go("settingsPage", args, true);
-  const title = SETTINGS_GROUPS.find((x) => x[0] === args.group)?.[1] || "Settings";
+  const title = SETTINGS_GROUPS.some((x) => x[0] === args.group) ? groupTitle(args.group) : "Settings";
   const body = { look: lookSettings, yours: yoursSettings, sync: syncSettings, computer: computerSettings, about: aboutSettings }[args.group](s, redraw);
   page.append(...pageTitle(title, null, button("Back", () => history.back())).flat().filter(Boolean), h("div.stack", { style: { maxWidth: "720px" } }, body));
   return page;
@@ -1232,7 +1240,7 @@ function yoursSettings() {
     settingsCard("On Today",
       settingRow("Picture", "The print behind your attendance, or a photo of yours.", "Change", () => go("displaycard")),
       settingRow("Course names", "Call a course whatever you call it.", "Rename", () => go("coursenames"))),
-    settingsCard("Notes", settingRow("Kept in class", `${Points.live().length} point${Points.live().length === 1 ? "" : "s"} on this computer.`, "Open", () => go("notes"))),
+    settingsCard("Notes", settingRow("Kept in class", `${Points.live().length} point${Points.live().length === 1 ? "" : "s"} on this ${App.device}.`, "Open", () => go("notes"))),
   ];
 }
 
@@ -1246,8 +1254,8 @@ function syncSettings(s, redraw) {
     settingsCard("Sync",
       h("div", { style: { margin: "8px 0" } }, h("button.btn.solid.wide", { type: "button", onclick: async (e) => { e.target.disabled = true; e.target.textContent = "Syncing"; await sync(true); redraw(); } }, "Sync now")),
       timings.length ? [settingRow("Last sync", `${(timings.reduce((n, t) => n + t[1], 0) / 1000).toFixed(1)} s over ${timings.length} stages`, "Stages", () => { open = !open; stages.replaceChildren(...(open ? timings.map(([t, ms]) => h("div.row", { style: { padding: "1px 0" } }, h("div.small.grow", null, t), h("div.small.strong", null, `${ms} ms`))) : [])); }), stages] : null,
-      toggleRow("Sync in the background", `At :15 and :45 while the window is closed, never between 1 and 6 am. Closing the window leaves larpVIT in the tray.${localStore.get("lastBackground", "") ? ` Last: ${localStore.get("lastBackground", "")}.` : ""}`, Background.on(), () => { Background.set(!Background.on()); redraw(); }),
-      autostartRow(redraw)),
+      App.mobile ? null : toggleRow("Sync in the background", `At :15 and :45 while the window is closed, never between 1 and 6 am. Closing the window leaves larpVIT in the tray.${localStore.get("lastBackground", "") ? ` Last: ${localStore.get("lastBackground", "")}.` : ""}`, Background.on(), () => { Background.set(!Background.on()); redraw(); }),
+      App.mobile ? null : autostartRow(redraw)),
     s && (s.semesters.length > 1 || groups.length) ? settingsCard("Semester",
       s.semesters.slice(0, 4).map((x) => h("button.settingrow", { type: "button", role: "radio", "aria-checked": x.id === s.semester.id, disabled: x.id === s.semester.id, onclick: async (e) => { e.currentTarget.disabled = true; Choices.setSemester(x.id); toast("Reading that semester"); await sync(true); redraw(); } },
         h("span.radio", { class: x.id === s.semester.id ? "on" : "" }), h("div.grow", null, x.name.replace(" - VLR", "")))),
@@ -1272,8 +1280,8 @@ function computerSettings(s, redraw) {
   };
   return [
     settingsCard("Security",
-      toggleRow("App lock", locked ? "On: larpVIT asks for your PIN when it opens." : "Ask for a PIN when larpVIT opens, kept only on this computer.", locked, () => { if (locked) { Lock.clear(); redraw(); } else askPin(); }), pinBox),
-    settingsCard("On your desktop",
+      toggleRow("App lock", locked ? "On: larpVIT asks for your PIN when it opens." : `Ask for a PIN when larpVIT opens, kept only on this ${App.device}.`, locked, () => { if (locked) { Lock.clear(); redraw(); } else askPin(); }), pinBox),
+    App.mobile ? null : settingsCard("On your desktop",
       settingRow("Next class on the tray icon", "Hover over the tray icon for the class now or next and its attendance. It's the desktop's home screen widget.", null),
       settingRow("Sits above other windows?", "Your system's own snap and always-on-top tools work on larpVIT's window.", null)),
     settingsCard("Calendar",
@@ -1284,10 +1292,10 @@ function computerSettings(s, redraw) {
         toast(`Saved ${events.length} classes in Downloads/larpVIT`);
         await api("open_file", { path: f.path }).catch(() => {});
       }) : settingRow("Classes as a file", "Needs the academic calendar, which comes with the next sync.", null),
-      small("Phones add classes to the calendar directly. A computer has no shared calendar for larpVIT to write to, so this is a file your calendar app imports.")),
+      small(App.mobile ? "Open the file in Calendar to add the semester." : "Phones add classes to the calendar directly. A computer has no shared calendar for larpVIT to write to, so this is a file your calendar app imports.")),
     settingsCard("Stored here",
       settingRow("Downloads", "Files you've opened and saved. They read offline.", "Open", () => go("downloads")),
-      settingRow("Campus map", "Jeman's map of the campus, built into this app.", null)),
+      here().map ? settingRow("Campus map", "Jeman's map of the campus, built into this app.", null) : null),
   ];
 }
 
@@ -1315,8 +1323,8 @@ function aboutSettings(_, redraw) {
   const pages = localStore.get("savePages", "0") === "1";
   return [
     settingsCard("Updates", status,
-      toggleRow("Update by itself", "Downloads new versions when they're out, checked when you open larpVIT and every six hours. They're signed, so only larpVIT's own updates install. Off, you're still told.", Updates.auto(), () => { localStore.set("autoUpdate", Updates.auto() ? "0" : "1"); redraw(); })),
-    settingsCard("Privacy", small("Your password stays in this computer's keychain and your data is encrypted on this computer. There's no server, account or analytics. Money, passwords and course registration stay on VTOP; anything else larpVIT sends goes only after you've seen it and confirmed.")),
+      App.mobile ? null : toggleRow("Update by itself", "Downloads new versions when they're out, checked when you open larpVIT and every six hours. They're signed, so only larpVIT's own updates install. Off, you're still told.", Updates.auto(), () => { localStore.set("autoUpdate", Updates.auto() ? "0" : "1"); redraw(); })),
+    settingsCard("Privacy", small(`Your password stays in this ${App.device}'s keychain and your data is encrypted on this ${App.device}. There's no server, account or analytics. Money, passwords and course registration stay on VTOP; anything else larpVIT sends goes only after you've seen it and confirmed.`)),
     settingsCard("Credits",
       settingRow("Campus map by Jeman", "Shared under the MIT licence.", "Jeman", link("https://www.linkedin.com/in/jemankalita/")),
       settingRow("Faculty reviews by No8AM", "Student ratings and reviews, as of 1 November 2026.", "No8AM", link("https://no8am.site/")),
@@ -1493,7 +1501,7 @@ function screenNotifications(s) {
             exempt ? small("Your CGPA is 9 or more, so attendance doesn't hold you back. These stay off until it does.") : null,
             toggleRow("Attendance warnings", "When a course slips, once per change.", p.attendance, flip("attendance")),
             p.attendance ? [h("div.strong", { style: { marginTop: "10px" } }, "Warn me below"), small("75% is VTOP's line; a higher one warns while there's still room."),
-              h("div", { style: { marginTop: "6px" } }, choiceRow(["75%", "80%", "85%"], [75, 80, 85].indexOf(p.warnBelow), (i) => set({ ...p, warnBelow: [75, 80, 85][i] }))),
+              h("div", { style: { marginTop: "6px" } }, choiceRow(WARN_LINES.map((n) => `${n}%`), WARN_LINES.indexOf(p.warnBelow), (i) => set({ ...p, warnBelow: WARN_LINES[i] }))),
               h("div.strong", { style: { marginTop: "10px" } }, "When skips run low"), small("Skips are classes you can miss in a row and stay at 75%."),
               h("div", { style: { marginTop: "6px" } }, choiceRow(["Never", "None left", "1 left", "2 left", "3 left"], [-1, 0, 1, 2, 3].indexOf(p.skipsLeft), (i) => set({ ...p, skipsLeft: [-1, 0, 1, 2, 3][i] })))] : null),
           p.attendance && rows.length ? settingsCard("Courses", small("Mute a course you've made peace with; the rest still warn."), rows.map((r) => {

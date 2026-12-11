@@ -66,7 +66,7 @@ data class AlertPrefs(
     fun nearLine(row: AttendanceRow) = row.atRisk || below(row, warnBelow) || row.canSkipNow <= maxOf(skipsLeft, 0) + 2
 
     companion object {
-        val WarnLines = listOf(75, 80, 85)
+        val WarnLines = listOf(75, 80, 85, 90, 95)
         val SkipOptions = listOf(-1, 0, 1, 2, 3)
         val BeforeClassOptions = listOf(0, 5, 10, 15, 20)
         val BeforeMealOptions = listOf(0, 10, 15, 30)
