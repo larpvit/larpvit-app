@@ -551,7 +551,8 @@ private fun MapScreen(scene: Scene, snapshot: Snapshot, onBack: (() -> Unit)?) {
                 .fillMaxSize()
                 .clipToBounds()
                 .pointerInput(scene, w, h) {
-                    detectTransformGestures { centroid, pan, zoom, rotation ->
+                    // A pinch that starts as a pan or zoom never turns the map; a twist first does.
+                    detectTransformGestures(panZoomLock = true) { centroid, pan, zoom, rotation ->
                         touched = true
                         // Moving the map yourself stops it following you; Re-centre brings it back.
                         if (navigating) follow = false

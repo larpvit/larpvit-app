@@ -161,7 +161,7 @@ async function sync(everything) {
     App.timings = App.stages;
     App.noteChanges(old, App.snapshot);
     Alerts.post(Alerts.after(old, App.snapshot));
-    Alerts.post(Corrections.fixed(old, App.snapshot).map((c) => ({ key: `fixed:${c.course}|${c.date}|${c.slot}`, title: "VTOP fixed your attendance", text: `${c.course.split("|")[0]} · ${dayLabel(c.date)} · ${c.slot}` })));
+    Alerts.post(Corrections.fixed(old, App.snapshot).map((c) => ({ key: `fixed:${c.course}|${c.date}|${c.slot}`, title: "Attendance fixed", text: `${c.course.split("|")[0]} · ${dayLabel(c.date)} · ${c.slot}` })));
     App.tick();
     // Lists and forms keep their place unless the data under them is the point of the screen.
     if (LIVE.has(App.route) || !old) render();

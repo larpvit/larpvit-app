@@ -16,10 +16,11 @@ import kotlin.math.sin
 
 /**
  * The campus drawn once, off the main thread, into a picture a little bigger than the screen;
- * each frame only moves that picture. Panning and zooming are one transform of it (exact: the
- * view is affine in the ground for a fixed turn and lean), turning and leaning are close enough
- * for the moment it takes the next one to be drawn. So a frame costs one bitmap and the live
- * layer on top, whatever the campus holds.
+ * each frame only moves that picture. Panning and zooming are one transform of it, exact: the
+ * view is affine in the ground for a fixed turn and lean. Turning and leaning are not: the
+ * buildings stand up the screen whichever way the ground turns, so a turned picture tips them
+ * over until the next one lands, and they wobble. While the map turns or leans the campus is
+ * drawn live instead, and a fresh picture is made once it holds still.
  */
 class MapCache(private val painter: MapPainter, private val onReady: () -> Unit) {
     private class Baked(val bitmap: Bitmap, val cam: Camera, val width: Int, val height: Int, val key: Int)
@@ -38,17 +39,34 @@ class MapCache(private val painter: MapPainter, private val onReady: () -> Unit)
     /** How much bigger than the screen the picture is, each side: room to pan before an edge shows. */
     private val margin = 0.3f
 
+    private var lastRot = Float.NaN
+    private var lastTilt = Float.NaN
+    // Fingers up mid-turn draw no more frames: one more, a moment later, asks for the picture.
+    private val settle = Runnable { if (!closed) onReady() }
+
     /**
      * Draws the cached campus for [cam], and asks for a fresh one when it no longer matches.
-     * False when there is none yet; draw the static layer directly then.
+     * False when there is none yet, or the map is turning or leaning; draw the static layer directly then.
      */
     fun draw(canvas: Canvas, width: Float, height: Float, cam: Camera, o: Overlay): Boolean {
         val key = keyOf(o)
         val b = shown
         val bw = (width * (1 + 2 * margin)).roundToInt()
         val bh = (height * (1 + 2 * margin)).roundToInt()
-        if (b == null || b.key != key || b.width != bw || b.height != bh || !same(b.cam, cam)) request(bw, bh, cam, o, key)
+        val turning = cam.rot != lastRot || cam.tilt != lastTilt
+        lastRot = cam.rot
+        lastTilt = cam.tilt
+        if (b == null || b.key != key || b.width != bw || b.height != bh || !same(b.cam, cam)) {
+            // Mid-turn a picture is stale before it lands: wait for the map to hold still.
+            if (turning && b != null) {
+                main.removeCallbacks(settle)
+                main.postDelayed(settle, 120)
+            } else {
+                request(bw, bh, cam, o, key)
+            }
+        }
         if (b == null || b.width != bw || b.height != bh) return false
+        if (abs(b.cam.rot - cam.rot) > 0.001f || abs(b.cam.tilt - cam.tilt) > 0.002f) return false
         place(b, width, height, cam)
         canvas.drawBitmap(b.bitmap, matrix, paint)
         return true
@@ -57,6 +75,7 @@ class MapCache(private val painter: MapPainter, private val onReady: () -> Unit)
     /** Lets go of the thread and the pictures. */
     fun close() {
         closed = true
+        main.removeCallbacks(settle)
         worker.shutdownNow()
     }
 

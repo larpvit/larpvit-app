@@ -460,7 +460,7 @@ internal fun NotificationsScreen(route: Route) {
                     listOf(
                         me.larpvit.data.Alert(
                             me.larpvit.data.AlertChannel.Classes, "test:${System.currentTimeMillis()}",
-                            "larpVIT notifications work", "This is how a reminder looks.",
+                            "Notifications on", "Reminders look like this",
                         ),
                     ),
                 )

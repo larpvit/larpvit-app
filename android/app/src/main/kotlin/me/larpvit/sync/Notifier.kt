@@ -49,7 +49,7 @@ object Notifier {
                 if (list.size >= 3) {
                     val style = NotificationCompat.InboxStyle()
                     list.forEach { style.addLine("${it.title} · ${it.text}") }
-                    nm.notify(channel.id.hashCode(), builder(context, channel, "${list.size} updates", list.first().title).setStyle(style).build())
+                    nm.notify(channel.id.hashCode(), builder(context, channel, channel.title, "${list.size} updates").setStyle(style).build())
                 } else {
                     list.forEach {
                         nm.notify(it.key.hashCode(), builder(context, channel, it.title, it.text)

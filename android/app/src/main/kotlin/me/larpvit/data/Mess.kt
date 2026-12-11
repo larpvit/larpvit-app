@@ -97,8 +97,8 @@ fun mealReminders(prefs: AlertPrefs, now: LocalDateTime): List<MealReminder> {
                 Alert(
                     AlertChannel.Meals,
                     "meal:${mess.id}|$date|${meal.name}",
-                    "${meal.title} at ${time.startLabel()}",
-                    menu.meals[meal].orEmpty().joinToString(", "),
+                    "${meal.title} · ${time.startLabel()}",
+                    menu.meals[meal].orEmpty().joinToString(" · "),
                 ),
             )
         }

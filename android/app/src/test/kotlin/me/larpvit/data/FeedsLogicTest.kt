@@ -42,7 +42,7 @@ class FeedsLogicTest {
         val before = snap(HomeFeeds(remarks = listOf(CourseRemark("BXYZ102", "Programming", "LO", 74.0, "Be cautious"))))
         val after = snap(HomeFeeds(remarks = listOf(CourseRemark("BXYZ102", "Programming", "LO", 68.0, "CAT1 - Debarred"))))
         val alerts = alertsFor(before, after, today)
-        assertEquals(listOf("Debarred: Programming"), alerts.map { it.title })
+        assertEquals(listOf("Debarred · Programming"), alerts.map { it.title })
         assertTrue(alerts[0].text.contains("CAT1 - Debarred"))
         // The same remark next time is old news.
         assertTrue(alertsFor(after, after, today).none { it.title.startsWith("Debarred") })

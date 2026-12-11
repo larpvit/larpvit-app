@@ -78,8 +78,8 @@ class MessTest {
         val prefs = AlertPrefs(meals = setOf("Lunch"), beforeMeal = 30)
         val first = mealReminders(prefs, LocalDateTime.of(2026, 11, 1, 6, 0)).first()
         assertEquals(LocalDateTime.of(2026, 11, 1, 12, 0), first.at)
-        assertEquals("Lunch at 12:30 PM", first.alert.title)
-        assertTrue(first.alert.text.startsWith("Phulka, Dhal"))
+        assertEquals("Lunch · 12:30 PM", first.alert.title)
+        assertTrue(first.alert.text.startsWith("Phulka · Dhal"))
         assertEquals(AlertChannel.Meals, first.alert.channel)
     }
 

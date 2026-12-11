@@ -34,21 +34,21 @@ internal fun watchAlerts(old: HomeFeeds, new: HomeFeeds, today: LocalDate, prefs
     val out = mutableListOf<Alert>()
     if (old.circulars.isNotEmpty()) {
         val seen = old.circulars.map { it.id }.toSet()
-        out += few(new.circulars.filter { it.id !in seen }, "circulars", { "circ:${it.id}" }, { "New circular" to it.title }) { n ->
-            "$n new circulars" to "Open Circulars to read them."
+        out += few(new.circulars.filter { it.id !in seen }, "circulars", { "circ:${it.id}" }, { "New circular" to it.title }) { list ->
+            "${list.size} new circulars" to "${list.first().title} +${list.size - 1} more"
         }
     }
     if (old.projects.isNotEmpty() && prefs.projectAreas.isNotEmpty()) {
         val seen = old.projects.map { it.id }.toSet()
         val fresh = new.projects.filter { it.id !in seen && it.area in prefs.projectAreas }
-        out += few(fresh, "projects", { "proj:${it.id}" }, { "New project · ${it.area}" to it.title }) { n ->
-            "$n new faculty projects" to "In the areas you follow."
+        out += few(fresh, "projects", { "proj:${it.id}" }, { "New project · ${it.area}" to it.title }) { list ->
+            "${list.size} new projects" to list.map { it.area }.distinct().joinToString(" · ")
         }
     }
     val before = old.windows.associateBy { it.id }
     for (w in new.windows) {
         if (w.open && before[w.id]?.open == false) {
-            out += Alert(AlertChannel.Notices, "win:${w.id}|$today", "${w.title} is open", "VTOP has opened it. Check the dates and apply there.")
+            out += Alert(AlertChannel.Notices, "win:${w.id}|$today", "${w.title} open", "Apply on VTOP")
         }
     }
     return out
@@ -60,11 +60,11 @@ private fun <T> few(
     name: String,
     key: (T) -> String,
     one: (T) -> Pair<String, String>,
-    many: (Int) -> Pair<String, String>,
+    many: (List<T>) -> Pair<String, String>,
 ): List<Alert> = if (items.size <= 3) {
     items.map { i -> one(i).let { (title, text) -> Alert(AlertChannel.Notices, key(i), title, text) } }
 } else {
-    many(items.size).let { (title, text) -> listOf(Alert(AlertChannel.Notices, "$name:" + items.joinToString("|", transform = key).hashCode(), title, text)) }
+    many(items).let { (title, text) -> listOf(Alert(AlertChannel.Notices, "$name:" + items.joinToString("|", transform = key).hashCode(), title, text)) }
 }
 
 /**
@@ -86,7 +86,7 @@ fun alertsFor(
         if (!prefs.deadlines) break
         val days = r.date.toEpochDay() - today.toEpochDay()
         if (days == 0L || days == 1L) {
-            out += Alert(AlertChannel.Deadlines, "rem:${r.id}|$days", (if (days == 0L) "Today: " else "Tomorrow: ") + r.title, "Your reminder")
+            out += Alert(AlertChannel.Deadlines, "rem:${r.id}|$days", r.title, if (days == 0L) "Today" else "Tomorrow")
         }
     }
 
@@ -103,20 +103,18 @@ fun alertsFor(
             when {
                 row.atRisk && !prev.atRisk -> out += Alert(
                     AlertChannel.Attendance, "risk:$tag",
-                    "${row.courseName} is below 75%",
-                    "${row.percent}% (${row.attended}/${row.total}). Attend the next ${row.mustAttend} to get back.",
+                    "${row.courseName} · ${row.percent}%",
+                    "Below 75 · attend next ${row.mustAttend}",
                 )
                 line > 75 && !row.atRisk && below(row, line) && !below(prev, line) -> out += Alert(
                     AlertChannel.Attendance, "line$line:$tag",
-                    "${row.courseName} is below $line%",
-                    "${row.percent}% (${row.attended}/${row.total}). Still above 75%: " +
-                        (if (row.canSkipNow == 0) "no skips left." else "${row.canSkipNow} skip${if (row.canSkipNow == 1) "" else "s"} left."),
+                    "${row.courseName} · ${row.percent}%",
+                    "Below $line · " + skipsLeft(row.canSkipNow),
                 )
                 prefs.skipsLeft >= 0 && !row.atRisk && row.canSkipNow <= prefs.skipsLeft && prev.canSkipNow > prefs.skipsLeft -> out += Alert(
                     AlertChannel.Attendance, "edge:$tag",
-                    if (row.canSkipNow == 0) "No skips left in ${row.courseName}" else "${row.canSkipNow} skip${if (row.canSkipNow == 1) "" else "s"} left in ${row.courseName}",
-                    "${row.attended}/${row.total}. " +
-                        (if (row.canSkipNow == 0) "Missing the next class takes you below 75%." else "Miss ${row.canSkipNow + 1} more and you're below 75%."),
+                    "${row.courseName} · " + skipsLeft(row.canSkipNow),
+                    "${row.percent}% · ${row.attended}/${row.total}",
                 )
             }
         }
@@ -132,8 +130,8 @@ fun alertsFor(
             if (prev != null && prev.remark == r.remark) continue
             out += Alert(
                 AlertChannel.Attendance, "remark:${r.code}|${r.type}|${r.remark}",
-                (if (r.debarred) "Debarred: " else "Revoked: ") + r.name.ifBlank { r.code },
-                "VTOP's remark: ${r.remark}" + (r.attendance?.let { " · attendance ${num(it)}%" } ?: ""),
+                (if (r.debarred) "Debarred · " else "Revoked · ") + r.name.ifBlank { r.code },
+                r.remark + (r.attendance?.let { " · ${num(it)}%" } ?: ""),
             )
         }
     }
@@ -163,7 +161,7 @@ fun alertsFor(
             val scored = m.scored ?: continue
             if ((c.classId + "|" + m.title) in seen) continue
             val score = "${num(scored)}/${m.max?.let(::num) ?: "?"}"
-            out += Alert(AlertChannel.Marks, "mark:${c.classId}|${m.title}", "New mark · ${c.courseName}", "${m.title}: $score")
+            out += Alert(AlertChannel.Marks, "mark:${c.classId}|${m.title}", "${c.courseName} · ${m.title}", score)
         }
     }
 
@@ -176,8 +174,8 @@ fun alertsFor(
         if (days == 0L || days == 1L) {
             out += Alert(
                 AlertChannel.Deadlines, "due:${c.classId}|${a.title}|${a.due}|$days",
-                (if (days == 0L) "Due today: " else "Due tomorrow: ") + a.title,
-                c.courseName + " · not submitted yet",
+                (if (days == 0L) "Due today · " else "Due tomorrow · ") + a.title,
+                c.courseName,
             )
         }
     }
@@ -187,7 +185,7 @@ fun alertsFor(
         if (day.toEpochDay() - today.toEpochDay() != 1L) continue
         out += Alert(
             AlertChannel.Deadlines, "exam:${e.classId}|${e.type}|${e.date}",
-            "${e.type.ifBlank { "Exam" }} tomorrow: ${e.courseName}",
+            "${e.type.ifBlank { "Exam" }} tomorrow · ${e.courseName}",
             listOf(e.time, e.venue, e.seat.takeIf { it.isNotBlank() }?.let { "Seat $it" })
                 .filter { !it.isNullOrBlank() }.joinToString(" · "),
         )
@@ -223,18 +221,26 @@ fun classReminders(
             if (!at.isAfter(now) || start.isAfter(end)) continue
             val row = slot.attendance?.takeIf { !snapshot.attendanceExempt && prefs.attendance && !prefs.mutes(it) }
             if (prefs.beforeClassNearLine && (row == null || !prefs.nearLine(row))) continue
-            val title = "${slot.course.courseName} at ${clock(slot.meeting.start)}" + (slot.course.venue.ifBlank { null }?.let { " · $it" } ?: "")
-            val text = when {
-                row == null -> "In ${prefs.beforeClass} min · " + if (slot.isLab) "Lab" else "Theory"
-                row.atRisk -> "You're at ${row.percent}%. Attend the next ${row.mustAttend} to get back to 75%."
-                row.canSkipNow == 0 -> "${row.percent}% now. Miss this one and you drop to ${row.afterMissing(1)}%, below 75."
-                else -> "${row.percent}% · ${row.canSkipNow} skip${if (row.canSkipNow == 1) "" else "s"} left."
+            val title = "${slot.course.courseName} · ${clock(slot.meeting.start)}"
+            val status = when {
+                row == null -> if (slot.isLab) "Lab" else "Theory"
+                row.atRisk -> "${row.percent}% · attend next ${row.mustAttend}"
+                row.canSkipNow == 0 -> "${row.percent}% · don't skip"
+                else -> "${row.percent}% · " + skipsLeft(row.canSkipNow)
             }
+            val text = listOfNotNull(slot.course.venue.ifBlank { null }, status).joinToString(" · ")
             out += ClassReminder(at, Alert(AlertChannel.Classes, "class:${slot.course.classId}|${slot.meeting.slot}|$start", title, text))
         }
         day = day.plusDays(1)
     }
     return out.sortedBy { it.at }
+}
+
+/** "no skips left", "1 skip left", "3 skips left". */
+internal fun skipsLeft(n: Int): String = when (n) {
+    0 -> "no skips left"
+    1 -> "1 skip left"
+    else -> "$n skips left"
 }
 
 /** "8.5", "10", never "10.0". */

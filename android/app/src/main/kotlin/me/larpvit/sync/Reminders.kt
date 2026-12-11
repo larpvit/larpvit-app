@@ -32,7 +32,7 @@ object Reminders {
         val clock = DateTimeFormatter.ofPattern("h:mm a", Locale.ENGLISH)
         val data = workDataOf(
             "key" to "regsoon:$start",
-            "title" to "Registration opens at ${start.format(clock)}",
+            "title" to "Registration at ${start.format(clock)}",
             "text" to listOfNotNull(w.semester.ifBlank { null }, w.end?.let { "until ${it.format(clock)}" }).joinToString(" · "),
         )
         val request = OneTimeWorkRequestBuilder<ReminderWorker>()

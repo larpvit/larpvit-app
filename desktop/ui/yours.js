@@ -89,7 +89,7 @@ const Alerts = {
 
   few(items, name, key, one, many) {
     if (items.length <= 3) return items.map((i) => ({ key: key(i), ...one(i) }));
-    return [{ key: `${name}:${items.map(key).join("|").length}:${items.length}:${key(items[0])}`, ...many(items.length) }];
+    return [{ key: `${name}:${items.map(key).join("|").length}:${items.length}:${key(items[0])}`, ...many(items) }];
   },
 
   /** What a sync should tell you, from the snapshot before it and after it. Nothing on a first sync. */
@@ -106,13 +106,13 @@ const Alerts = {
         if (p.muted.includes(courseKey(r.courseCode, r.classType))) continue;
         const tag = `${Rules.key(r)}|${r.attended}/${r.total}`;
         const skips = Rules.canSkipNow(r);
-        const plural = (n) => `${n} skip${n === 1 ? "" : "s"}`;
+        const left = (n) => (n === 0 ? "no skips left" : `${n} skip${n === 1 ? "" : "s"} left`);
         if (Rules.atRisk(r) && !Rules.atRisk(prev)) {
-          out.push({ key: `risk:${tag}`, title: `${r.courseName} is below 75%`, text: `${Rules.percent(r)}% (${r.attended}/${r.total}). Attend the next ${Rules.mustAttend(r)} to get back.` });
+          out.push({ key: `risk:${tag}`, title: `${r.courseName} · ${Rules.percent(r)}%`, text: `Below 75 · attend next ${Rules.mustAttend(r)}` });
         } else if (p.warnBelow > 75 && !Rules.atRisk(r) && below(r, p.warnBelow) && !below(prev, p.warnBelow)) {
-          out.push({ key: `line${p.warnBelow}:${tag}`, title: `${r.courseName} is below ${p.warnBelow}%`, text: `${Rules.percent(r)}% (${r.attended}/${r.total}). Still above 75%: ${skips === 0 ? "no skips left." : `${plural(skips)} left.`}` });
+          out.push({ key: `line${p.warnBelow}:${tag}`, title: `${r.courseName} · ${Rules.percent(r)}%`, text: `Below ${p.warnBelow} · ${left(skips)}` });
         } else if (p.skipsLeft >= 0 && !Rules.atRisk(r) && skips <= p.skipsLeft && Rules.canSkipNow(prev) > p.skipsLeft) {
-          out.push({ key: `edge:${tag}`, title: skips === 0 ? `No skips left in ${r.courseName}` : `${plural(skips)} left in ${r.courseName}`, text: `${r.attended}/${r.total}. ${skips === 0 ? "Missing the next class takes you below 75%." : `Miss ${skips + 1} more and you're below 75%.`}` });
+          out.push({ key: `edge:${tag}`, title: `${r.courseName} · ${left(skips)}`, text: `${Rules.percent(r)}% · ${r.attended}/${r.total}` });
         }
       }
     }
@@ -122,7 +122,7 @@ const Alerts = {
         const debarred = /debar/i.test(r.remark);
         if (!debarred && !/revok/i.test(r.remark)) continue;
         if (before.get(`${r.code}|${r.type}`)?.remark === r.remark) continue;
-        out.push({ key: `remark:${r.code}|${r.type}|${r.remark}`, title: `${debarred ? "Debarred: " : "Revoked: "}${r.name || r.code}`, text: `VTOP's remark: ${r.remark}${r.attendance != null ? ` · attendance ${num(r.attendance)}%` : ""}` });
+        out.push({ key: `remark:${r.code}|${r.type}|${r.remark}`, title: `${debarred ? "Debarred · " : "Revoked · "}${r.name || r.code}`, text: `${r.remark}${r.attendance != null ? ` · ${num(r.attendance)}%` : ""}` });
       }
     }
     if (p.notices && old.feeds.dailyAt > 0) {
@@ -134,22 +134,22 @@ const Alerts = {
     if (p.notices && old.feeds.watchAt > 0) {
       if (old.feeds.circulars.length) {
         const seen = new Set(old.feeds.circulars.map((c) => c.id));
-        out.push(...Alerts.few(s.feeds.circulars.filter((c) => !seen.has(c.id)), "circulars", (c) => `circ:${c.id}`, (c) => ({ title: "New circular", text: c.title }), (n) => ({ title: `${n} new circulars`, text: "Open Circulars to read them." })));
+        out.push(...Alerts.few(s.feeds.circulars.filter((c) => !seen.has(c.id)), "circulars", (c) => `circ:${c.id}`, (c) => ({ title: "New circular", text: c.title }), (list) => ({ title: `${list.length} new circulars`, text: `${list[0].title} +${list.length - 1} more` })));
       }
       if (old.feeds.projects.length && p.projectAreas.length) {
         const seen = new Set(old.feeds.projects.map((c) => c.id));
-        out.push(...Alerts.few(s.feeds.projects.filter((c) => !seen.has(c.id) && p.projectAreas.includes(c.area)), "projects", (c) => `proj:${c.id}`, (c) => ({ title: `New project · ${c.area}`, text: c.title }), (n) => ({ title: `${n} new faculty projects`, text: "In the areas you follow." })));
+        out.push(...Alerts.few(s.feeds.projects.filter((c) => !seen.has(c.id) && p.projectAreas.includes(c.area)), "projects", (c) => `proj:${c.id}`, (c) => ({ title: `New project · ${c.area}`, text: c.title }), (list) => ({ title: `${list.length} new projects`, text: [...new Set(list.map((c) => c.area))].join(" · ") })));
       }
       const before = new Map(old.feeds.windows.map((w) => [w.id, w]));
       for (const w of s.feeds.windows) {
-        if (w.open && before.get(w.id)?.open === false) out.push({ key: `win:${w.id}|${Dates.iso(today)}`, title: `${w.title} is open`, text: "VTOP has opened it. Check the dates and apply there." });
+        if (w.open && before.get(w.id)?.open === false) out.push({ key: `win:${w.id}|${Dates.iso(today)}`, title: `${w.title} open`, text: "Apply on VTOP" });
       }
     }
     if (p.marks && old.marks.length && same) {
       const seen = new Set(old.marks.flatMap((c) => c.items.filter((m) => m.scored != null).map((m) => `${c.classId}|${m.title}`)));
       for (const c of s.marks) for (const m of c.items) {
         if (m.scored == null || seen.has(`${c.classId}|${m.title}`)) continue;
-        out.push({ key: `mark:${c.classId}|${m.title}`, title: `New mark · ${c.courseName}`, text: `${m.title}: ${num(m.scored)}/${m.max != null ? num(m.max) : "?"}` });
+        out.push({ key: `mark:${c.classId}|${m.title}`, title: `${c.courseName} · ${m.title}`, text: `${num(m.scored)}/${m.max != null ? num(m.max) : "?"}` });
       }
     }
     return out;
@@ -162,26 +162,26 @@ const Alerts = {
     if (p.deadlines) {
       for (const r of Yours.data.reminders || []) {
         const n = Dates.between(today, Dates.parse(r.date));
-        if (n === 0 || n === 1) out.push({ key: `rem:${r.id}|${n}`, title: `${n === 0 ? "Today: " : "Tomorrow: "}${r.title}`, text: "Your reminder" });
+        if (n === 0 || n === 1) out.push({ key: `rem:${r.id}|${n}`, title: r.title, text: n === 0 ? "Today" : "Tomorrow" });
       }
       for (const c of s?.assignments || []) for (const a of c.items) {
         const due = Dates.vtop(a.due);
         if (a.updated || !due) continue;
         const n = Dates.between(today, due);
-        if (n === 0 || n === 1) out.push({ key: `due:${c.classId}|${a.title}|${a.due}|${n}`, title: `${n === 0 ? "Due today: " : "Due tomorrow: "}${a.title}`, text: `${c.courseName} · not submitted yet` });
+        if (n === 0 || n === 1) out.push({ key: `due:${c.classId}|${a.title}|${a.due}|${n}`, title: `${n === 0 ? "Due today · " : "Due tomorrow · "}${a.title}`, text: c.courseName });
       }
     }
     if (p.exams) {
       for (const e of s?.exams || []) {
         const d = Dates.vtop(e.date);
-        if (d && Dates.between(today, d) === 1) out.push({ key: `exam:${e.classId}|${e.type}|${e.date}`, title: `${e.type || "Exam"} tomorrow: ${e.courseName}`, text: [e.time, e.venue, e.seat && `Seat ${e.seat}`].filter(Boolean).join(" · ") });
+        if (d && Dates.between(today, d) === 1) out.push({ key: `exam:${e.classId}|${e.type}|${e.date}`, title: `${e.type || "Exam"} tomorrow · ${e.courseName}`, text: [e.time, e.venue, e.seat && `Seat ${e.seat}`].filter(Boolean).join(" · ") });
       }
     }
     if (p.notices) {
       for (const w of s?.feeds.registration || []) {
         if (!w.start) continue;
         const mins = (new Date(w.start) - now) / 60000;
-        if (mins > 0 && mins <= 30) out.push({ key: `regsoon:${w.start}`, title: `${w.semester || "Course"} registration in 30 minutes`, text: "Have your courses ready." });
+        if (mins > 0 && mins <= 30) out.push({ key: `regsoon:${w.start}`, title: `Registration at ${new Date(w.start).toLocaleTimeString("en-GB", { hour: "numeric", minute: "2-digit" })}`, text: w.semester || "Course registration" });
       }
     }
     if (s && p.beforeClass > 0) out.push(...Alerts.beforeClass(s, p, now));
@@ -202,11 +202,12 @@ const Alerts = {
       const near = row && (Rules.atRisk(row) || below(row, p.warnBelow) || Rules.canSkipNow(row) <= Math.max(p.skipsLeft, 0) + 2);
       if (p.beforeClassNearLine && !near) continue;
       const skips = row ? Rules.canSkipNow(row) : 0;
-      const text = !row ? `In ${left} min · ${slot.isLab ? "Lab" : "Theory"}`
-        : Rules.atRisk(row) ? `You're at ${Rules.percent(row)}%. Attend the next ${Rules.mustAttend(row)} to get back to 75%.`
-          : skips === 0 ? `${Rules.percent(row)}% now. Miss this one and you drop to ${Rules.afterMissing(row, 1)}%, below 75.`
-            : `${Rules.percent(row)}% · ${skips} skip${skips === 1 ? "" : "s"} left.`;
-      out.push({ key: `class:${slot.course.classId}|${slot.meeting.slot}|${Dates.iso(now)}T${slot.meeting.start}`, title: `${slot.course.courseName} at ${Dates.clock(slot.meeting.start)}${slot.course.venue ? ` · ${slot.course.venue}` : ""}`, text });
+      const status = !row ? (slot.isLab ? "Lab" : "Theory")
+        : Rules.atRisk(row) ? `${Rules.percent(row)}% · attend next ${Rules.mustAttend(row)}`
+          : skips === 0 ? `${Rules.percent(row)}% · don't skip`
+            : `${Rules.percent(row)}% · ${skips} skip${skips === 1 ? "" : "s"} left`;
+      const text = [slot.course.venue, status].filter(Boolean).join(" · ");
+      out.push({ key: `class:${slot.course.classId}|${slot.meeting.slot}|${Dates.iso(now)}T${slot.meeting.start}`, title: `${slot.course.courseName} · ${Dates.clock(slot.meeting.start)}`, text });
     }
     return out;
   },
@@ -224,7 +225,7 @@ const Alerts = {
       if (start == null) continue;
       const left = start - minute;
       if (left < 0 || left > p.beforeMeal) continue;
-      out.push({ key: `meal:${Dates.iso(now)}|${meal}`, title: `${meal} at ${sheet.times[meal].split(" to ")[0]}`, text: row[meal.toLowerCase()] || "" });
+      out.push({ key: `meal:${Dates.iso(now)}|${meal}`, title: `${meal} · ${sheet.times[meal].split(" to ")[0]}`, text: (row[meal.toLowerCase()] || "").split(/\s*,\s*/).join(" · ") });
     }
     return out;
   },
@@ -1334,11 +1335,11 @@ const Updates = {
     try {
       const u = await window.__TAURI__.updater?.check?.();
       if (u) await u.downloadAndInstall();
-      if (u) api("notify", { title: `larpVIT ${u.version} is ready`, body: "It starts the next time you open larpVIT." }).catch(() => {});
+      if (u) api("notify", { title: `larpVIT ${u.version} ready`, body: "Installs on next launch" }).catch(() => {});
     } catch {
       // A release without signed updates: at least say it's out, once.
       const v = await api("latest_version").catch(() => null);
-      if (v && v !== App.version) Alerts.post([{ key: `update:${v}`, title: `larpVIT ${v} is out`, text: "Get it from Settings, under About and help." }]);
+      if (v && v !== App.version) Alerts.post([{ key: `update:${v}`, title: `larpVIT ${v} is out`, text: "Update in Settings › About" }]);
     }
   },
 };
@@ -1417,7 +1418,7 @@ function screenNotifications(s) {
             const on = p.projectAreas.includes(a);
             return h("button.chip", { type: "button", class: on ? "on" : "", "aria-pressed": on, onclick: () => set({ ...p, projectAreas: on ? p.projectAreas.filter((x) => x !== a) : [...p.projectAreas, a] }) }, a);
           }))) : null,
-          settingsCard("Check", settingRow("Send a test", sent ? "Sent. If nothing showed up, check your system's notification settings for larpVIT." : "Posts one notification now, so you see how they look.", "Send", () => { api("notify", { title: "larpVIT notifications work", body: "This is how a reminder looks." }).catch((e) => toast(e)); sent = true; draw(); })),
+          settingsCard("Check", settingRow("Send a test", sent ? "Sent. If nothing showed up, check your system's notification settings for larpVIT." : "Posts one notification now, so you see how they look.", "Send", () => { api("notify", { title: "Notifications on", body: "Reminders look like this" }).catch((e) => toast(e)); sent = true; draw(); })),
         ] : null),
     ].flat(Infinity).filter(Boolean));
   };

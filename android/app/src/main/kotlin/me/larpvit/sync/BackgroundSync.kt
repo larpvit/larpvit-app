@@ -139,8 +139,8 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
                     listOf(
                         Alert(
                             AlertChannel.Attendance, "creds:${LocalDate.now().withDayOfMonth(1)}",
-                            "larpVIT can't sign in to VTOP",
-                            "VTOP rejected the saved password. Open larpVIT, sign out and sign in again.",
+                            "VTOP sign-in failed",
+                            "Password rejected · sign in again",
                         ),
                     ),
                 )
@@ -155,7 +155,7 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
                     // Days you flagged that VTOP has now put right.
                     val fixed = fixedBetween(before, after, repo.state.value.corrections).map { c ->
                         val course = shown.attendance.firstOrNull { it.key == c.course }?.courseName ?: c.course.substringBefore('|')
-                        Alert(AlertChannel.Attendance, "fixed|${c.id}", "VTOP fixed your attendance", "$course, ${c.date}: now ${if (c.onDuty) "on duty" else "present"}.")
+                        Alert(AlertChannel.Attendance, "fixed|${c.id}", "Attendance fixed", "$course · ${c.date} · ${if (c.onDuty) "on duty" else "present"}")
                     }
                     val alerts = alertsFor(before?.withLabSessions()?.withAliases(names), shown, LocalDate.now(), repo.state.value.reminders, repo.state.value.alertPrefs) + fixed
                     Log.i("larpVIT", "background sync: ${alerts.size} alert(s)")

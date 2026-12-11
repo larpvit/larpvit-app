@@ -2,6 +2,11 @@
 
 Downloads are on the [releases page](https://github.com/larpvit/larpvit-app/releases). larpVIT updates itself after the first install.
 
+## 0.2.1 — 2026-12-11
+
+- **Notifications**: one short line each. The course and the number, nothing else, so Programming Basics · 68% / Below 75 · attend next 6.
+- **Campus map**: buildings no longer wobble while you turn the map, and a pinch that starts as a zoom stays the right way up.
+
 ## 0.2.0 — 2026-12-11
 
 - **Mascot**: your own face in place of the initial, built from heads, hair, hats, outfits, colours and print styles. Shuffle for a new one.
