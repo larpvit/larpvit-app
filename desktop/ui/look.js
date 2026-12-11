@@ -33,27 +33,94 @@ const Colour = {
 const ACCENTS = [["red", "Red", "#D44A3F", "#C8261E"], ["blue", "Blue", "#5A86D0", "#2D5FB0"], ["green", "Green", "#4E9C6C", "#2E7A4C"], ["ochre", "Ochre", "#C98A2E", "#9A600C"], ["violet", "Violet", "#9474D0", "#6A48A8"]];
 const INKS_NIGHT = { paper: "#111112", surface: "#1B1B1D", raised: "#26262A", text: "#ECEAE4", muted: "#9A978F", rule: "#2E2E33", on: "#F7F2E8", hostel: "#5B7FA8", food: "#C99A4E", green: "#6F9160", service: "#9A86B8" };
 const INKS_DAY = { paper: "#EFE8DA", surface: "#E5DCC9", raised: "#D9CDB5", text: "#141311", muted: "#5A564E", rule: "#CDBFA6", on: "#FFF8EE", hostel: "#3D6795", food: "#A8701E", green: "#4C6E3C", service: "#6A5690" };
-const THEMES = [["system", "Auto"], ["light", "Day"], ["dark", "Night"]];
+const THEMES = [["system", "Auto"], ["light", "Day"], ["dark", "Night"], ["custom", "System file"]];
 const TEXT_SIZES = [100, 115, 130];
 
+const isHex = (v) => typeof v === "string" && /^#[0-9a-f]{6}$/i.test(v.trim());
+const pickHex = (...vals) => {
+  for (const v of vals) if (isHex(v)) return v.trim();
+  return null;
+};
+
+/** Accepts either larpVIT's own ink names or a Material 3 / Matugen palette JSON. */
+function normalizeCustomTheme(raw) {
+  if (!raw || typeof raw !== "object") return null;
+  const paper = pickHex(raw.paper, raw.background, raw.surface);
+  const accent = pickHex(raw.accent, raw.a, raw.primary, raw.color1, raw.color4);
+  if (!paper && !accent) return null;
+  const dark = typeof raw.dark === "boolean" ? raw.dark : (paper ? Colour.lum(paper) < 0.4 : true);
+  const fallback = dark ? INKS_NIGHT : INKS_DAY;
+  const resolvedPaper = paper || fallback.paper;
+  const surface = pickHex(raw.surfaceContainerLow, raw.surface !== resolvedPaper ? raw.surface : null, raw.surfaceVariant) || Colour.lerp(resolvedPaper, dark ? "#ffffff" : "#000000", 0.045);
+  const raised = pickHex(raw.raised, raw.surfaceContainer, raw.surfaceContainerHigh, raw.surfaceVariant) || Colour.lerp(surface, dark ? "#ffffff" : "#000000", 0.06);
+  const text = pickHex(raw.text, raw.ink, raw.onSurface, raw.foreground, raw.onBackground) || fallback.text;
+  const muted = pickHex(raw.muted, raw.onSurfaceVariant, raw.color8) || Colour.lerp(text, resolvedPaper, 0.42);
+  const rule = pickHex(raw.rule, raw.outlineVariant, raw.outline) || Colour.lerp(resolvedPaper, text, 0.18);
+  const a = accent || (dark ? ACCENTS[0][2] : ACCENTS[0][3]);
+  const on = pickHex(raw.on, raw.onPrimary, raw.onAccent) || (Colour.lum(a) > 0.36 ? "#141311" : "#F7F2E8");
+  const second = pickHex(raw.second, raw.secondary) || Colour.lerp(a, muted, dark ? 0.5 : 0.42);
+  return {
+    name: typeof raw.name === "string" && raw.name.trim() ? raw.name.trim() : "System file",
+    dark,
+    paper: resolvedPaper,
+    surface,
+    raised,
+    text,
+    muted,
+    rule,
+    a,
+    on,
+    second,
+    page: pickHex(raw.page, raw.surfaceContainerLowest) || Colour.lerp(resolvedPaper, "#000000", dark ? 0.25 : 0.06),
+    hostel: pickHex(raw.hostel, raw.secondary) || fallback.hostel,
+    food: pickHex(raw.food, raw.tertiary) || fallback.food,
+    green: pickHex(raw.green, raw.tertiary, raw.color2) || fallback.green,
+    service: pickHex(raw.service, raw.secondary) || fallback.service,
+    fontSans: typeof raw.fontSans === "string" ? raw.fontSans.trim() : "",
+    fontDisplay: typeof raw.fontDisplay === "string" ? raw.fontDisplay.trim() : "",
+    fontMono: typeof raw.fontMono === "string" ? raw.fontMono.trim() : "",
+    radius: Number.isFinite(Number(raw.radius)) ? Number(raw.radius) : null,
+  };
+}
+
 const Look = {
-  accent: () => Math.max(0, ACCENTS.findIndex((a) => a[0] === localStore.get("accent", "red"))),
+  custom: null,
+  customPath: "",
+  setCustomTheme(raw, path = "") {
+    if (path) Look.customPath = path;
+    Look.custom = normalizeCustomTheme(raw);
+    applyTheme();
+  },
+  accent: () => Math.max(0, ACCENTS.findIndex((a) => a[0] === (typeof localStore !== "undefined" ? localStore.get("accent", "red") : "red"))),
   setAccent(i) {
     localStore.set("accent", ACCENTS[i][0]);
     applyTheme();
   },
-  theme: () => localStore.get("theme", "system"),
+  theme() {
+    const stored = typeof localStore !== "undefined" ? localStore.get("theme", "") : "";
+    if (stored) return stored;
+    return Look.custom ? "custom" : "system";
+  },
   isDark() {
     const t = Look.theme();
-    return t === "dark" || (t === "system" && matchMedia("(prefers-color-scheme: dark)").matches);
+    if (t === "custom" && Look.custom) return Look.custom.dark;
+    return t === "dark" || (t === "system" && typeof matchMedia === "function" && matchMedia("(prefers-color-scheme: dark)").matches);
   },
-  contrast: () => localStore.get("contrast", "0") === "1",
-  textSize: () => Number(localStore.get("textSize", "100")) || 100,
+  contrast: () => (typeof localStore !== "undefined" ? localStore.get("contrast", "0") === "1" : false),
+  textSize: () => (typeof localStore !== "undefined" ? Number(localStore.get("textSize", "100")) || 100 : 100),
   // One look now; kept so older call sites still read.
   isEditorial: () => true,
 
   /** The inks to print with: the ground for day or night, your accent, and the second ink from it. */
   inks(dark = Look.isDark()) {
+    if (Look.theme() === "custom" && Look.custom) {
+      const i = { ...Look.custom };
+      if (Look.contrast()) {
+        i.muted = Colour.lerp(i.muted, i.text, 0.4);
+        i.rule = Colour.lerp(i.paper, i.text, 0.4);
+      }
+      return i;
+    }
     const base = dark ? INKS_NIGHT : INKS_DAY;
     const accent = ACCENTS[Look.accent()];
     const a = dark ? accent[2] : accent[3];
@@ -67,6 +134,7 @@ const Look = {
 };
 
 function applyTheme() {
+  if (typeof document === "undefined") return;
   const i = Look.inks();
   const root = document.documentElement;
   root.dataset.theme = i.dark ? "dark" : "light";
@@ -76,6 +144,10 @@ function applyTheme() {
   for (const k of ["paper", "surface", "raised", "muted", "rule", "on", "second", "hostel", "food", "green", "service"]) set(`--${k}`, i[k]);
   set("--ink", i.text);
   set("--accent", i.a);
+  if (i.fontSans) set("--sans", i.fontSans); else root.style.removeProperty("--sans");
+  if (i.fontDisplay) set("--display", i.fontDisplay); else root.style.removeProperty("--display");
+  if (i.fontMono) set("--mono", i.fontMono); else root.style.removeProperty("--mono");
+  if (i.radius != null) set("--r", `${i.radius}px`); else root.style.removeProperty("--r");
   // The older names, for the screens that still print with them.
   set("--coral", i.a);
   set("--on-coral", i.on);
@@ -83,9 +155,14 @@ function applyTheme() {
   set("--teal-ink", i.text);
   set("--on-teal", i.paper);
   set("--soft-rule", i.rule);
-  set("--page", i.dark ? "#0A0A0B" : "#E2D9C6");
+  set("--page", i.page || (i.dark ? "#0A0A0B" : "#E2D9C6"));
   const meta = document.querySelector('link[rel="icon"]');
   if (meta) meta.href = `icons/${ACCENTS[Look.accent()][0]}.png`;
+  for (const c of document.querySelectorAll("canvas.bannerart, canvas.artthumb")) {
+    const idx = Number(c.dataset.artStyle);
+    if (Number.isFinite(idx)) drawArt(c, idx);
+  }
+  window.dispatchEvent(new CustomEvent("larpvit-theme", { detail: i }));
 }
 
 // ---- you ------------------------------------------------------------------------------------------
@@ -205,7 +282,7 @@ function drawArt(c, style) {
 /** Your photo, cropped at its focus, or the chosen print. */
 function bannerBackground(b, cls = "bannerart") {
   if (b.photo && Yours.data.bannerPhoto) return h(`img.${cls}`, { src: Yours.data.bannerPhoto, alt: "", style: { objectFit: "cover", objectPosition: `50% ${b.focus * 100}%` } });
-  const c = h(`canvas.${cls}`, { "aria-hidden": "true" });
+  const c = h(`canvas.${cls}`, { "aria-hidden": "true", "data-art-style": String(b.style) });
   new ResizeObserver(() => drawArt(c, b.style)).observe(c);
   return c;
 }
@@ -353,4 +430,4 @@ function tile(cls, onclick, description, ...kids) {
 
 const greeting = (hour) => (hour < 5 ? "Still up" : hour < 12 ? "Good morning" : hour < 17 ? "Good afternoon" : "Good evening");
 
-if (typeof module !== "undefined") module.exports = { Colour, Look, ACCENTS };
+if (typeof module !== "undefined") module.exports = { Colour, Look, ACCENTS, normalizeCustomTheme };

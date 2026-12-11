@@ -28,6 +28,8 @@ pub enum VtopError {
     Recaptcha,
     #[error("Couldn't solve VTOP's captcha in {0} tries.")]
     CaptchaFailed(u32),
+    #[error("VTOP rejected the captcha. Try again.")]
+    WrongCaptcha,
     #[error("The VTOP session has expired.")]
     SessionExpired,
     #[error("{0}")]
@@ -107,6 +109,7 @@ pub struct Vtop {
     creds: Option<(String, String)>,
     base: String,
     pages: Option<std::path::PathBuf>,
+    pending_login: Option<String>,
 }
 
 impl Vtop {
@@ -121,7 +124,7 @@ impl Vtop {
             .read_timeout(std::time::Duration::from_secs(25))
             .build()
             .expect("the HTTP client");
-        Vtop { http, jar, session: None, solver, creds: None, base: base.trim_end_matches('/').to_string(), pages: None }
+        Vtop { http, jar, session: None, solver, creds: None, base: base.trim_end_matches('/').to_string(), pages: None, pending_login: None }
     }
 
     pub fn set_page_folder(&mut self, folder: Option<std::path::PathBuf>) {
@@ -171,6 +174,7 @@ impl Vtop {
 
     pub fn clear(&mut self) {
         self.session = None;
+        self.pending_login = None;
         if let Ok(mut jar) = self.jar.lock() {
             jar.clear();
         }
@@ -248,6 +252,64 @@ impl Vtop {
             }
         }
         Err(VtopError::CaptchaFailed(ATTEMPTS))
+    }
+
+    /// Starts a manual captcha sign-in (used when built without captcha weights) and returns the
+    /// captcha image data URI while retaining the login CSRF token and cookies.
+    pub async fn begin_manual_login(&mut self) -> Res<String> {
+        self.clear();
+        let page = self.fresh_login_page().await?;
+        self.pending_login = Some(page.csrf);
+        Ok(page.captcha)
+    }
+
+    /// Requests a fresh captcha image during an active manual login challenge.
+    pub async fn refresh_manual_captcha(&mut self) -> Res<String> {
+        if self.pending_login.is_none() {
+            return self.begin_manual_login().await;
+        }
+        let block = self.http.get(self.url("/get/new/captcha")).send().await?.text().await?;
+        if let Some(uri) = p::captcha_block(&block) {
+            if !uri.is_empty() {
+                return Ok(uri);
+            }
+        }
+        self.begin_manual_login().await
+    }
+
+    /// Completes a manual captcha sign-in attempt. Wrong captcha keeps/refreshes the login state so
+    /// the caller can show a new captcha; bad credentials stops at once.
+    pub async fn finish_manual_login(&mut self, username: &str, password: &str, captcha: &str) -> Res<()> {
+        let csrf = match self.pending_login.take() {
+            Some(c) if !c.is_empty() => c,
+            _ => return Err(VtopError::Unexpected("Load the captcha first, then sign in.".into())),
+        };
+        let form = [
+            ("_csrf".to_string(), csrf),
+            ("username".into(), username.trim().to_string()),
+            ("password".into(), password.to_string()),
+            ("captchaStr".into(), captcha.trim().to_string()),
+        ];
+        let (html, url) = self.post_raw("/login", &form, "/login").await?;
+        match p::login_outcome(&html, &url) {
+            p::LoginOutcome::Success => {
+                self.session = Some(p::session(&html).ok_or_else(|| VtopError::Unexpected("Signed in, but couldn't read the session.".into()))?);
+                Ok(())
+            }
+            p::LoginOutcome::BadCredentials => Err(VtopError::BadCredentials),
+            p::LoginOutcome::WrongCaptcha => {
+                if let Ok(again) = p::login_page(&html) {
+                    self.pending_login = Some(again.csrf);
+                }
+                Err(VtopError::WrongCaptcha)
+            }
+            p::LoginOutcome::Unknown => {
+                if let Ok(again) = p::login_page(&html) {
+                    self.pending_login = Some(again.csrf);
+                }
+                Err(VtopError::Unexpected("VTOP didn't accept that sign-in attempt. Check the captcha and try again.".into()))
+            }
+        }
     }
 
     /// Signs in with the saved credentials.

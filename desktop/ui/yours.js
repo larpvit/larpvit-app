@@ -1170,7 +1170,7 @@ function screenSettings(s) {
   const open = (g) => (g === "alerts" ? go("notifications") : go("settingsPage", { group: g }));
   const summary = (g) => {
     const p = AlertPrefs.get();
-    if (g === "look") return [ACCENTS[Look.accent()][1], { system: "Day or night with the system", light: "Day", dark: "Night" }[Look.theme()], Look.textSize() !== 100 ? `Text ${Look.textSize()}%` : null, Look.contrast() ? "Higher contrast" : null].filter(Boolean).join(" · ");
+    if (g === "look") return [Look.theme() === "custom" ? (Look.custom ? Look.custom.name : "System file") : ACCENTS[Look.accent()][1], { system: "Day or night with the system", light: "Day", dark: "Night", custom: "Custom theme file" }[Look.theme()], Look.textSize() !== 100 ? `Text ${Look.textSize()}%` : null, Look.contrast() ? "Higher contrast" : null].filter(Boolean).join(" · ");
     if (g === "yours") { const n = Object.keys(Names.all()).length; return `Picture, course names${n ? ` · ${n} renamed` : ""}`; }
     if (g === "alerts") return p.on ? alertSummary(p) : "Off";
     if (g === "sync") return [Background.on() ? "Every 30 minutes" : "Background sync off", s?.semester.name.split(" - ")[0]].filter(Boolean).join(" · ");
@@ -1214,9 +1214,10 @@ function screenSettingsPage(s, args) {
 }
 
 function lookSettings(_, redraw) {
+  const path = Look.customPath || "~/.config/larpvit/theme.json";
   return [
-    settingsCard("Accent", h("div", { style: { marginTop: "10px" } }, accentRow(redraw)), small("The one colour: at-risk tiles, what's next, the rail's mark. A second ink is mixed from it.")),
-    settingsCard("Day or night", h("div", { style: { marginTop: "10px" } }, themeRow(redraw)), small("Night is near-black with grey steps; day is cream paper.")),
+    settingsCard("Accent", h("div", { style: { marginTop: "10px" } }, accentRow(redraw)), small(Look.theme() === "custom" && Look.custom ? "Controlled by your custom theme file while System file is active." : "The one colour: at-risk tiles, what's next, the rail's mark. A second ink is mixed from it.")),
+    settingsCard("Day or night", h("div", { style: { marginTop: "10px" } }, themeRow(redraw)), small(Look.theme() === "custom" ? (Look.custom ? `Live-reading ${path}.` : `Waiting for a theme JSON at ${path}.`) : `Night is near-black with grey steps; day is cream paper; System file live-reloads ${path}.`)),
     settingsCard("Text", h("div", { style: { marginTop: "10px" } }, textSizeRow(redraw)), contrastRow(redraw)),
   ];
 }
@@ -1268,6 +1269,13 @@ function computerSettings(s, redraw) {
     settingsCard("Security",
       toggleRow("App lock", locked ? "On: larpVIT asks for your PIN when it opens." : "Ask for a PIN when larpVIT opens, kept only on this computer.", locked, () => { if (locked) { Lock.clear(); redraw(); } else askPin(); }), pinBox),
     settingsCard("On your desktop",
+      toggleRow("Export widget summary", `Writes a plain JSON summary to ${App.widgetExportPath || "~/.cache/larpvit/widget.json"} for status bars and desktop widgets. Signing out deletes it.`, App.widgetExportEnabled(), () => {
+        const on = !App.widgetExportEnabled();
+        localStore.set("widgetExport", on ? "1" : "0");
+        if (on) App.exportWidget();
+        else api("export_widget", { enabled: false, data: null }).catch(() => {});
+        redraw();
+      }),
       settingRow("Next class on the tray icon", "Hover over the tray icon for the class now or next and its attendance. It's the desktop's home screen widget.", null),
       settingRow("Sits above other windows?", "Your system's own snap and always-on-top tools work on larpVIT's window.", null)),
     settingsCard("Calendar",

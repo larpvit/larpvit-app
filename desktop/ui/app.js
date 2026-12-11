@@ -212,6 +212,96 @@ App.tick = () => {
   const when = plan.now ? "Now" : plan.inDays === 0 ? "Next" : plan.inDays === 1 ? "Tomorrow" : plan.inDays ? `In ${plan.inDays} days` : "Next";
   const a = slot?.attendance;
   api("tray_text", { text: slot ? `${when}: ${slot.course.courseName} at ${Dates.clock(slot.meeting.start)}${slot.course.venue ? ` · ${slot.course.venue}` : ""}${a ? `\n${Rules.percent(a)}% attendance` : ""}` : "larpVIT" }).catch(() => {});
+  App.exportWidget();
+};
+
+App.widgetExportEnabled = () => localStore.get("widgetExport", App.widgetExportDefault ? "1" : "0") === "1";
+
+App.exportWidget = () => {
+  if (!App.widgetExportEnabled() || !App.snapshot) return;
+  const s = Names.apply(Corrections.apply(App.snapshot));
+  const now = new Date();
+  const week = weekOf(s, App.slots);
+  const cal = calendarOf(s.calendar);
+  const plan = planFor(week, now, cal);
+  const exempt = Rules.exempt(s);
+  const serializeClass = (slot) => {
+    if (!slot) return null;
+    const a = slot.attendance;
+    return {
+      courseCode: slot.course.courseCode,
+      courseName: slot.course.courseName,
+      classType: slot.isLab ? "Lab" : "Theory",
+      isLab: !!slot.isLab,
+      slot: slot.meeting.slot,
+      venue: slot.course.venue || "",
+      faculty: slot.course.faculty || "",
+      start: Dates.clock(slot.meeting.start),
+      end: Dates.clock(slot.meeting.end),
+      startMin: slot.meeting.start,
+      endMin: slot.meeting.end,
+      attendance: a ? Rules.percent(a) : null,
+      atRisk: a ? Rules.atRisk(a) && !exempt : false,
+    };
+  };
+  const today = Dates.addDays(now, 0);
+  const dueSoon = (s.assignments || []).flatMap((c) => (c.items || []).map((a) => ({ c, a, d: Dates.vtop(a.due) })))
+    .filter((x) => !x.a.updated && x.d && x.d >= today && Dates.between(today, x.d) <= 7)
+    .map((x) => ({ courseCode: x.c.courseCode, courseName: x.c.courseName, title: x.a.title, due: x.a.due, days: Dates.between(today, x.d) }));
+  const exam = (s.exams || []).map((e) => ({ e, d: Dates.vtop(e.date) })).filter((x) => x.d && x.d >= today).sort((a, b) => a.d - b.d)[0];
+  const calExam = !exam && cal ? cal.days.find((d) => d.exam && d.date >= today) : null;
+  const nextExam = exam ? {
+    type: exam.e.type || "Exam",
+    courseName: exam.e.courseName,
+    date: exam.e.date,
+    days: Dates.between(today, exam.d),
+    time: exam.e.time || "",
+    venue: exam.e.venue && exam.e.venue !== "-" ? exam.e.venue : "",
+    seat: exam.e.seat || "",
+  } : calExam ? {
+    type: calExam.type,
+    courseName: "",
+    date: Dates.iso(calExam.date),
+    days: Dates.between(today, calExam.date),
+    time: "",
+    venue: "",
+    seat: "",
+  } : null;
+  const courses = (s.attendance || []).map((r) => ({
+    courseCode: r.courseCode,
+    courseName: r.courseName,
+    classType: r.classType,
+    isLab: Rules.isLab(r.classType),
+    attended: r.attended,
+    total: r.total,
+    percent: Rules.percent(r),
+    atRisk: Rules.atRisk(r) && !exempt,
+    canSkip: Rules.canSkipNow(r),
+    mustAttend: Rules.mustAttend(r),
+  })).sort((a, b) => a.percent - b.percent);
+  const payload = {
+    version: 1,
+    updatedAt: Math.floor(Date.now() / 1000),
+    syncedAt: s.syncedAt || 0,
+    semester: s.semester?.name || "",
+    profile: s.profile ? { name: s.profile.name || "", hostel: s.profile.hostel || null } : null,
+    overallAttendance: Rules.overall(s.attendance || []),
+    cgpa: s.grades?.cgpa ?? null,
+    exempt,
+    atRiskCount: courses.filter((c) => c.atRisk).length,
+    dayNote: plan.day && !plan.day.instructional && plan.day.type !== "None" ? plan.day.type
+      : plan.day?.instructional && plan.day.order !== Dates.weekday(now) ? `${Dates.dayName(plan.day.order).slice(0, 3)} order` : null,
+    now: serializeClass(plan.now),
+    next: serializeClass(plan.next),
+    nextInDays: plan.next ? plan.inDays : null,
+    todayClasses: plan.today.map(serializeClass),
+    courses,
+    dueSoon,
+    nextExam,
+    pointsToday: Points.forDate(Dates.iso(now)).map((p) => ({ text: p.text, course: p.course || "", done: !!p.done, remind: p.remind || null })),
+    changes: (Yours.data.changes || []).slice(0, 6),
+  };
+  api("export_widget", { enabled: true, data: payload }).catch(() => {});
 };
 
 /** Ctrl+K: every screen, course and kept point, by a few letters. */
@@ -269,14 +359,39 @@ function signIn(canSignIn) {
   const message = h("div.err", { role: "alert" });
   const step = h("div.small", { role: "status" });
   const submit = h("button.btn.solid.wide", { type: "submit" }, "Sign in");
+  const captchaImg = h("img", { alt: "VTOP captcha", style: { width: "200px", height: "40px", border: "1px solid var(--rule)", borderRadius: "var(--r)", background: "var(--surface)", margin: 0, display: "block" } });
+  const captchaInput = h("input.field", { name: "captcha", required: !canSignIn, autocomplete: "off", spellcheck: "false", placeholder: "Type the 6 characters", style: { textTransform: "uppercase", letterSpacing: ".12em", fontFamily: "var(--mono)" }, oninput: (e) => { e.target.value = e.target.value.replace(/\s/g, "").toUpperCase(); } });
+  const refreshBtn = h("button.btn", { type: "button", onclick: () => loadCaptcha(true) }, "Refresh");
+  let loadingCaptcha = false;
+  async function loadCaptcha(refresh) {
+    if (canSignIn || loadingCaptcha) return;
+    loadingCaptcha = true;
+    refreshBtn.disabled = true;
+    step.textContent = refresh ? "Fetching a fresh captcha…" : "Loading VTOP's captcha…";
+    try {
+      const uri = await api(refresh ? "refresh_captcha" : "begin_captcha");
+      captchaImg.src = uri;
+      step.textContent = "";
+    } catch (err) {
+      message.textContent = err;
+      step.textContent = "";
+    } finally {
+      loadingCaptcha = false;
+      refreshBtn.disabled = false;
+    }
+  }
   const form = h("form", { onsubmit: async (e) => {
     e.preventDefault();
     message.textContent = "";
     submit.disabled = true;
     submit.textContent = "Signing in…";
-    step.textContent = "Solving VTOP's captcha here, then checking your password.";
+    step.textContent = canSignIn ? "Solving VTOP's captcha here, then checking your password." : "Checking your captcha and password with VTOP.";
     try {
-      await api("sign_in", { username: form.elements.username.value, password: form.elements.password.value });
+      await api("sign_in", {
+        username: form.elements.username.value,
+        password: form.elements.password.value,
+        captcha: canSignIn ? null : captchaInput.value,
+      });
       form.elements.password.value = "";
       boot();
     } catch (err) {
@@ -284,18 +399,27 @@ function signIn(canSignIn) {
       step.textContent = "";
       submit.disabled = false;
       submit.textContent = "Sign in";
+      if (!canSignIn) {
+        captchaInput.value = "";
+        loadCaptcha(true);
+      }
     }
   } },
     h("div.row", { style: { gap: "12px", marginBottom: "22px" } }, h("img", { src: "logo.png", alt: "", style: { width: "44px", height: "44px", margin: 0 } }), h("div.wordmark", null, wordmark())),
     h("h1.hero", { style: { marginBottom: "14px" } }, "Sign in with VTOP"),
-    [["01", "Stays on this computer", "Your password is sealed in this computer's keychain."], ["02", "Talks only to VTOP", "No server of ours in between. The captcha is solved here."], ["03", "No accounts, no tracking", "Nothing to sign up for. No analytics."]].map(([n, t, b]) => h("div.row", { style: { alignItems: "flex-start", padding: "6px 0" } }, h("span.mono.accent", { style: { width: "30px", paddingTop: "3px" } }, n), h("div.grow", null, h("div.strong", null, t), small(b)))),
+    [["01", "Stays on this computer", "Your password is sealed in this computer's keychain."], ["02", "Talks only to VTOP", canSignIn ? "No server of ours in between. The captcha is solved here." : "No server of ours in between. You enter the captcha directly."], ["03", "No accounts, no tracking", "Nothing to sign up for. No analytics."]].map(([n, t, b]) => h("div.row", { style: { alignItems: "flex-start", padding: "6px 0" } }, h("span.mono.accent", { style: { width: "30px", paddingTop: "3px" } }, n), h("div.grow", null, h("div.strong", null, t), small(b)))),
     h("div.stack", { style: { marginTop: "18px" } },
       h("label", null, label("VTOP username"), h("input.field", { name: "username", required: true, autocomplete: "username", autofocus: true, spellcheck: "false", oninput: (e) => { e.target.value = e.target.value.replace(/\s/g, "").toUpperCase(); } })),
       h("label", null, label("VTOP password"), h("input.field", { name: "password", type: "password", required: true, autocomplete: "current-password" })),
+      !canSignIn ? h("div.stack", null,
+        label("VTOP captcha"),
+        h("div.row.wrap", { style: { gap: "10px" } }, captchaImg, refreshBtn),
+        captchaInput) : null,
       message, submit, step,
       h("button.btn.wide", { type: "button", onclick: () => screenWelcome(() => signIn(canSignIn)) }, "Change the look"),
-      small(canSignIn ? "Wrong passwords aren't retried: VTOP locks accounts after a few failures." : "This build has no captcha model, so it can't sign in. Get larpVIT from its releases page.")));
+      small(canSignIn ? "Wrong passwords aren't retried: VTOP locks accounts after a few failures." : "Source build without captcha weights: type the captcha above. Wrong passwords aren't retried.")));
   document.getElementById("app").replaceChildren(h("div.signin", null, form));
+  if (!canSignIn) loadCaptcha(false);
 }
 
 async function boot() {
@@ -306,6 +430,14 @@ async function boot() {
   App.version = st.version;
   App.snapshot = st.snapshot || null;
   App.signedIn = st.signedIn;
+  App.widgetExportPath = st.widgetExportPath || "";
+  App.widgetExportDefault = !!st.widgetExportDefault;
+  Look.setCustomTheme(st.customTheme || null, st.customThemePath || "");
+  if (!App.themeListening) {
+    App.themeListening = true;
+    window.__TAURI__.event?.listen("custom-theme", (e) => Look.setCustomTheme(e.payload || null));
+    window.addEventListener("focus", () => { api("custom_theme").then((t) => Look.setCustomTheme(t || null)).catch(() => {}); });
+  }
   if (localStore.get("welcomed", "") !== "1") {
     await new Promise((resolve) => screenWelcome(resolve));
   }

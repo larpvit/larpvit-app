@@ -58,6 +58,51 @@ async fn keep_session(app: &App, v: &Vtop) {
     }
 }
 
+fn custom_theme_path() -> Option<PathBuf> {
+    std::env::var_os("LARPVIT_THEME").filter(|v| !v.is_empty()).map(PathBuf::from).or_else(|| dirs::config_dir().map(|d| d.join("larpvit").join("theme.json")))
+}
+
+fn read_custom_theme() -> Option<Value> {
+    let path = custom_theme_path()?;
+    let text = std::fs::read_to_string(path).ok()?;
+    serde_json::from_str(&text).ok()
+}
+
+fn read_runtime_slots() -> String {
+    if !SLOTS.is_empty() {
+        return SLOTS.to_string();
+    }
+    let path = std::env::var_os("LARPVIT_SLOTS").filter(|v| !v.is_empty()).map(PathBuf::from).or_else(|| dirs::config_dir().map(|d| d.join("larpvit").join("slot_times.txt")));
+    path.and_then(|p| std::fs::read_to_string(p).ok()).unwrap_or_default()
+}
+
+fn widget_export_path() -> Option<PathBuf> {
+    std::env::var_os("LARPVIT_WIDGET_JSON").filter(|v| !v.is_empty()).map(PathBuf::from).or_else(|| dirs::cache_dir().map(|d| d.join("larpvit").join("widget.json")))
+}
+
+fn write_widget_file(data: &Value) -> Out<String> {
+    let path = widget_export_path().ok_or("No cache folder on this computer.")?;
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+    }
+    let tmp = path.with_extension("json.tmp");
+    let text = serde_json::to_string_pretty(data).map_err(|e| e.to_string())?;
+    std::fs::write(&tmp, text).map_err(|e| e.to_string())?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o600));
+    }
+    std::fs::rename(&tmp, &path).map_err(|e| e.to_string())?;
+    Ok(path.to_string_lossy().to_string())
+}
+
+fn remove_widget_file() {
+    if let Some(path) = widget_export_path() {
+        let _ = std::fs::remove_file(path);
+    }
+}
+
 /// What the window needs when it opens: whether you're signed in, and the last sync.
 #[tauri::command]
 async fn status(app: State<'_, App>) -> Out<Value> {
@@ -66,15 +111,54 @@ async fn status(app: State<'_, App>) -> Out<Value> {
         "signedIn": app.store.credentials().is_some(),
         "canSignIn": MODEL.is_some(),
         "snapshot": snapshot,
-        "slots": SLOTS,
+        "slots": read_runtime_slots(),
+        "customTheme": read_custom_theme(),
+        "customThemePath": custom_theme_path().map(|p| p.to_string_lossy().to_string()),
+        "widgetExportPath": widget_export_path().map(|p| p.to_string_lossy().to_string()),
+        "widgetExportDefault": std::env::var("LARPVIT_WIDGET_EXPORT").is_ok_and(|v| v == "1" || v.eq_ignore_ascii_case("true")),
         "version": env!("CARGO_PKG_VERSION"),
     }))
 }
 
 #[tauri::command]
-async fn sign_in(app: State<'_, App>, username: String, password: String) -> Out<()> {
+fn custom_theme() -> Option<Value> {
+    read_custom_theme()
+}
+
+#[tauri::command]
+fn export_widget(enabled: bool, data: Option<Value>) -> Out<Option<String>> {
+    if !enabled {
+        remove_widget_file();
+        return Ok(None);
+    }
+    match data {
+        Some(d) => write_widget_file(&d).map(Some),
+        None => Ok(widget_export_path().map(|p| p.to_string_lossy().to_string())),
+    }
+}
+
+#[tauri::command]
+async fn begin_captcha(app: State<'_, App>) -> Out<String> {
     let mut v = app.vtop.lock().await;
-    v.login(&username, &password).await.map_err(err)?;
+    v.begin_manual_login().await.map_err(err)
+}
+
+#[tauri::command]
+async fn refresh_captcha(app: State<'_, App>) -> Out<String> {
+    let mut v = app.vtop.lock().await;
+    v.refresh_manual_captcha().await.map_err(err)
+}
+
+#[tauri::command]
+async fn sign_in(app: State<'_, App>, username: String, password: String, captcha: Option<String>) -> Out<()> {
+    let mut v = app.vtop.lock().await;
+    let manual = captcha.as_deref().map(str::trim).filter(|c| !c.is_empty());
+    if MODEL.is_some() && manual.is_none() {
+        v.login(&username, &password).await.map_err(err)?;
+    } else {
+        let code = manual.ok_or_else(|| "Enter the captcha from the image.".to_string())?;
+        v.finish_manual_login(&username, &password, code).await.map_err(err)?;
+    }
     v.set_credentials(username.trim().to_string(), password.clone());
     app.store.save_credentials(username.trim(), &password)?;
     keep_session(&app, &v).await;
@@ -86,6 +170,7 @@ async fn sign_out(app: State<'_, App>) -> Out<()> {
     let mut v = app.vtop.lock().await;
     v.logout().await;
     app.store.wipe();
+    remove_widget_file();
     *app.snapshot.lock().await = None;
     Ok(())
 }
@@ -587,8 +672,87 @@ async fn latest_version() -> Out<Option<String>> {
     Ok(v["tag_name"].as_str().map(|t| t.trim_start_matches('v').to_string()))
 }
 
+#[cfg(desktop)]
+fn cli_store() -> Option<Store> {
+    let dir = dirs::data_dir()?.join("me.larpvit.app");
+    let cache = dirs::cache_dir()?.join("me.larpvit.app");
+    Some(Store::new(dir, cache))
+}
+
+#[cfg(desktop)]
+fn maybe_run_cli() -> Option<i32> {
+    let args: Vec<String> = std::env::args().collect();
+    let do_export = args.iter().any(|a| a == "--export");
+    let do_sync = args.iter().any(|a| a == "--sync");
+    if !do_export && !do_sync {
+        return None;
+    }
+    let Some(store) = cli_store() else {
+        eprintln!("Couldn't locate larpVIT data directory.");
+        return Some(1);
+    };
+    let signed_in = store.credentials().is_some();
+    if do_export && !do_sync {
+        let snapshot: Option<Snapshot> = store.read(SNAPSHOT).and_then(|t| serde_json::from_str(&t).ok());
+        println!(
+            "{}",
+            json!({
+                "signedIn": signed_in,
+                "canSignIn": MODEL.is_some(),
+                "slots": read_runtime_slots(),
+                "snapshot": snapshot,
+            })
+        );
+        return Some(0);
+    }
+    let Some((u, p)) = store.credentials() else {
+        eprintln!("Not signed in.");
+        return Some(1);
+    };
+    let rt = match tokio::runtime::Runtime::new() {
+        Ok(r) => r,
+        Err(e) => {
+            eprintln!("Runtime error: {e}");
+            return Some(1);
+        }
+    };
+    let res: Out<Snapshot> = rt.block_on(async {
+        let mut v = Vtop::new(MODEL.and_then(Solver::parse), BASE);
+        v.set_credentials(u, p);
+        if let Some(s) = store.read(SESSION) {
+            v.restore_session(&s);
+        }
+        let old: Option<Snapshot> = store.read(SNAPSHOT).and_then(|t| serde_json::from_str(&t).ok());
+        let idle = store.read("session-at").and_then(|t| t.parse::<i64>().ok()).map(|t| chrono::Utc::now().timestamp() - t).unwrap_or(i64::MAX);
+        let new = sync::sync(&mut v, old.as_ref(), true, idle > 3600, &Choices::default(), &|_| {}).await.map_err(err)?;
+        if let Some(s) = v.export_session() {
+            let _ = store.write(SESSION, &s);
+            let _ = store.write("session-at", &chrono::Utc::now().timestamp().to_string());
+        }
+        let _ = store.write(SNAPSHOT, &serde_json::to_string(&new).unwrap_or_default());
+        Ok(new)
+    });
+    match res {
+        Ok(snapshot) => {
+            println!("{}", json!({ "signedIn": true, "slots": read_runtime_slots(), "snapshot": snapshot }));
+            Some(0)
+        }
+        Err(e) => {
+            eprintln!("{e}");
+            Some(1)
+        }
+    }
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    #[cfg(desktop)]
+    if let Some(code) = maybe_run_cli() {
+        if code != 0 {
+            std::process::exit(code);
+        }
+        return;
+    }
     let builder = tauri::Builder::default().plugin(tauri_plugin_notification::init());
     #[cfg(desktop)]
     let builder = builder
@@ -616,6 +780,19 @@ pub fn run() {
             {
                 let tray = make_tray(tauri_app.handle()).is_ok();
                 tauri_app.state::<App>().tray.store(tray, Ordering::Relaxed);
+                let handle = tauri_app.handle().clone();
+                tauri::async_runtime::spawn(async move {
+                    let mut last: Option<String> = custom_theme_path().and_then(|p| std::fs::read_to_string(p).ok());
+                    loop {
+                        tokio::time::sleep(std::time::Duration::from_millis(1500)).await;
+                        let next = custom_theme_path().and_then(|p| std::fs::read_to_string(p).ok());
+                        if next != last {
+                            last = next.clone();
+                            let val: Value = next.as_deref().and_then(|t| serde_json::from_str(t).ok()).unwrap_or(Value::Null);
+                            let _ = handle.emit("custom-theme", val);
+                        }
+                    }
+                });
                 if !std::env::args().any(|a| a == "--hidden") {
                     show_main(tauri_app.handle());
                 }
@@ -632,7 +809,7 @@ pub fn run() {
             }
         })
         .invoke_handler(tauri::generate_handler![
-            status, sign_in, sign_out, sync_now, section, form_read, vtop_send, yours_load, yours_save, notify, files_list, file_delete, save_made, qr_encode, qr_decode,
+            status, custom_theme, export_widget, begin_captcha, refresh_captcha, sign_in, sign_out, sync_now, section, form_read, vtop_send, yours_load, yours_save, notify, files_list, file_delete, save_made, qr_encode, qr_decode,
             set_background, set_autostart, autostart_on, tray_text, save_pages, fetch_file, open_file, open_link, latest_version
         ])
         .run(tauri::generate_context!())
@@ -641,7 +818,11 @@ pub fn run() {
 
 #[cfg(test)]
 mod tests {
-    use super::finished_file;
+    use super::{finished_file, read_custom_theme, remove_widget_file, write_widget_file};
+    use serde_json::json;
+    use std::sync::Mutex;
+
+    static ENV_LOCK: Mutex<()> = Mutex::new(());
 
     #[test]
     fn only_a_complete_file_counts_as_fetched() {
@@ -654,6 +835,35 @@ mod tests {
 
         std::fs::write(dir.join("notes.pdf"), b"PDFDATA").unwrap();
         assert_eq!(finished_file(&dir), Some(dir.join("notes.pdf")));
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn custom_theme_and_widget_export_round_trip() {
+        let _guard = ENV_LOCK.lock().unwrap();
+        let dir = std::env::temp_dir().join(format!("larpvit-rice-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let theme_path = dir.join("theme.json");
+        let widget_path = dir.join("widget.json");
+        std::env::set_var("LARPVIT_THEME", &theme_path);
+        std::env::set_var("LARPVIT_WIDGET_JSON", &widget_path);
+
+        assert_eq!(read_custom_theme(), None);
+        std::fs::write(&theme_path, r##"{"paper":"#1E2326","accent":"#A7C080"}"##).unwrap();
+        let theme = read_custom_theme().unwrap();
+        assert_eq!(theme["paper"], "#1E2326");
+        assert_eq!(theme["accent"], "#A7C080");
+
+        let written = write_widget_file(&json!({ "overallAttendance": 88 })).unwrap();
+        assert_eq!(written, widget_path.to_string_lossy());
+        let saved: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&widget_path).unwrap()).unwrap();
+        assert_eq!(saved["overallAttendance"], 88);
+
+        remove_widget_file();
+        assert!(!widget_path.exists());
+
+        std::env::remove_var("LARPVIT_THEME");
+        std::env::remove_var("LARPVIT_WIDGET_JSON");
         std::fs::remove_dir_all(&dir).ok();
     }
 }
