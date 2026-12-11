@@ -2,6 +2,7 @@
 
 package me.larpvit.ui
 
+import me.larpvit.design.feltClickable
 import me.larpvit.design.InkField
 import androidx.compose.foundation.layout.FlowRow
 import androidx.activity.result.contract.ActivityResultContracts
@@ -210,7 +211,7 @@ private fun SyncSettings() {
                     Row(
                         Modifier
                             .fillMaxWidth()
-                            .clickable(enabled = !chosen && state.busy == null, role = Role.RadioButton) { repo.chooseSemester(sem.id) }
+                            .feltClickable(enabled = !chosen && state.busy == null, role = Role.RadioButton) { repo.chooseSemester(sem.id) }
                             .semantics { selected = chosen }
                             .padding(vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically,
@@ -281,7 +282,6 @@ private fun PhoneSettings() {
             if (saved.isEmpty()) "Files you open from VTOP stay here for offline." else "${saved.size} file${if (saved.size == 1) "" else "s"} on this phone.",
             "Manage",
         ) { nav.go(Route.Downloads) }
-        SettingRow("Campus map", "Jeman's map of the campus, kept on this phone and refreshed weekly.", "Refresh") { repo.maps.refresh() }
     }
     SettingsCard("Account") {
         var confirm by remember { mutableStateOf(false) }
@@ -325,7 +325,7 @@ private fun AboutSettings() {
         SettingRow("Campus map by Jeman", "Shared under the MIT licence.", "Jeman") { open("https://www.linkedin.com/in/jemankalita/") }
         SettingRow("Faculty reviews by No8AM", "Student ratings and reviews, as of 1 November 2026.", "No8AM") { open("https://no8am.site/") }
         SettingRow("Map data", "© OpenStreetMap contributors, under the Open Database Licence.", "OSM") { open("https://www.openstreetmap.org/copyright") }
-        me.larpvit.design.Caption("Type: IBM Plex Mono, under the SIL Open Font Licence.", Modifier.padding(top = 8.dp))
+        me.larpvit.design.Caption("Type: Syne Mono, under the SIL Open Font Licence.", Modifier.padding(top = 8.dp))
     }
 
     // For fixing things.

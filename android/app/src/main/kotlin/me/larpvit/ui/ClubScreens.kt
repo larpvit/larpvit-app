@@ -1,5 +1,6 @@
 package me.larpvit.ui
 
+import me.larpvit.design.feltClickable
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -155,7 +156,7 @@ private fun ListingCard(e: ClubListing, modifier: Modifier, onReply: (Reply) -> 
         }
         Spacer(Modifier.height(10.dp))
         if (!asking) {
-            Box(Modifier.clickable(role = Role.Button) { asking = true; haptics.tick() }) { InkChip("Register", solid = true) }
+            Box(Modifier.feltClickable(role = Role.Button) { asking = true; haptics.tick() }) { InkChip("Register", solid = true) }
         }
         AnimatedVisibility(asking) {
             Column {

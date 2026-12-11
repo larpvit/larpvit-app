@@ -1,5 +1,6 @@
 package me.larpvit.ui
 
+import me.larpvit.design.feltClickable
 import android.app.DatePickerDialog
 import android.app.TimePickerDialog
 import androidx.compose.animation.AnimatedVisibility
@@ -283,7 +284,7 @@ private fun LeaveApplication() {
             Spacer(Modifier.height(6.dp))
             InkText(o.message)
             Spacer(Modifier.height(10.dp))
-            Box(Modifier.clickable(role = Role.Button) { outcome = null }) { InkChip("OK") }
+            Box(Modifier.feltClickable(role = Role.Button) { outcome = null }) { InkChip("OK") }
         }
     }
     val f = form
@@ -400,10 +401,10 @@ private fun WhenRow(label: String, at: LocalDateTime, onPick: (LocalDateTime) ->
     val context = LocalContext.current
     Row(verticalAlignment = Alignment.CenterVertically) {
         InkText(label, label = true, modifier = Modifier.width(70.dp))
-        Box(Modifier.clickable(role = Role.Button) {
+        Box(Modifier.feltClickable(role = Role.Button) {
             DatePickerDialog(context, { _, y, m, d -> onPick(at.withYear(y).withMonth(m + 1).withDayOfMonth(d)) }, at.year, at.monthValue - 1, at.dayOfMonth).show()
         }.padding(end = 8.dp)) { InkChip(at.format(DateTimeFormatter.ofPattern("EEE d MMM", Locale.ENGLISH)), solid = true) }
-        Box(Modifier.clickable(role = Role.Button) {
+        Box(Modifier.feltClickable(role = Role.Button) {
             TimePickerDialog(context, { _, hh, mm -> onPick(at.withHour(hh).withMinute(mm)) }, at.hour, at.minute, false).show()
         }) { InkChip(at.format(DateTimeFormatter.ofPattern("h:mm a", Locale.ENGLISH))) }
     }
@@ -492,7 +493,7 @@ private fun MessComplaint() {
         Row(verticalAlignment = Alignment.CenterVertically) {
             InkText(f?.let { "${it.name} · ${me.larpvit.data.sizeText(it.size ?: it.bytes?.size?.toLong() ?: 0)}" } ?: "No photo or PDF yet", style = RisoType.small, modifier = Modifier.weight(1f), maxLines = 2)
             Spacer(Modifier.width(8.dp))
-            Box(Modifier.clickable(role = Role.Button) { picker.launch(arrayOf("image/jpeg", "image/png", "application/pdf")) }) { InkChip(if (f == null) "Add" else "Change", solid = f == null) }
+            Box(Modifier.feltClickable(role = Role.Button) { picker.launch(arrayOf("image/jpeg", "image/png", "application/pdf")) }) { InkChip(if (f == null) "Add" else "Change", solid = f == null) }
         }
         Spacer(Modifier.height(14.dp))
         if (problem != null) InkText(problem, style = RisoType.small.copy(color = LocalInks.current.a))

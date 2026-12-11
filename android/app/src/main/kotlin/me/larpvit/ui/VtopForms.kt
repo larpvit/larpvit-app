@@ -1,5 +1,6 @@
 package me.larpvit.ui
 
+import me.larpvit.design.feltClickable
 import android.app.DatePickerDialog
 import android.app.TimePickerDialog
 import androidx.compose.foundation.clickable
@@ -116,7 +117,7 @@ private fun LongChoice(f: FormField, value: String, onPick: (String) -> Unit) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.weight(1f, fill = false)) { InkChip(f.shown(value), solid = true) }
             Spacer(Modifier.width(8.dp))
-            Box(Modifier.clickable(role = Role.Button) { open = true }) { InkChip("Change") }
+            Box(Modifier.feltClickable(role = Role.Button) { open = true }) { InkChip("Change") }
         }
         return
     }
@@ -124,7 +125,7 @@ private fun LongChoice(f: FormField, value: String, onPick: (String) -> Unit) {
         f.options.forEachIndexed { i, (v, label) ->
             if (i > 0) Hairline()
             Row(
-                Modifier.fillMaxWidth().clickable(role = Role.RadioButton) { onPick(v); open = false }.padding(vertical = 9.dp),
+                Modifier.fillMaxWidth().feltClickable(role = Role.RadioButton) { onPick(v); open = false }.padding(vertical = 9.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 InkText(sentence(label), Modifier.weight(1f), style = if (v == value) RisoType.body.copy(fontWeight = FontWeight.SemiBold) else RisoType.body)
@@ -140,7 +141,7 @@ private fun WhenField(f: FormField, value: String, onPick: (String) -> Unit) {
     val context = LocalContext.current
     Row(verticalAlignment = Alignment.CenterVertically) {
         InkText(f.title, label = true, modifier = Modifier.weight(1f))
-        Box(Modifier.clickable(role = Role.Button, enabled = !f.readOnly) {
+        Box(Modifier.feltClickable(role = Role.Button, enabled = !f.readOnly) {
             if (f.kind == FormField.Kind.Time) {
                 val t = runCatching { LocalTime.parse(value) }.getOrDefault(LocalTime.of(21, 0))
                 TimePickerDialog(context, { _, h, m -> onPick(LocalTime.of(h, m).format(DateTimeFormatter.ofPattern("HH:mm"))) }, t.hour, t.minute, false).show()
@@ -201,6 +202,6 @@ internal fun ReplyCard(reply: Reply, onDismiss: () -> Unit) {
         Spacer(Modifier.height(6.dp))
         InkText(reply.message)
         Spacer(Modifier.height(10.dp))
-        Box(Modifier.clickable(role = Role.Button, onClick = onDismiss)) { InkChip("OK") }
+        Box(Modifier.feltClickable(role = Role.Button, onClick = onDismiss)) { InkChip("OK") }
     }
 }

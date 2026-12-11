@@ -1,5 +1,6 @@
 package me.larpvit.ui
 
+import me.larpvit.design.feltClickable
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -232,7 +233,7 @@ private fun ClassStopItem(slot: ClassSlot, minute: Int, nodeY: androidx.compose.
         Modifier
             .fillMaxSize()
             .semantics { contentDescription = said }
-            .clickable(role = Role.Button, onClick = onClick),
+            .feltClickable(role = Role.Button, onClick = onClick),
     ) {
         StopNode(clock(m.start), slot.isLab, done, live, risk, Modifier.align(Alignment.TopCenter).offset(y = nodeY - Node / 2))
         Column(

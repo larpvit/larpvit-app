@@ -1,5 +1,6 @@
 package me.larpvit.ui
 
+import me.larpvit.design.feltClickable
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.expandVertically
@@ -140,7 +141,7 @@ internal fun CalendarView(state: UiState, snapshot: Snapshot, now: LocalDateTime
     Row(verticalAlignment = Alignment.CenterVertically) {
         IconBox(RisoIcon.Back, "Previous month", { go(-1) }, tint = if (shown > first) inks.text else inks.rule)
         Column(
-            Modifier.weight(1f).clickable(role = Role.Button) { shownText = thisMonth.toString() }
+            Modifier.weight(1f).feltClickable(role = Role.Button) { shownText = thisMonth.toString() }
                 .semantics { contentDescription = shown.format(DateTimeFormatter.ofPattern("MMMM yyyy", Locale.ENGLISH)) + if (shown != thisMonth) ". Back to this month" else "" },
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
@@ -309,7 +310,7 @@ private fun MonthGrid(
                                 },
                             )
                             .then(if (skipping && !canSkip && !isSkipped) Modifier.background(inks.paper.copy(alpha = 0.55f)) else Modifier)
-                            .clickable(role = Role.Button) { onDay(date) }
+                            .feltClickable(role = Role.Button) { onDay(date) }
                             .semantics {
                                 contentDescription = date.format(DateTimeFormatter.ofPattern("EEEE d MMMM", Locale.ENGLISH)) +
                                     (d?.let { if (it.instructional) "" else ", ${it.type}" } ?: "") +
@@ -331,11 +332,27 @@ private fun MonthGrid(
             }
         }
     }
-    val notes = byDate.values.filter { it.note != null }.sortedBy { it.date }
-    if (notes.isNotEmpty()) {
-        Spacer(Modifier.height(8.dp))
-        notes.forEach { Caption("${it.date.dayOfMonth}  ${it.note}", maxLines = 1) }
+    val runs = remember(byDate) { noteRuns(byDate.values.mapNotNull { d -> d.note?.let { d.date to it } }) }
+    if (runs.isNotEmpty()) {
+        Spacer(Modifier.height(10.dp))
+        runs.forEach { (from, to, note) ->
+            Row(Modifier.fillMaxWidth().padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
+                Mono(if (from == to) "${from.dayOfMonth}" else "${from.dayOfMonth}–${to.dayOfMonth}", Modifier.width(64.dp), color = LocalInks.current.a)
+                Words(note, size = 13.sp, maxLines = 1)
+            }
+        }
     }
+}
+
+/** Days in a row with the same note fold into one line: 20 to 31 Winter Vacation is one run, not twelve. */
+internal fun noteRuns(notes: List<Pair<LocalDate, String>>): List<Triple<LocalDate, LocalDate, String>> {
+    val out = mutableListOf<Triple<LocalDate, LocalDate, String>>()
+    notes.sortedBy { it.first }.forEach { (date, note) ->
+        val last = out.lastOrNull()
+        if (last != null && last.third == note && last.second.plusDays(1) == date) out[out.size - 1] = last.copy(second = date)
+        else out += Triple(date, date, note)
+    }
+    return out
 }
 
 /** The what-if: every course a skipped day touches, now and after. */
@@ -361,7 +378,7 @@ private fun SkipPanel(snapshot: Snapshot, days: Set<LocalDate>, now: LocalDateTi
                 Column(Modifier.weight(1f)) {
                     Words(i.row.courseName, size = 14.sp, bold = true, maxLines = 1)
                     Caption(
-                        (if (me.larpvit.data.isLabType(i.row.classType)) "Lab" else "Theory") + " · −${i.missed}" + when (i.verdict) {
+                        (if (me.larpvit.data.isLabType(i.row.classType)) "Lab" else "Theory") + " · −${i.missed}" + (if (i.between > 0) " · +${i.between} before" else "") + when (i.verdict) {
                             LeaveVerdict.OutOfReach -> " · can't climb back"
                             LeaveVerdict.Recoverable -> " · can climb back"
                             else -> ""

@@ -1,5 +1,7 @@
 package me.larpvit.ui.map
 
+import me.larpvit.design.feltClickable
+import me.larpvit.design.feltToggleable
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.ui.platform.LocalView
 import me.larpvit.map.Progress
@@ -223,13 +225,7 @@ internal fun MapTab(snapshot: Snapshot, onBack: (() -> Unit)? = null) {
         Column(Modifier.fillMaxSize().padding(Gutter), verticalArrangement = Arrangement.Center) {
             Heading("Campus map", 28.sp)
             Spacer(Modifier.height(14.dp))
-            if (st.error != null) {
-                ErrorNote(st.error!!) { repo.maps.refresh() }
-            } else {
-                InkText("Fetching the campus map once (about 600 KB). After that it works offline.", style = RisoType.small)
-                Spacer(Modifier.height(14.dp))
-                LoadingPlate(lines = 4)
-            }
+            if (st.error != null) ErrorNote(st.error!!) { repo.maps.ensure() } else LoadingPlate(lines = 4)
         }
         return
     }
@@ -248,6 +244,11 @@ private fun MapScreen(scene: Scene, snapshot: Snapshot, onBack: (() -> Unit)?) {
     val haptics = rememberHaptics()
     val scope = rememberCoroutineScope()
     val painter = remember(scene, inks, density) { MapPainter(context, scene, inks, density) }
+    // The campus itself is drawn off the main thread into a cached picture (its own painter, so
+    // the two never share a path); a frame moves that picture and draws pins and labels live.
+    var baked by remember { androidx.compose.runtime.mutableIntStateOf(0) }
+    val cache = remember(scene, inks, density) { MapCache(MapPainter(context, scene, inks, density)) { baked++ } }
+    androidx.compose.runtime.DisposableEffect(cache) { onDispose { cache.close() } }
 
     var pick by remember { mutableStateOf<Pick?>(null) }
     var route by remember { mutableStateOf<Route?>(null) }
@@ -594,7 +595,13 @@ private fun MapScreen(scene: Scene, snapshot: Snapshot, onBack: (() -> Unit)?) {
                 mePulse = pulse.value,
                 pinCats = pinCats,
             )
-            drawIntoCanvas { painter.draw(it.nativeCanvas, size.width, size.height, camera.copy(tilt = tiltAnim.value), o) }
+            baked // a fresh picture redraws the frame
+            val cam = camera.copy(tilt = tiltAnim.value)
+            drawIntoCanvas {
+                val c = it.nativeCanvas
+                if (!cache.draw(c, size.width, size.height, cam, o)) painter.drawStatic(c, size.width, size.height, cam, o)
+                painter.drawLive(c, size.width, size.height, cam, o)
+            }
         }
 
         // Following a route: the next turn up top, what's left and End at the bottom, Re-centre after you move the map.
@@ -630,7 +637,7 @@ private fun MapScreen(scene: Scene, snapshot: Snapshot, onBack: (() -> Unit)?) {
                         .clip(TileShape)
                         .background(inks.surface)
                         .border(1.dp, inks.rule, TileShape)
-                        .clickable(role = Role.Button, onClickLabel = "Search the campus") { searching = true }
+                        .feltClickable(role = Role.Button, onClickLabel = "Search the campus") { searching = true }
                         .padding(horizontal = 12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -728,7 +735,7 @@ private fun MapScreen(scene: Scene, snapshot: Snapshot, onBack: (() -> Unit)?) {
             }
         }
         sheet?.let { which ->
-            Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.4f)).clickable(onClickLabel = "Close") { sheet = null })
+            Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.4f)).feltClickable(onClickLabel = "Close") { sheet = null })
             Column(
                 Modifier
                     .align(Alignment.BottomCenter)
@@ -764,7 +771,7 @@ private fun RoundButton(label: String, onClick: () -> Unit, content: @Composable
             .clip(CircleShape)
             .background(inks.paper)
             .border(2.dp, inks.text, CircleShape)
-            .clickable(role = Role.Button, onClick = onClick)
+            .feltClickable(role = Role.Button, onClick = onClick)
             .semantics { contentDescription = label },
         contentAlignment = Alignment.Center,
     ) { content() }
@@ -818,7 +825,7 @@ private fun Legend() {
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        listOf(Mark.Block to "Classes", Mark.Hostel to "Hostels", Mark.Food to "Food", Mark.Service to "ATM", Mark.Gate to "Gates").forEach { (m, t) ->
+        listOf(Mark.Food to "Food", Mark.Service to "ATM", Mark.Gate to "Gates").forEach { (m, t) ->
             Row(verticalAlignment = Alignment.CenterVertically) {
                 MarkSwatch(m, 11.dp)
                 Spacer(Modifier.width(6.dp))
@@ -835,7 +842,7 @@ private fun Toggle(text: String, on: Boolean, onClick: () -> Unit) {
     Box(
         Modifier
             .defaultMinSize(minHeight = 48.dp)
-            .toggleable(on, role = Role.Switch, onValueChange = { onClick() })
+            .feltToggleable(on, role = Role.Switch, onValueChange = { onClick() })
             .padding(vertical = 6.dp),
         contentAlignment = Alignment.Center,
     ) {
@@ -858,8 +865,8 @@ private fun LayersSheet(scene: Scene, on: Set<String>, set: (Set<String>) -> Uni
     val counts = remember(scene) { AllLayers.associate { l -> l.id to scene.pois.count { !it.poi.unnamed && it.poi.cat in l.cats } } }
     Row(verticalAlignment = Alignment.CenterVertically) {
         Figure("Layers", 22.sp, Modifier.weight(1f))
-        Mono("All", Modifier.clickable(role = Role.Button) { set(AllLayers.map { it.id }.toSet()) }.padding(12.dp), color = inks.text)
-        Mono("None", Modifier.clickable(role = Role.Button) { set(emptySet()) }.padding(12.dp), color = inks.text)
+        Mono("All", Modifier.feltClickable(role = Role.Button) { set(AllLayers.map { it.id }.toSet()) }.padding(12.dp), color = inks.text)
+        Mono("None", Modifier.feltClickable(role = Role.Button) { set(emptySet()) }.padding(12.dp), color = inks.text)
         IconBox(RisoIcon.Close, "Close", onClose)
     }
     LayerGroups.forEach { (group, all) ->
@@ -880,7 +887,7 @@ private fun LayersSheet(scene: Scene, on: Set<String>, set: (Set<String>) -> Uni
                             .clip(TileShape)
                             .background(if (lit) inks.surface else inks.paper)
                             .border(1.dp, if (lit) inks.text else inks.rule, TileShape)
-                            .toggleable(lit, role = Role.Checkbox) { set(if (it) on + l.id else on - l.id) }
+                            .feltToggleable(lit, role = Role.Checkbox) { set(if (it) on + l.id else on - l.id) }
                             .padding(horizontal = 10.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
@@ -1014,7 +1021,7 @@ private fun PickCard(
                 InkText(if (p is Pick.Block) "Inside" else "Also in this building", label = true)
                 inside.take(10).forEach { q ->
                     Row(
-                        Modifier.fillMaxWidth().clickable(role = Role.Button) { onPick(Pick.Place(q)) }.padding(vertical = 6.dp),
+                        Modifier.fillMaxWidth().feltClickable(role = Role.Button) { onPick(Pick.Place(q)) }.padding(vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         InkText(q.poi.name, style = RisoType.small.copy(fontWeight = FontWeight.SemiBold), modifier = Modifier.weight(1f), maxLines = 1)
@@ -1043,13 +1050,13 @@ private fun PickCard(
                         InkText(notes.joinToString(" · "), style = RisoType.small, maxLines = 2)
                         onLocate?.let { (go, label) ->
                             Spacer(Modifier.height(8.dp))
-                            Box(Modifier.clickable(role = Role.Button, onClick = go)) { InkChip(label, solid = true) }
+                            Box(Modifier.feltClickable(role = Role.Button, onClick = go)) { InkChip(label, solid = true) }
                         }
                     }
                     Spacer(Modifier.width(8.dp))
-                    Box(Modifier.clickable(role = Role.RadioButton) { onMode(Mode.Walk) }.padding(2.dp)) { InkChip("Walk", solid = mode == Mode.Walk) }
+                    Box(Modifier.feltClickable(role = Role.RadioButton) { onMode(Mode.Walk) }.padding(2.dp)) { InkChip("Walk", solid = mode == Mode.Walk) }
                     Spacer(Modifier.width(6.dp))
-                    Box(Modifier.clickable(role = Role.RadioButton) { onMode(Mode.Cycle) }.padding(2.dp)) { InkChip("Cycle", solid = mode == Mode.Cycle) }
+                    Box(Modifier.feltClickable(role = Role.RadioButton) { onMode(Mode.Cycle) }.padding(2.dp)) { InkChip("Cycle", solid = mode == Mode.Cycle) }
                 }
                 Spacer(Modifier.height(10.dp))
                 if (arrived) InkText("You've arrived.", style = RisoType.body.copy(fontWeight = FontWeight.SemiBold))
@@ -1217,7 +1224,7 @@ private fun SearchPanel(scene: Scene, me: Location?, onClose: () -> Unit, onPick
                 )
             }
             Spacer(Modifier.width(8.dp))
-            Box(Modifier.clickable(role = Role.Button, onClick = onClose).padding(8.dp)) { InkChip("Close") }
+            Box(Modifier.feltClickable(role = Role.Button, onClick = onClose).padding(8.dp)) { InkChip("Close") }
         }
         Spacer(Modifier.height(8.dp))
         if (query.isBlank()) {
@@ -1228,7 +1235,7 @@ private fun SearchPanel(scene: Scene, me: Location?, onClose: () -> Unit, onPick
         LazyColumn(Modifier.weight(1f)) {
             items(results) { r ->
                 Row(
-                    Modifier.fillMaxWidth().clickable(role = Role.Button) { keyboard?.hide(); onPick(r.pick) }.padding(vertical = 10.dp),
+                    Modifier.fillMaxWidth().feltClickable(role = Role.Button) { keyboard?.hide(); onPick(r.pick) }.padding(vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Column(Modifier.weight(1f)) {
@@ -1269,7 +1276,7 @@ internal fun MapChip(venue: String, modifier: Modifier = Modifier, label: String
         modifier
             .clip(shape)
             .border(1.5.dp, inks.text, shape)
-            .clickable(role = Role.Button, onClickLabel = "Show on the map") { nav.showOnMap(repo, venue) }
+            .feltClickable(role = Role.Button, onClickLabel = "Show on the map") { nav.showOnMap(repo, venue) }
             .padding(start = 7.dp, end = 10.dp, top = 4.dp, bottom = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

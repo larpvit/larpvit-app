@@ -37,6 +37,7 @@ enum class RisoIcon(vararg val d: String) {
     Leave(rect(3f, 4f, 18f, 17f, 2f), "M3 10h18M9 14l6 5M15 14l-6 5"),
     Marks("M4 20V10M10 20V4M16 20v-7M22 20H2"),
     Plus("M12 5v14M5 12h14"),
+    Minus("M5 12h14"),
     Share(circle(18f, 5f, 3f), circle(6f, 12f, 3f), circle(18f, 19f, 3f), "M8.6 13.5l6.8 4M15.4 6.5l-6.8 4"),
     Camera("M3 8a2 2 0 0 1 2-2h2l2-2h6l2 2h2a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z", circle(12f, 13f, 4f)),
     Picture(rect(3f, 3f, 18f, 18f, 2f), circle(9f, 9f, 2f), "M21 15l-5-5L5 21"),
@@ -57,7 +58,10 @@ enum class RisoIcon(vararg val d: String) {
     Pencil("M4 20h4L19 9l-4-4L4 16zM14 6l4 4"),
 
     Close("M6 6l12 12M18 6L6 18"),
+    Flash("M13 2L4 14h7l-1 8 9-12h-7z"),
+    FlashOff("M13 2L9 7.5M7 10.5L4 14h7l-1 8 4-5.3M16 13l3-4h-5.5M3 3l18 18"),
     Trash("M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"),
+    Shuffle("M16 3h5v5M4 20L21 3M21 16v5h-5M15 15l6 6M4 4l5 5"),
     Undo("M9 14L4 9l5-5M4 9h11a5 5 0 0 1 0 10h-3"),
     Settings("M4 6h9M17 6h3M4 12h3M11 12h9M4 18h11M19 18h1", circle(15f, 6f, 2f), circle(9f, 12f, 2f), circle(17f, 18f, 2f)),
     Profile(circle(12f, 8f, 4f), "M4 21a8 8 0 0 1 16 0"),

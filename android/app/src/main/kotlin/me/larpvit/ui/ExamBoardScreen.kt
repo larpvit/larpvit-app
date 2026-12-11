@@ -1,5 +1,6 @@
 package me.larpvit.ui
 
+import me.larpvit.design.feltClickable
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -134,8 +135,8 @@ private fun Paper(exam: Exam, day: LocalDate, today: LocalDate, modifier: Modifi
         }
         if (!done) {
             Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Box(Modifier.clickable(role = Role.Button, onClick = onMaterials)) { InkChip("Materials") }
-                Box(Modifier.clickable(role = Role.Button, onClick = onCalendar)) { InkChip("Add to calendar") }
+                Box(Modifier.feltClickable(role = Role.Button, onClick = onMaterials)) { InkChip("Materials") }
+                Box(Modifier.feltClickable(role = Role.Button, onClick = onCalendar)) { InkChip("Add to calendar") }
             }
         }
     }

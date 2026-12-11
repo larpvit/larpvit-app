@@ -1,6 +1,13 @@
 package me.larpvit.design
 
+import android.content.Context
+import android.media.AudioAttributes
 import android.os.Build
+import android.os.VibrationAttributes
+import android.os.VibrationEffect
+import android.os.Vibrator
+import android.os.VibratorManager
+import android.provider.Settings
 import android.view.HapticFeedbackConstants
 import android.view.View
 import androidx.compose.animation.core.Animatable
@@ -60,26 +67,78 @@ fun Modifier.printIn(index: Int): Modifier = composed {
 }
 
 /**
- * Haptics through the view, so they follow the phone's own touch-feedback setting, unless
- * you turned them off in the app ([enabled] false).
+ * Touch you can feel: the phone's crisp click and tick primitives (the short, sharp taps of a
+ * good keyboard) where it has them, its built-in click effects where it doesn't, and the view's
+ * own feedback on the oldest phones. Every kind follows the phone's touch-feedback setting and
+ * the in-app switch ([enabled] false turns them all off).
  */
 class Haptics(private val view: View, private val enabled: Boolean? = null) {
-    private fun buzz(kind: Int) {
-        if (enabled == false) return
-        view.performHapticFeedback(kind)
+    private val vibrator: Vibrator? = runCatching {
+        if (Build.VERSION.SDK_INT >= 31) (view.context.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as VibratorManager).defaultVibrator
+        else @Suppress("DEPRECATION") (view.context.getSystemService(Context.VIBRATOR_SERVICE) as Vibrator)
+    }.getOrNull()?.takeIf { it.hasVibrator() }
+
+    private val primitives: Boolean = Build.VERSION.SDK_INT >= 30 && vibrator != null && runCatching {
+        vibrator!!.areAllPrimitivesSupported(
+            VibrationEffect.Composition.PRIMITIVE_CLICK, VibrationEffect.Composition.PRIMITIVE_TICK,
+            VibrationEffect.Composition.PRIMITIVE_LOW_TICK,
+        )
+    }.getOrDefault(false)
+
+    private val on: Boolean
+        get() = enabled != false && runCatching {
+            Settings.System.getInt(view.context.contentResolver, Settings.System.HAPTIC_FEEDBACK_ENABLED, 1) != 0
+        }.getOrDefault(true)
+
+    /** One or more primitives as (primitive, strength, delay ms); else [effect]; else [fallback]. */
+    private fun play(fallback: Int, effect: Int, vararg parts: Triple<Int, Float, Int>) {
+        if (!on) return
+        // One tap, one click: a handler that also buzzes inside a felt modifier doesn't double up.
+        val now = android.os.SystemClock.uptimeMillis()
+        if (now - last < 45) return
+        last = now
+        val v = vibrator
+        if (v == null) { view.performHapticFeedback(fallback); return }
+        runCatching {
+            val e = if (primitives) {
+                VibrationEffect.startComposition().apply { parts.forEach { (p, k, d) -> addPrimitive(p, k, d) } }.compose()
+            } else if (Build.VERSION.SDK_INT >= 29) VibrationEffect.createPredefined(effect) else null
+            if (e == null) view.performHapticFeedback(fallback)
+            else if (Build.VERSION.SDK_INT >= 33) v.vibrate(e, VibrationAttributes.createForUsage(VibrationAttributes.USAGE_TOUCH))
+            else @Suppress("DEPRECATION") v.vibrate(e, AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION).build())
+        }.onFailure { view.performHapticFeedback(fallback) }
     }
 
-    /** Light: a tab, a chip, a toggle. */
-    fun tick() = buzz(if (Build.VERSION.SDK_INT >= 27) HapticFeedbackConstants.KEYBOARD_RELEASE else HapticFeedbackConstants.VIRTUAL_KEY)
+    private fun click(k: Float, d: Int = 0) = Triple(VibrationEffect.Composition.PRIMITIVE_CLICK, k, d)
+    private fun tickOf(k: Float, d: Int = 0) = Triple(VibrationEffect.Composition.PRIMITIVE_TICK, k, d)
+    private fun low(k: Float, d: Int = 0) = Triple(VibrationEffect.Composition.PRIMITIVE_LOW_TICK, k, d)
 
-    /** Something went through: saved, downloaded, applied. */
-    fun confirm() = buzz(if (Build.VERSION.SDK_INT >= 30) HapticFeedbackConstants.CONFIRM else HapticFeedbackConstants.LONG_PRESS)
+    private companion object { @Volatile var last = 0L }
 
-    /** VTOP said no, or a check failed. */
-    fun reject() = buzz(if (Build.VERSION.SDK_INT >= 30) HapticFeedbackConstants.REJECT else HapticFeedbackConstants.LONG_PRESS)
+    /** A press: a button, a tab, a chip, a tile. One crisp click. */
+    fun tick() = play(HapticFeedbackConstants.VIRTUAL_KEY, VibrationEffect.EFFECT_CLICK, click(0.7f))
+
+    /** A step: a stepper, a slider notch, a wheel. Lighter than a press, fine to repeat fast. */
+    fun step() = play(HapticFeedbackConstants.CLOCK_TICK, VibrationEffect.EFFECT_TICK, tickOf(0.6f))
+
+    /** A switch: turning on clicks firmer than turning off. */
+    fun toggle(on: Boolean) = if (on) play(HapticFeedbackConstants.VIRTUAL_KEY, VibrationEffect.EFFECT_CLICK, click(0.85f))
+        else play(HapticFeedbackConstants.CLOCK_TICK, VibrationEffect.EFFECT_TICK, low(0.9f))
+
+    /** Something went through: saved, downloaded, applied. A click and its softer echo. */
+    fun confirm() = play(
+        if (Build.VERSION.SDK_INT >= 30) HapticFeedbackConstants.CONFIRM else HapticFeedbackConstants.LONG_PRESS,
+        VibrationEffect.EFFECT_DOUBLE_CLICK, click(0.6f), click(1f, 70),
+    )
+
+    /** VTOP said no, or a check failed. Three low knocks. */
+    fun reject() = play(
+        if (Build.VERSION.SDK_INT >= 30) HapticFeedbackConstants.REJECT else HapticFeedbackConstants.LONG_PRESS,
+        VibrationEffect.EFFECT_DOUBLE_CLICK, low(1f), low(1f, 60), low(1f, 60),
+    )
 
     /** A weighty press: a long-press that opens editing, a pull that syncs. */
-    fun heavy() = buzz(HapticFeedbackConstants.LONG_PRESS)
+    fun heavy() = play(HapticFeedbackConstants.LONG_PRESS, VibrationEffect.EFFECT_HEAVY_CLICK, click(1f), low(0.6f, 20))
 }
 
 @Composable

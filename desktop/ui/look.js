@@ -90,21 +90,7 @@ function applyTheme() {
 
 // ---- you ------------------------------------------------------------------------------------------
 
-/** The letter in your avatar: your first name's, or a dot before the first sync. */
-function initialOf(s) {
-  const n = (s || App.snapshot)?.profile?.name || "";
-  return (n.trim()[0] || "•").toUpperCase();
-}
-
-/** A round avatar with your initial; opens You when it has somewhere to go. */
-function avatar(size = 40, onclick) {
-  const el = h(onclick ? "button.avatar" : "span.avatar", { type: onclick ? "button" : null, onclick, "aria-label": onclick ? "You and settings" : null, style: { width: `${size}px`, height: `${size}px`, fontSize: `${Math.round(size * 0.42)}px` } }, initialOf());
-  return el;
-}
-
-// The mascot is gone; these keep older call sites printing your initial instead.
-const Mascot = { mine: () => null };
-const mascotAvatar = (_, size, onclick) => avatar(size, onclick);
+// Your avatar is your mascot: see mascot.js.
 
 // ---- small pieces ---------------------------------------------------------------------------------
 

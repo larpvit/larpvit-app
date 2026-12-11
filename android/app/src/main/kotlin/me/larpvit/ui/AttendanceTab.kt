@@ -20,6 +20,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.background
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -146,7 +150,10 @@ private fun CourseIndexRow(
             onLongClick = { renaming = true },
             description = "${row.courseName}, $kind, ${row.percent} percent, ${row.attended} of ${row.total}" + (if (marked.isNotEmpty()) ", counting ${marked.size} you marked" else "") + ". ${row.hint()}. ${if (open) "Close" else "Open"}.",
         ) {
-            Mono("%02d".format(number), Modifier.width(22.dp), color = if (risky) inks.a else inks.muted)
+            // A gauge in place of a row number: it fills to the percentage, in the accent when at risk.
+            Box(Modifier.padding(end = 14.dp).size(6.dp, 34.dp).background(inks.raised), contentAlignment = Alignment.BottomCenter) {
+                Box(Modifier.fillMaxWidth().fillMaxHeight(row.percent.coerceIn(0, 100) / 100f).background(if (risky) inks.a else inks.text))
+            }
             Column(Modifier.weight(1f)) {
                 Words(row.courseName, size = 16.sp, bold = true, maxLines = 2)
                 Spacer(Modifier.height(2.dp))
@@ -166,7 +173,7 @@ private fun CourseIndexRow(
                 Mono("75 line", Modifier.fillMaxWidth().padding(top = 2.dp), align = TextAlign.End)
                 Spacer(Modifier.height(10.dp))
                 Words(row.hint(remaining).replaceFirstChar { it.uppercase() } + ".", size = 15.sp, bold = true)
-                if (remark != null) {
+                if (remark != null && !(marked.isNotEmpty() && !risky)) {
                     Spacer(Modifier.height(6.dp))
                     Words("VTOP: ${remark.first}", size = 13.sp, bold = remark.second, color = if (remark.second) inks.a else inks.muted)
                 }
@@ -177,25 +184,13 @@ private fun CourseIndexRow(
                     Spacer(Modifier.height(6.dp))
                     AttendanceStrip(recent.map { it.status != AttendanceDay.Status.Absent || (it.date + "|" + it.slot) in marked })
                 }
-                Spacer(Modifier.height(12.dp))
-                Mono("If you miss the next")
-                Spacer(Modifier.height(6.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    listOf(1, 2, 3, 5).forEach { n ->
-                        val below = row.belowAfterMissing(n)
-                        Tile(Modifier.weight(1f), description = "Miss $n: ${row.afterMissing(n)} percent", contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 4.dp, vertical = 6.dp)) {
-                            Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-                                Mono(n.toString())
-                                Spacer(Modifier.height(3.dp))
-                                Figure(row.afterMissing(n).toString(), 17.sp, color = if (below) inks.a else inks.text)
-                            }
-                        }
-                    }
-                }
-                Spacer(Modifier.height(12.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    InkButton("Plan a leave →", { nav.go(Route.LeavePlanner) }, Modifier.weight(1f), fillWidth = true, raised = true)
-                    InkButton("Marked wrong?", { nav.go(Route.Corrections) }, Modifier.weight(1f), fillWidth = true, quiet = true)
+                Spacer(Modifier.height(14.dp))
+                var calculating by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+                if (calculating) AttendanceCalculator(row) { calculating = false }
+                Row(Modifier.height(androidx.compose.foundation.layout.IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    InkButton("Plan a leave", { nav.go(Route.LeavePlanner) }, Modifier.weight(1f).fillMaxHeight(), fillWidth = true, raised = true)
+                    InkButton("Marked wrong?", { nav.go(Route.Corrections) }, Modifier.weight(1f).fillMaxHeight(), fillWidth = true, quiet = true)
+                    InkButton("Calculator", { calculating = true }, Modifier.weight(1f).fillMaxHeight(), fillWidth = true, quiet = true)
                 }
             }
         }

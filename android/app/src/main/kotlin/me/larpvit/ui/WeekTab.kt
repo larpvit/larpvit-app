@@ -1,5 +1,7 @@
 package me.larpvit.ui
 
+import me.larpvit.design.feltClickable
+import me.larpvit.design.feltCombinedClickable
 import java.time.format.DateTimeFormatter
 import java.time.YearMonth
 import java.time.LocalDate
@@ -140,7 +142,7 @@ internal fun WeekTab(snapshot: Snapshot) {
                             },
                         )
                         .then(if (swapped && !on) Modifier.edgeDots(inks.second, alpha = 0.8f, width = 7.dp) else Modifier)
-                        .clickable(role = Role.Tab) { picked = d.toString() }
+                        .feltClickable(role = Role.Tab) { picked = d.toString() }
                         .semantics {
                             contentDescription = d.format(DateTimeFormatter.ofPattern("EEEE d MMMM", Locale.ENGLISH)) +
                                 (if (off) ", no classes" else "") + (if (swapped) ", runs ${DayOfWeek.of(order!!).getDisplayName(TextStyle.FULL, Locale.ENGLISH)}" else "")
@@ -218,7 +220,7 @@ private fun ClassRow(slot: ClassSlot, live: Boolean, done: Boolean, notes: Int, 
     Row(
         Modifier
             .fillMaxWidth()
-            .combinedClickable(remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null, role = Role.Button, onLongClick = onHold, onClick = onOpen)
+            .feltCombinedClickable(remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null, role = Role.Button, onLongClick = onHold, onClick = onOpen)
             .drawBehind { drawRect(inks.rule, Offset(0f, size.height - 1.dp.toPx()), androidx.compose.ui.geometry.Size(size.width, 1.dp.toPx())) }
             .semantics(mergeDescendants = true) {
                 contentDescription = "${slot.course.courseName}, ${clock(m.start)} to ${clock(m.end)}, ${slot.course.venue}, $type" +
@@ -365,7 +367,7 @@ private fun WeekGrid(
                                 .height(hour * ((m.end - m.start) / 60f))
                                 .clip(RoundedCornerShape(4.dp))
                                 .background(if (risk) inks.a else inks.b)
-                                .clickable(role = Role.Button) { onDay(d) }
+                                .feltClickable(role = Role.Button) { onDay(d) }
                                 .padding(3.dp),
                         ) {
                             Column {

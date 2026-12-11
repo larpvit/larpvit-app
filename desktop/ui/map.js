@@ -13,6 +13,25 @@ const CampusMap = {
 const norm = (s) => (s || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
 const fixName = (s) => (s || "").replace(/Perl Research/g, "Pearl Research");
 
+// Most blocks have no floor count in OSM (it says 0). Guess like vit-map does, by the name, the
+// places inside and the ground covered; the phone app's Storeys does the same.
+const TOWERS = /\b(SJT|Silver Jubilee|Technology Tower|TT|SMV|Visvesvaraya|GDN|Naidu|MGB|Mahatma Gandhi|CDMM)\b/i;
+const HALLS = /\b[A-Z] Block\b|Hostel/i;
+function guessStoreys(name, cat, inside, area) {
+  const cats = new Set([cat, ...inside.map((p) => p.cat)]);
+  if (TOWERS.test([name, ...inside.map((p) => p.name)].join(" "))) return 8;
+  if (cats.has("hostel") || HALLS.test(name)) return area > 600 ? 10 : 6;
+  if (cats.has("academic") || cats.has("lecture")) return area > 1500 ? 6 : 4;
+  if (["canteen", "shop", "atm", "laundry"].some((c) => cats.has(c))) return area > 800 ? 2 : 1;
+  return area > 3000 ? 4 : area > 1200 ? 3 : area > 300 ? 2 : 1;
+}
+function storeys(b, all) {
+  if (b.props.construction) return 1;
+  if (b.props.levels > 0) return b.props.levels;
+  const name = b.props.name || "";
+  return guessStoreys(name, b.props.cat || "", all.filter((p) => inRing(b.rings[0], p.x, p.y)), ringArea(b.rings[0]));
+}
+
 /** Everything in metres east and north of the campus centre. */
 const dayKey = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 
@@ -27,11 +46,13 @@ function buildCampus(campus, geo, graph) {
   const lines = (layer) => (geo[layer]?.features || []).flatMap((f) => (f.geometry.type === "LineString" ? [f.geometry.coordinates] : f.geometry.type === "MultiLineString" ? f.geometry.coordinates : []).map((l) => ({ line: shape(l), props: f.properties || {} })));
 
   const seen = new Set();
+  const spots = [...campus.pois, ...(campus.places?.items || [])].filter((p) => p.lat != null && p.lon != null && p.name && !seen.has(p.id) && seen.add(p.id)).map((p) => ({ name: p.name, cat: p.cat, x: X(p.lon), y: Y(p.lat), unnamed: p.unnamed }));
+  seen.clear();
   const pois = [...campus.pois, ...(campus.places?.items || [])].filter((p) => p.name && !p.unnamed && !seen.has(p.id) && seen.add(p.id)).map((p) => ({ ...p, name: fixName(p.name), x: X(p.lon), y: Y(p.lat), aliases: (p.aliases || []).map(fixName) }));
   const blocks = (campus.prp?.blocks || []).map((b) => ({ ...b, name: fixName(b.name), shape: shape(b.ring) }));
   const solids = [
-    ...polys("buildings").filter((b) => !b.props.construction || b.rings[0].length).map((b) => ({ shape: b.rings[0], holes: b.rings.slice(1), name: fixName(b.props.name), cat: b.props.cat, height: Math.max(1, b.props.levels || 1) * 3.2, prp: null })),
-    ...blocks.map((b) => ({ shape: b.shape, holes: [], name: b.name, cat: "prp", height: (b.floors?.length || 4) * 3.2, prp: b })),
+    ...polys("buildings").filter((b) => (!b.props.construction || b.rings[0].length) && !(blocks.length && b.props.cat === "prp")).map((b) => ({ shape: b.rings[0], holes: b.rings.slice(1), name: fixName(b.props.name), cat: b.props.cat, levels: storeys(b, spots), prp: null })).map((b) => ({ ...b, height: b.levels * 3.3 })),
+    ...blocks.map((b) => ({ shape: b.shape, holes: [], name: b.name, cat: "prp", height: Math.max(1, b.floors?.length || 0) * 3.3, prp: b })),
   ];
   for (const s of solids) {
     const n = s.shape.length;
@@ -281,7 +302,7 @@ const distance = (m) => (m < 1000 ? `${m} m` : `${(m / 1000).toFixed(1)} km`);
 
 // ---- the screen --------------------------------------------------------------------------------------
 
-const CHIPS = [["Classes", ["academic", "lecture", "prp", "admin"]], ["Food", ["mess", "canteen", "shop", "vending"]], ["Hostels", ["hostel"]], ["Gates", ["gate", "transport"]], ["ATMs", ["atm"]], ["Print", ["print"]], ["Laundry", ["laundry"]], ["Health", ["health", "toilet"]], ["Sports", ["sports", "green"]], ["Bikes", ["cycle", "parking"]]];
+const CHIPS = [["Classes", ["academic", "lecture", "prp", "admin"]], ["Food", ["mess", "canteen", "shop", "vending"]], ["Hostels", ["hostel"]], ["Gates", ["gate", "transport", "subway"]], ["ATMs", ["atm"]], ["Print", ["print"]], ["Laundry", ["laundry"]], ["Health", ["health", "toilet"]], ["Sports", ["sports", "green"]], ["Bikes", ["cycle", "parking"]]];
 
 function screenMap(s, args = {}) {
   const canvas = h("canvas", { tabindex: "0", "aria-label": "Campus map. Drag to move, scroll to zoom, right-drag to turn." });
@@ -323,8 +344,8 @@ function mapScreen(map, s, args, ui) {
       paper: v("--paper"), ink: v("--ink"), rule: v("--rule"), muted: v("--muted"), accent: v("--accent"), second: v("--second"), on: v("--on"),
       outside: c("#0B0C0E", "#DCD3C1"), land: c("#15171A", "#EFE8DA"), grass: c("#1A2A1D", "#D3D9B4"), wood: c("#14231A", "#BCC89B"),
       water: c("#123039", "#86A9AE"), shore: c("#2C5C68", "#5E8890"), road: c("#2B2D32", "#FBF7EE"), casing: c("#08090A", "#C9BFA9"),
-      footway: c("#6B5547", "#B98670"), railInk: c("#4A4A4D", "#8C8A82"), roof: c("#2D2F34", "#F8F4EA"), roofClass: c("#36383E", "#EEE9DD"),
-      wallLit: c("#3B3D43", "#E6E0D3"), wallShade: c("#1C1D21", "#B9B2A3"), windowInk: c("#F0C674", "#6F808C"), edge: c("#4C4E55", "#8F8A7E"),
+      footway: c("#6B5547", "#B98670"), railInk: c("#4A4A4D", "#8C8A82"), roof: c("#2D2F34", "#E6E2DA"), roofClass: c("#36383E", "#DCD7CD"), paint: c("#3A352C", "#DCCDB0"),
+      wallLit: c("#3B3D43", "#E6E0D3"), wallShade: c("#1C1D21", "#B9B2A3"), windowInk: c("#F0C674", "#57554F"), edge: c("#4C4E55", "#8F8A7E"),
       crown: c("#2A4628", "#557A40"), crownLit: c("#3B5F35", "#729A56"), shadow: c("rgba(0,0,0,.5)", "rgba(47,53,40,.2)"),
       hostel: v("--hostel"), food: v("--food"),
     };
@@ -518,7 +539,7 @@ function mapScreen(map, s, args, ui) {
     for (const [, b] of things) {
       if (Array.isArray(b)) { tree(b, c); continue; }
       const selected = picked && (picked.solid === b || (picked.block && b.prp === picked.block));
-      const hall = b.cat === "hostel" ? c.hostel : b.cat === "food" || b.cat === "mess" ? c.food : null;
+      const hall = b.cat === "hostel" ? c.paint : null;
       if (raised) {
         const n = b.shape.length;
         // Which way the ring turns on screen, so each wall knows which side is out.
@@ -538,7 +559,7 @@ function mapScreen(map, s, args, ui) {
           if (ny < -0.05) continue;
           const lit = Math.max(0, Math.min(1, 0.55 - 0.45 * nx + 0.1 * ny));
           let wall = mix(c.wallShade, c.wallLit, lit);
-          if (hall) wall = mix(wall, hall, 0.22);
+          if (hall) wall = mix(wall, hall, 0.18);
           ctx.fillStyle = selected ? mix(c.accent, "#000000", 0.35) : wall;
           ctx.beginPath();
           ctx.moveTo(ax, ay);
@@ -576,7 +597,7 @@ function mapScreen(map, s, args, ui) {
           }
         }
       }
-      const roof = selected ? c.accent : b.cat === "academic" || b.cat === "prp" ? c.roofClass : hall ? mix(c.roof, hall, 0.42) : c.roof;
+      const roof = selected ? c.accent : b.cat === "academic" || b.cat === "prp" ? c.roofClass : hall ? mix(c.roof, hall, 0.35) : c.roof;
       ctx.fillStyle = roof;
       ctx.strokeStyle = selected ? c.ink : c.edge;
       ctx.lineWidth = selected ? 2 : 1;
@@ -644,7 +665,7 @@ function mapScreen(map, s, args, ui) {
     ctx.stroke();
     if (letter) {
       ctx.fillStyle = color === c.ink ? c.paper : c.on;
-      ctx.font = "600 11px 'IBM Plex Mono', monospace";
+      ctx.font = "11px 'Syne Mono', monospace";
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
       ctx.fillText(letter, x, y + 0.5);

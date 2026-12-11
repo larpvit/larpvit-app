@@ -9,9 +9,13 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use store::Store;
 use sync::{Choices, Snapshot};
+#[cfg(desktop)]
 use tauri::menu::{Menu, MenuItem};
+#[cfg(desktop)]
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
-use tauri::{Emitter, Manager, State};
+use tauri::Emitter;
+use tauri::{Manager, State};
+#[cfg(desktop)]
 use tauri_plugin_autostart::{MacosLauncher, ManagerExt};
 use tauri_plugin_notification::NotificationExt;
 use tokio::sync::Mutex;
@@ -403,6 +407,7 @@ fn set_background(app: State<'_, App>, on: bool) -> bool {
     app.tray.load(Ordering::Relaxed)
 }
 
+#[cfg(desktop)]
 #[tauri::command]
 fn set_autostart(handle: tauri::AppHandle, on: bool) -> Out<bool> {
     let auto = handle.autolaunch();
@@ -410,17 +415,34 @@ fn set_autostart(handle: tauri::AppHandle, on: bool) -> Out<bool> {
     auto.is_enabled().map_err(|e| e.to_string())
 }
 
+/// A phone opens apps itself: nothing starts at login there.
+#[cfg(mobile)]
+#[tauri::command]
+fn set_autostart(_on: bool) -> Out<bool> {
+    Ok(false)
+}
+
+#[cfg(desktop)]
 #[tauri::command]
 fn autostart_on(handle: tauri::AppHandle) -> bool {
     handle.autolaunch().is_enabled().unwrap_or(false)
 }
 
+#[cfg(mobile)]
+#[tauri::command]
+fn autostart_on() -> bool {
+    false
+}
+
 /// The next class, on the tray icon: what a home screen widget says on the phone.
 #[tauri::command]
 fn tray_text(handle: tauri::AppHandle, text: String) {
+    #[cfg(desktop)]
     if let Some(tray) = handle.tray_by_id("main") {
         let _ = tray.set_tooltip(Some(text));
     }
+    #[cfg(mobile)]
+    let _ = (handle, text);
 }
 
 /// Keeps the last raw page of each kind, for fixing a parser. Off unless you turn it on.
@@ -431,6 +453,7 @@ async fn save_pages(app: State<'_, App>, on: bool) -> Out<()> {
     Ok(())
 }
 
+#[cfg(desktop)]
 fn show_main(handle: &tauri::AppHandle) {
     if let Some(w) = handle.get_webview_window("main") {
         let _ = w.show();
@@ -439,6 +462,7 @@ fn show_main(handle: &tauri::AppHandle) {
     }
 }
 
+#[cfg(desktop)]
 fn make_tray(handle: &tauri::AppHandle) -> tauri::Result<()> {
     let open = MenuItem::with_id(handle, "open", "Open larpVIT", true, None::<&str>)?;
     let sync = MenuItem::with_id(handle, "sync", "Sync now", true, None::<&str>)?;
@@ -475,8 +499,15 @@ fn safe_name(name: &str) -> String {
     }
 }
 
+#[cfg(desktop)]
 fn downloads() -> Option<PathBuf> {
     dirs::download_dir().map(|d| d.join("larpVIT"))
+}
+
+/// On a phone, the app's own Documents folder, which the Files app shows.
+#[cfg(mobile)]
+fn downloads() -> Option<PathBuf> {
+    std::env::var_os("HOME").map(|h| PathBuf::from(h).join("Documents").join("larpVIT"))
 }
 
 /// The complete file in a preview folder. An interrupted download or an empty file doesn't count
@@ -558,13 +589,15 @@ async fn latest_version() -> Out<Option<String>> {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
+    let builder = tauri::Builder::default().plugin(tauri_plugin_notification::init());
+    #[cfg(desktop)]
+    let builder = builder
         // Opening larpVIT again brings back the one already in the tray.
         .plugin(tauri_plugin_single_instance::init(|h, _, _| show_main(h)))
-        .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_autostart::init(MacosLauncher::LaunchAgent, Some(vec!["--hidden"])))
         .plugin(tauri_plugin_updater::Builder::new().build())
-        .plugin(tauri_plugin_process::init())
+        .plugin(tauri_plugin_process::init());
+    builder
         .setup(|tauri_app| {
             let dir = tauri_app.path().app_data_dir()?;
             let cache = tauri_app.path().app_cache_dir()?;
@@ -579,10 +612,13 @@ pub fn run() {
             let snapshot = store.read(SNAPSHOT).and_then(|t| serde_json::from_str(&t).ok());
             tauri_app.manage(App { vtop: Mutex::new(v), store, snapshot: Mutex::new(snapshot), background: AtomicBool::new(false), tray: AtomicBool::new(false) });
             // Some Linux desktops have no tray; then closing the window quits, as you'd expect.
-            let tray = make_tray(tauri_app.handle()).is_ok();
-            tauri_app.state::<App>().tray.store(tray, Ordering::Relaxed);
-            if !std::env::args().any(|a| a == "--hidden") {
-                show_main(tauri_app.handle());
+            #[cfg(desktop)]
+            {
+                let tray = make_tray(tauri_app.handle()).is_ok();
+                tauri_app.state::<App>().tray.store(tray, Ordering::Relaxed);
+                if !std::env::args().any(|a| a == "--hidden") {
+                    show_main(tauri_app.handle());
+                }
             }
             Ok(())
         })

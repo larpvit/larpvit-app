@@ -2,6 +2,15 @@
 
 Downloads are on the [releases page](https://github.com/larpvit/larpvit-app/releases). larpVIT updates itself after the first install.
 
+## 0.2.0 — 2026-12-11
+
+- **Mascot**: your own face in place of the initial, built from heads, hair, hats, outfits, colours and print styles. Shuffle for a new one.
+- **Campus map**: it all ships in the app, so it works offline from the first open, with every spot on campus, the subways and the floor plans. Every block now stands in 3D, hostels included, panning is much smoother, buildings look like concrete and paint, and courtyard roofs are solid.
+- **Attendance**: a calculator for any course. Add classes you'll attend or miss and watch the percentage move. Skipping a day shows the classes before it that still count.
+- **Course codes**: short names are the initials of the main words, so Operating Systems is OS.
+- **Feel**: a crisp click under your finger on every tap, new label type and a cleaner camera.
+- **iPhone**: an unsigned IPA to sideload.
+
 ## 0.1.0 — 2026-12-11
 
 - **larpVIT**: a new look in two inks, with accent colours, day and night, bigger text and higher contrast.

@@ -1,5 +1,6 @@
 package me.larpvit.ui
 
+import me.larpvit.design.feltClickable
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
@@ -177,7 +178,7 @@ private fun SearchLauncher(modifier: Modifier, onClick: () -> Unit) {
             .clip(CardShape)
             .background(inks.paper)
             .border(2.dp, inks.text, CardShape)
-            .clickable(role = Role.Button, onClick = onClick)
+            .feltClickable(role = Role.Button, onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -264,7 +265,7 @@ internal fun CourseScreen(route: Route.Course) {
         if (others.isNotEmpty()) {
             item(key = "others-head") {
                 Row(
-                    Modifier.fillMaxWidth().clickable(role = Role.Button) { othersOpen = !othersOpen }.padding(top = 14.dp, bottom = 6.dp),
+                    Modifier.fillMaxWidth().feltClickable(role = Role.Button) { othersOpen = !othersOpen }.padding(top = 14.dp, bottom = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     InkText(if (mine.isEmpty() && faculty.isEmpty()) "Everyone's uploads" else "Other faculty", label = true, modifier = Modifier.weight(1f))
@@ -281,7 +282,7 @@ internal fun CourseScreen(route: Route.Course) {
                     Spacer(Modifier.height(10.dp))
                     val haptics = rememberHaptics()
                     var sure by remember { mutableStateOf(false) }
-                    Box(Modifier.clickable(role = Role.Button) {
+                    Box(Modifier.feltClickable(role = Role.Button) {
                         if (sure) {
                             savedHere.forEach { repo.files.delete(it.key) }
                             haptics.tick()
@@ -417,7 +418,7 @@ internal fun SearchScreen(route: Route) {
                             module?.let { ActiveFilter("Module $it") { module = null; haptics.tick() } }
                             faculty?.let { ActiveFilter(titleCase(it)) { faculty = null; haptics.tick() } }
                         }
-                        Box(Modifier.clickable(role = Role.Button) {
+                        Box(Modifier.feltClickable(role = Role.Button) {
                             subject = null; faculty = null; module = null; mineOnly = false; savedOnly = false
                             haptics.tick()
                         }.padding(start = 12.dp, top = 10.dp, bottom = 10.dp)) { InkText("Clear all", style = RisoType.small) }
@@ -432,7 +433,7 @@ internal fun SearchScreen(route: Route) {
                     if (recent.isNotEmpty()) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             GroupLabel("Recent", Modifier.weight(1f))
-                            Box(Modifier.clickable(role = Role.Button) { repo.materials.forgetRecent() }.padding(top = 12.dp)) {
+                            Box(Modifier.feltClickable(role = Role.Button) { repo.materials.forgetRecent() }.padding(top = 12.dp)) {
                                 InkText("Clear", style = RisoType.small)
                             }
                         }
@@ -526,7 +527,7 @@ private fun FilterSheet(
     if (open) BackHandler(onBack = onClose)
     AnimatedVisibility(open, enter = fadeIn(tween(ms)), exit = fadeOut(tween(ms))) {
         Box(
-            Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.45f)).clickable(
+            Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.45f)).feltClickable(
                 remember { MutableInteractionSource() }, indication = null, onClick = onClose,
             ),
         )
@@ -552,7 +553,7 @@ private fun FilterSheet(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.weight(1f)) { Heading("Filter", 24.sp) }
                     if (filter.subject != null || filter.faculty != null || filter.module != null) {
-                        Box(Modifier.clickable(role = Role.Button, onClick = onClear).padding(start = 12.dp, top = 10.dp, bottom = 10.dp)) { InkText("Clear", style = RisoType.small) }
+                        Box(Modifier.feltClickable(role = Role.Button, onClick = onClear).padding(start = 12.dp, top = 10.dp, bottom = 10.dp)) { InkText("Clear", style = RisoType.small) }
                     }
                 }
                 LazyColumn(Modifier.weight(1f, fill = false).padding(bottom = 12.dp)) {
@@ -608,7 +609,7 @@ private fun OptionRow(title: String, detail: String, count: Int, on: Boolean, on
             .defaultMinSize(minHeight = 48.dp)
             .clip(chipShape(inks))
             .background(if (on) solidInk(inks) else Color.Transparent)
-            .clickable(role = Role.RadioButton, onClick = onClick)
+            .feltClickable(role = Role.RadioButton, onClick = onClick)
             .semantics { selected = on }
             .padding(horizontal = 12.dp, vertical = 7.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -634,7 +635,7 @@ private fun FilterButton(active: Int, onClick: () -> Unit) {
             .clip(shape)
             .background(if (on) solidInk(inks) else Color.Transparent)
             .border(1.dp, if (on) solidInk(inks) else inks.rule, shape)
-            .clickable(role = Role.Button, onClick = onClick)
+            .feltClickable(role = Role.Button, onClick = onClick)
             .semantics { contentDescription = if (on) "Filter, $active set" else "Filter" }
             .defaultMinSize(minHeight = 40.dp)
             .padding(horizontal = 12.dp, vertical = 8.dp),
@@ -651,7 +652,7 @@ private fun FilterButton(active: Int, onClick: () -> Unit) {
 private fun ActiveFilter(text: String, onRemove: () -> Unit) {
     Box(
         Modifier
-            .clickable(role = Role.Button, onClick = onRemove)
+            .feltClickable(role = Role.Button, onClick = onRemove)
             .semantics { contentDescription = "Remove filter $text" }
             .padding(vertical = 4.dp),
     ) { InkChip("$text  ×", solid = true) }
@@ -702,14 +703,14 @@ internal fun SearchField(value: String, onChange: (String) -> Unit, onDone: () -
             modifier = Modifier.weight(1f).padding(vertical = 14.dp).focusRequester(focus),
         )
         if (value.isNotEmpty()) {
-            Box(Modifier.clickable(role = Role.Button) { onChange("") }.padding(10.dp)) { InkText("Clear", style = RisoType.small) }
+            Box(Modifier.feltClickable(role = Role.Button) { onChange("") }.padding(10.dp)) { InkText("Clear", style = RisoType.small) }
         }
     }
 }
 
 @Composable
 private fun Chip(text: String, on: Boolean, onClick: () -> Unit) {
-    Box(Modifier.clickable(role = Role.Checkbox, onClick = onClick).padding(vertical = 4.dp)) { InkChip(text, solid = on) }
+    Box(Modifier.feltClickable(role = Role.Checkbox, onClick = onClick).padding(vertical = 4.dp)) { InkChip(text, solid = on) }
 }
 
 /** [text] with [ranges] marked in [ink] (as a translucent plate, so the text reads through it). */

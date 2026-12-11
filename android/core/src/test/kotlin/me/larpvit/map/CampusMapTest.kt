@@ -22,9 +22,9 @@ class CampusMapTest {
         assertEquals(2, map.buildings.size)
         assertEquals(9, map.buildings[0].levels)
         assertEquals(9, map.buildings[0].shownLevels)
-        // No levels mapped: a hostel is drawn six floors high; the courtyard is a hole.
+        // No levels mapped: a big hostel is guessed ten floors high; the courtyard is a hole.
         assertNull(map.buildings[1].levels)
-        assertEquals(6, map.buildings[1].shownLevels)
+        assertEquals(10, map.buildings[1].shownLevels)
         assertEquals(1, map.buildings[1].holes.size)
         assertEquals(1, map.green.size)
         assertEquals(1, map.water.size)

@@ -695,7 +695,7 @@ class Repo(private val context: Context) {
                     full = full.copy(profile = p, profileAt = now)
                     // First time only: dress the mascot by VTOP's gender until you pick one yourself.
                     if (prefs.getString(K_MASCOT, null) == null && p.gender.equals("female", ignoreCase = true)) {
-                        setMascot("1,0,0,0")
+                        setMascot(me.larpvit.ui.Mascot.Default.copy(hair = 3).encode())
                     }
                 }
             }

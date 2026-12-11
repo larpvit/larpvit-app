@@ -263,7 +263,7 @@ function screenAttendance(s) {
     const caption = [Rules.isLab(r.classType) ? "Lab" : "Theory", bad ? `${r.attended} of ${r.total}` : Rules.atRisk(r) ? "exempt" : `can skip ${Rules.canSkipNow(r)}`, r.marked ? `+${r.marked} marked` : null].filter(Boolean).join(" · ");
     return h("div.indexrow", null,
       h("button.indexhead", { type: "button", "aria-expanded": isOpen, onclick: () => { if (isOpen) opened.delete(key); else opened.add(key); draw(); } },
-        h("span.num", null, String(i + 1).padStart(2, "0")),
+        h("span.gauge", { class: bad ? "bad" : "", "aria-hidden": "true" }, h("i", { style: { height: `${Math.min(100, Math.max(0, Rules.percent(r)))}%` } })),
         h("div.grow", null, h("div.strong", { style: { fontSize: "1.15rem" } }, r.courseName), small(caption)),
         h("span.pct", { class: bad ? "bad" : "" }, `${Rules.percent(r)}%`)),
       isOpen ? h("div.indexbody", null,
@@ -273,9 +273,7 @@ function screenAttendance(s) {
         remark && /debar|revok/i.test(remark.remark) ? h("div.err", null, `VTOP: ${remark.remark}`) : null,
         days.length ? [h("div.label", { style: { marginTop: "14px" } }, `Last ${Math.min(12, days.length)} classes`),
           h("div.strip", null, days.slice(-12).map((d) => h("i", { class: d.status === "Absent" ? (mine.has(`${d.date}|${d.slot}`) ? "m" : "a") : "", title: `${dayLabel(d.date)} · ${d.slot} · ${d.status}` })))] : null,
-        h("div.label", null, "If you miss the next"),
-        h("div.misses", null, [1, 2, 3, 5].map((n) => h("div", null, h("div.label", null, String(n)), h("b", { class: Rules.belowAfterMissing(r, n) && !exempt ? "bad" : "" }, Rules.afterMissing(r, n))))),
-        h("div.row.wrap", null, button("Open the class", () => openClass(r), "ink"), button("Plan a leave", () => go("leave")), button("Marked wrong?", () => go("corrections")))) : null);
+        h("div.row.wrap", { style: { marginTop: "14px" } }, button("Open the class", () => openClass(r), "ink"), button("Plan a leave", () => go("leave")), button("Marked wrong?", () => go("corrections")), button("Calculator", () => Calculator.open(r)))) : null);
   };
   draw();
   return h("div.page", null,
@@ -533,9 +531,10 @@ function calendarView(s, week, cal) {
         skip.size ? button("Clear", () => { skip.clear(); draw(); }) : null,
         button("Done", () => { skipping = false; skip.clear(); draw(); }, "ink")),
       out.map((x) => h("div.skiprow", null,
-        h("div.grow", null, h("div.strong", null, x.row.courseName), h("div.label", null, `${Rules.isLab(x.row.classType) ? "Lab" : "Theory"} · −${x.missed} · ${x.verdict === "Out of reach" ? "can't climb back" : x.verdict === "Safe" ? "stays above" : "can climb back"}`)),
+        h("div.grow", null, h("div.strong", null, x.row.courseName), h("div.label", null, `${Rules.isLab(x.row.classType) ? "Lab" : "Theory"} · −${x.missed}${x.between ? ` · +${x.between} before` : ""} · ${x.verdict === "Out of reach" ? "can't climb back" : x.verdict === "Safe" ? "stays above" : "can climb back"}`)),
         h("span.mono", null, `${Rules.percent(x.row)}`), h("span.mono", null, "→"),
         h("span.to", { style: { color: Rules.atRisk(x.after) && !Rules.exempt(s) ? "var(--accent)" : "" } }, `${Rules.percent(x.after)}%`))),
+      out.some((x) => x.between) ? small("Classes before then count as attended; holidays count for nothing.") : null,
       skip.size && !out.length ? small("No classes on those days.") : null);
   };
 

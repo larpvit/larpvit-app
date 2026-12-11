@@ -17,10 +17,12 @@ import kotlin.math.roundToInt
 
 /** Bundled fonts (OFL, see `design/FONTS.md`); everything else is the phone's own sans. */
 object RisoFonts {
-    /** Labels, chips and button text: IBM Plex Mono. */
+    /** Labels, chips and button text: Syne Mono. It has one weight, so every weight maps to it (no fake bold). */
     val Mono = FontFamily(
-        Font(R.font.plex_mono_regular, FontWeight.Normal),
-        Font(R.font.plex_mono_semibold, FontWeight.SemiBold),
+        Font(R.font.syne_mono, FontWeight.Normal),
+        Font(R.font.syne_mono, FontWeight.Medium),
+        Font(R.font.syne_mono, FontWeight.SemiBold),
+        Font(R.font.syne_mono, FontWeight.Bold),
     )
 
     val Sans: FontFamily = FontFamily.SansSerif
@@ -31,7 +33,7 @@ object RisoFonts {
 
 /**
  * The Riso grid's type. Figures and headings are the sans at its heaviest, set tight
- * (`.h`: 900, −0.045em, line-height 0.9); labels are Plex Mono in small caps-like
+ * (`.h`: 900, −0.045em, line-height 0.9); labels are Syne Mono in small caps-like
  * uppercase (`.m`: 11, +0.08em). Body text is the plain sans. Every size is in sp, so it
  * all grows with the phone's font size.
  */

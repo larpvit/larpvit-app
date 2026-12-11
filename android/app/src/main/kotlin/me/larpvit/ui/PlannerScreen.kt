@@ -1,5 +1,6 @@
 package me.larpvit.ui
 
+import me.larpvit.design.feltClickable
 import me.larpvit.data.summary
 import me.larpvit.data.courseName
 import me.larpvit.design.InkField
@@ -106,13 +107,13 @@ internal fun PlannerScreen(route: Route) {
                         InkText(sp.picks.summary(), style = RisoType.small, maxLines = 2)
                     }
                     Spacer(Modifier.width(8.dp))
-                    Box(Modifier.clickable(role = Role.Button) {
+                    Box(Modifier.feltClickable(role = Role.Button) {
                         repo.setPlan(sp.semester, sp.picks)
                         note = "Opened \"${sp.name}\". Changes here don't touch the saved copy until you save again."
                         mode = 1
                     }) { InkChip("Open", solid = true) }
                     Spacer(Modifier.width(6.dp))
-                    Box(Modifier.clickable(role = Role.Button) {
+                    Box(Modifier.feltClickable(role = Role.Button) {
                         if (deleting == sp.id) { repo.deleteSavedPlan(sp.id); deleting = null } else deleting = sp.id
                     }) { InkChip(if (deleting == sp.id) "Sure?" else "Delete") }
                 }
@@ -161,7 +162,7 @@ internal fun PlannerScreen(route: Route) {
                         InkText(listOf(p.type, p.slot, p.venue, p.faculty).filter { it.isNotBlank() }.joinToString(" · "), style = RisoType.small, maxLines = 2)
                     }
                     Spacer(Modifier.width(8.dp))
-                    Box(Modifier.clickable(role = Role.Button) { repo.setPlan(semester, picks - p) }) { InkChip("Remove") }
+                    Box(Modifier.feltClickable(role = Role.Button) { repo.setPlan(semester, picks - p) }) { InkChip("Remove") }
                 }
             }
             Spacer(Modifier.height(10.dp))
@@ -248,7 +249,7 @@ internal fun PlannerScreen(route: Route) {
                                 val picked = picks.any { it == o }
                                 val against = o.clashesIn(picks)
                                 Column(
-                                    Modifier.fillMaxWidth().padding(top = 8.dp).clickable(role = Role.Button) {
+                                    Modifier.fillMaxWidth().padding(top = 8.dp).feltClickable(role = Role.Button) {
                                         repo.setPlan(p.semester, if (picked) picks - o else picks.with(o))
                                     },
                                 ) {

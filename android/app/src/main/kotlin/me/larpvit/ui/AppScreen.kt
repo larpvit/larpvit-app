@@ -307,6 +307,7 @@ private fun RouteHost(route: Route) = when (route) {
     Route.SignIns -> SignInsScreen(route)
     Route.Map -> MapScreen(route)
     Route.You -> YouScreen(route)
+    Route.Mascot -> MascotScreen(route)
     Route.Find -> FindScreen(route)
     Route.Backup -> BackupScreen(route)
     Route.Trash -> TrashScreen(route)

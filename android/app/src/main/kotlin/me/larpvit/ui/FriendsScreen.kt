@@ -2,6 +2,7 @@
 
 package me.larpvit.ui
 
+import me.larpvit.design.feltClickable
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -88,7 +89,7 @@ internal fun FriendsScreen(route: Route) {
                 friends.forEach { f ->
                     val on = f in with
                     Box(
-                        Modifier.clickable(role = Role.Checkbox) {
+                        Modifier.feltClickable(role = Role.Checkbox) {
                             val now = chosen ?: friends.map { it.id }
                             chosen = if (on) now - f.id else now + f.id
                         },
@@ -129,7 +130,7 @@ internal fun FriendsScreen(route: Route) {
                     InkText(f.name, style = RisoType.body.copy(fontWeight = FontWeight.SemiBold))
                     InkText("${f.classes.size} class${if (f.classes.size == 1) "" else "es"} a week", style = RisoType.small)
                 }
-                Box(Modifier.clickable(role = Role.Button) { repo.removeFriend(f.id) }) { InkChip("Remove") }
+                Box(Modifier.feltClickable(role = Role.Button) { repo.removeFriend(f.id) }) { InkChip("Remove") }
             }
         }
         Spacer(Modifier.height(10.dp))

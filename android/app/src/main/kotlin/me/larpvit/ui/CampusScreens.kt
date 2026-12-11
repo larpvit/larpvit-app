@@ -1,5 +1,6 @@
 package me.larpvit.ui
 
+import me.larpvit.design.feltClickable
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.clickable
@@ -133,7 +134,7 @@ internal fun SpotlightScreen(route: Route) {
                         FileRow("spot:" + path.substringAfterLast('/'), s.title, "File", fetch = { c, out, p -> c.downloadSpotlight(path, out, p) })
                     } else {
                         Row(
-                            Modifier.fillMaxWidth().clickable(role = Role.Button) {
+                            Modifier.fillMaxWidth().feltClickable(role = Role.Button) {
                                 runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(s.link)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
                             }.padding(vertical = 8.dp),
                             verticalAlignment = Alignment.CenterVertically,
@@ -197,7 +198,7 @@ internal fun PersonCard(p: Person, index: Int) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (p.cabin.isNotBlank()) InkChip("Cabin ${p.cabin}")
             if (p.email.isNotBlank()) {
-                Box(Modifier.clickable(role = Role.Button) {
+                Box(Modifier.feltClickable(role = Role.Button) {
                     runCatching { context.startActivity(Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:" + p.email)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
                 }) { InkChip(p.email, solid = true) }
             }
@@ -342,7 +343,7 @@ internal fun CurriculumScreen(route: Route) {
         InkText("\"Credit\" is what VTOP counts towards each category; check Grades for what you've earned.", style = RisoType.small.copy(color = LocalInks.current.rule), modifier = Modifier.padding(top = 6.dp))
         campus.curriculum.groupBy { it.group }.forEach { (group, list) ->
             Row(
-                Modifier.fillMaxWidth().clickable(role = Role.Button) { open = if (open == group) null else group }.padding(top = 16.dp, bottom = 6.dp),
+                Modifier.fillMaxWidth().feltClickable(role = Role.Button) { open = if (open == group) null else group }.padding(top = 16.dp, bottom = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 InkText(group.ifBlank { "Courses" }, label = true, modifier = Modifier.weight(1f))
@@ -403,7 +404,7 @@ internal fun SemesterGradesScreen(route: Route) {
 
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 sems.forEach { s ->
-                    Box(Modifier.clickable(role = Role.RadioButton) {
+                    Box(Modifier.feltClickable(role = Role.RadioButton) {
                         semester = s.id
                         repo.campus.loadSemester(s.id)
                     }) { InkChip(s.name.removeSuffix(" - VLR"), solid = semester == s.id) }
@@ -458,18 +459,18 @@ internal fun DownloadsScreen(route: Route) {
             InkCard(Modifier.fillMaxWidth(), kind = me.larpvit.design.Kind.Assignments, plateOffset = 3.dp) {
                 list.sortedBy { it.value.name }.forEachIndexed { i, (key, file) ->
                     if (i > 0) Rule()
-                    Row(Modifier.fillMaxWidth().clickable(role = Role.Button) { repo.files.open(file) }.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Row(Modifier.fillMaxWidth().feltClickable(role = Role.Button) { repo.files.open(file) }.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
                             InkText(file.name, style = RisoType.body.copy(fontWeight = FontWeight.SemiBold), maxLines = 2)
                             InkText(sizeText(file.length()), style = RisoType.small)
                         }
-                        Box(Modifier.clickable(role = Role.Button) { repo.files.delete(key); haptics.tick() }.padding(4.dp)) { InkChip("Delete") }
+                        Box(Modifier.feltClickable(role = Role.Button) { repo.files.delete(key); haptics.tick() }.padding(4.dp)) { InkChip("Delete") }
                     }
                 }
             }
         }
         Spacer(Modifier.height(18.dp))
-        Box(Modifier.clickable(role = Role.Button) {
+        Box(Modifier.feltClickable(role = Role.Button) {
             if (sure) {
                 repo.files.clear()
                 haptics.confirm()

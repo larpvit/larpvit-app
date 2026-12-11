@@ -1119,7 +1119,7 @@ function screenMore(s) {
     h("div.title", null, h("h1", null, "Campus"), iconButton("search", "Search (Ctrl+K)", () => Palette.open())),
     h("div.sub", null, s ? [shortSemester(s.semester.name), s.profile?.hostel?.block ? s.profile.hostel.block : null].filter(Boolean).join(" · ") : "VTOP, the mess, the map"),
     h("div.todaygrid", { style: { marginTop: "14px" } }, messTile(), mapTile(next)),
-    groups.map(([title, items], gi) => [h("h2", null, h("span.mono.accent", { style: { fontSize: ".8rem" } }, String(gi + 1).padStart(2, "0")), title),
+    groups.map(([title, items], gi) => [h("h2", null, h("span.chip-cut", { "aria-hidden": "true" }), title),
       h("div.index", { style: { borderTop: 0 } }, items.map(([r, t, note]) => h("div.indexrow", null, h("button.indexhead", { type: "button", style: { padding: "13px 0" }, onclick: () => go(r) }, h("div.grow.strong", null, t), h("span.label", null, note)))))]));
 }
 
@@ -1189,7 +1189,7 @@ function screenSettings(s) {
   draw();
   const hostel = s?.profile?.hostel;
   const you = h("div.card", { style: { marginBottom: "12px" } }, h("div.row", null,
-    s?.profile?.photo ? h("img", { src: s.profile.photo, alt: "", style: { width: "48px", height: "48px", objectFit: "cover", borderRadius: "50%" } }) : avatar(48),
+    avatar(56, () => Mascot.edit()),
     h("div.grow", null, h("div.strong", { style: { fontSize: "17px" } }, s?.profile?.name || "Signed in"), small([s?.semester.name.split(" - ")[0], hostel?.room && `Room ${hostel.room}`].filter(Boolean).join(" · ")))));
   const confirmBox = h("div");
   page.append(...pageTitle("Settings", null).flat().filter(Boolean), you,
@@ -1309,7 +1309,7 @@ function aboutSettings(_, redraw) {
       settingRow("Campus map by Jeman", "Shared under the MIT licence.", "Jeman", link("https://www.linkedin.com/in/jemankalita/")),
       settingRow("Faculty reviews by No8AM", "Student ratings and reviews, as of 1 November 2026.", "No8AM", link("https://no8am.site/")),
       settingRow("Map data", "© OpenStreetMap contributors, under the Open Database Licence.", "OSM", link("https://www.openstreetmap.org/copyright")),
-      small("Font: IBM Plex Mono, under the SIL Open Font Licence. Apache-2.0. Not affiliated with VIT.")),
+      small("Font: Syne Mono, under the SIL Open Font Licence. Apache-2.0. Not affiliated with VIT.")),
     settingsCard("Debugging",
       toggleRow("Save VTOP pages", "Keeps the last raw page of each kind in Downloads/larpVIT/vtop-pages so a broken parser can be fixed. Your username and tokens are scrubbed.", pages, () => { localStore.set("savePages", pages ? "0" : "1"); api("save_pages", { on: !pages }).catch(() => {}); redraw(); })),
   ];

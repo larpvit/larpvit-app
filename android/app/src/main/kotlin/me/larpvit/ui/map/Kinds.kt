@@ -27,7 +27,7 @@ fun markOf(cat: String): Mark = when (cat) {
     "hostel" -> Mark.Hostel
     "mess", "canteen", "shop", "vending" -> Mark.Food
     "atm", "bank", "print", "laundry", "health", "toilet", "worship", "water" -> Mark.Service
-    "gate", "transport" -> Mark.Gate
+    "gate", "transport", "subway" -> Mark.Gate
     "sports", "green" -> Mark.Green
     else -> Mark.Plain
 }
@@ -64,6 +64,7 @@ val LayerGroups: List<Pair<String, List<Layer>>> = listOf(
     "Get around" to listOf(
         Layer("gate", "Gates", setOf("gate"), on = true),
         Layer("transport", "Shuttle", setOf("transport"), on = true),
+        Layer("subway", "Subways", setOf("subway"), on = true),
         Layer("atm", "ATMs", setOf("atm", "bank"), on = true),
         Layer("print", "Print", setOf("print"), on = true),
         Layer("cycle", "Bike parking", setOf("cycle")),

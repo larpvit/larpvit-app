@@ -304,10 +304,7 @@ internal fun YouScreen(route: Route) {
     val name = snapshot?.profile?.name?.let(::titleCase) ?: "You"
     RouteScreen(route, "", actions = { IconBox(RisoIcon.Search, "Search everything", { nav.go(Route.Find) }) }) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Box(
-                Modifier.size(56.dp).clip(androidx.compose.foundation.shape.CircleShape).background(inks.text),
-                contentAlignment = Alignment.Center,
-            ) { Figure(name.firstOrNull { it.isLetter() }?.uppercase() ?: "Y", 26.sp, color = inks.paper) }
+            MascotAvatar(state.mascot, 64.dp, "Your mascot, tap to change it") { nav.go(Route.Mascot) }
             Column(Modifier.weight(1f)) {
                 Figure(name, 24.sp, maxLines = 2)
                 Spacer(Modifier.height(4.dp))

@@ -97,6 +97,7 @@ fun Tile(
     val inks = LocalInks.current
     val motion = rememberMotionEnabled()
     val interaction = remember { MutableInteractionSource() }
+    val haptics = rememberHaptics()
     val pressed by interaction.collectIsPressedAsState()
     val sink by animateFloatAsState(if (pressed && motion) 0.975f else 1f, if (motion) RisoMotion.quick() else snap(), label = "sink")
     val onAccent = fill == inks.a
@@ -110,7 +111,11 @@ fun Tile(
                 .then(if (border) Modifier.border(1.dp, inks.rule, TileShape) else Modifier)
                 .then(
                     if (onClick != null || onLongClick != null) {
-                        Modifier.combinedClickable(interaction, indication = null, role = Role.Button, onLongClick = onLongClick, onClick = onClick ?: {})
+                        Modifier.combinedClickable(
+                            interaction, indication = null, role = Role.Button,
+                            onLongClick = onLongClick?.let { l -> { haptics.heavy(); l() } },
+                            onClick = { if (onClick != null) { haptics.tick(); onClick() } },
+                        )
                     } else Modifier,
                 )
                 .semantics(mergeDescendants = true) { if (description != null) contentDescription = description }
@@ -232,8 +237,9 @@ fun HeavyRule(modifier: Modifier = Modifier) {
 }
 
 /**
- * A section head: a mono number in the accent and a heavy title, with an optional quiet
- * action at the right ("EDIT", "ALL").
+ * A section head: a heavy title, led by a small paper-cut chip in the accent when [number] is
+ * given (the chip stands in for a number; its value is not shown), with an optional quiet action
+ * at the right ("EDIT", "ALL").
  */
 @Composable
 fun SectionHead(
@@ -247,8 +253,8 @@ fun SectionHead(
     val inks = LocalInks.current
     Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         if (number != null) {
-            Mono(number, color = inks.a)
-            Spacer(Modifier.width(10.dp))
+            Box(Modifier.size(10.dp).graphicsLayer { rotationZ = -8f }.background(inks.a))
+            Spacer(Modifier.width(12.dp))
         }
         Figure(title, size, Modifier.weight(1f).semantics { heading() })
         if (action != null) {
@@ -264,8 +270,16 @@ fun SectionHead(
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun Modifier.combinedClickableNoRipple(onClick: () -> Unit): Modifier =
-    combinedClickable(remember { MutableInteractionSource() }, indication = null, role = Role.Button, onClick = onClick)
+private fun Modifier.combinedClickableNoRipple(onClick: () -> Unit): Modifier {
+    // A press sinks the piece a touch and clicks under the finger.
+    val interaction = remember { MutableInteractionSource() }
+    val haptics = rememberHaptics()
+    val motion = rememberMotionEnabled()
+    val pressed by interaction.collectIsPressedAsState()
+    val sink by animateFloatAsState(if (pressed && motion) 0.92f else 1f, if (motion) RisoMotion.quick() else snap(), label = "sink")
+    return graphicsLayer { scaleX = sink; scaleY = sink }
+        .combinedClickable(interaction, indication = null, role = Role.Button) { haptics.tick(); onClick() }
+}
 
 /**
  * A row in a ruled list: 14 dp above and below, a hairline under it. Tappable rows take the
@@ -282,12 +296,17 @@ fun RuledRow(
     content: @Composable RowScope.() -> Unit,
 ) {
     val inks = LocalInks.current
+    val haptics = rememberHaptics()
     Row(
         modifier
             .fillMaxWidth()
             .then(
                 if (onClick != null || onLongClick != null) {
-                    Modifier.combinedClickable(remember { MutableInteractionSource() }, indication = null, role = Role.Button, onLongClick = onLongClick, onClick = onClick ?: {})
+                    Modifier.combinedClickable(
+                        remember { MutableInteractionSource() }, indication = null, role = Role.Button,
+                        onLongClick = onLongClick?.let { l -> { haptics.heavy(); l() } },
+                        onClick = { if (onClick != null) { haptics.tick(); onClick() } },
+                    )
                 } else Modifier,
             )
             .semantics(mergeDescendants = true) { if (description != null) contentDescription = description }

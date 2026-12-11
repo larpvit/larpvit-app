@@ -2,6 +2,7 @@
 
 package me.larpvit.ui
 
+import me.larpvit.design.feltClickable
 import me.larpvit.design.InkField
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.foundation.clickable
@@ -98,12 +99,12 @@ internal fun ColumnScope.SmartFfcs(semester: String, categories: List<Pair<Strin
                     )
                 }
                 Spacer(Modifier.width(8.dp))
-                Box(Modifier.clickable(role = Role.Button) { save(subjects - s) }) { InkChip("Remove") }
+                Box(Modifier.feltClickable(role = Role.Button) { save(subjects - s) }) { InkChip("Remove") }
             }
             LaunchedEffect(s.code) { if (loaded[s.code] == null) load(s) }
             if (!classes.isNullOrEmpty()) {
                 val names = classes.map { it.faculty }.filter { it.isNotBlank() }.distinctBy(::facultyKey).sorted()
-                Box(Modifier.padding(top = 8.dp).clickable(role = Role.Button) { openFaculty = if (openFaculty == s.code) null else s.code }) {
+                Box(Modifier.padding(top = 8.dp).feltClickable(role = Role.Button) { openFaculty = if (openFaculty == s.code) null else s.code }) {
                     InkChip(if (s.faculty.isEmpty()) "Any faculty · choose" else "${s.faculty.size} faculty you'd take · change", solid = s.faculty.isNotEmpty())
                 }
                 if (openFaculty == s.code) {
@@ -111,7 +112,7 @@ internal fun ColumnScope.SmartFfcs(semester: String, categories: List<Pair<Strin
                     FlowRow(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         names.forEach { n ->
                             val on = s.faculty.any { facultyKey(it) == facultyKey(n) }
-                            Box(Modifier.clickable(role = Role.Checkbox) {
+                            Box(Modifier.feltClickable(role = Role.Checkbox) {
                                 val next = if (on) s.faculty.filterNot { facultyKey(it) == facultyKey(n) }.toSet() else s.faculty + n
                                 save(subjects.map { if (it.code == s.code) it.copy(faculty = next) else it })
                             }) { InkChip(n.lowercase().split(' ').joinToString(" ") { w -> w.replaceFirstChar { it.uppercase() } }, solid = on) }
@@ -194,9 +195,9 @@ private fun Option(n: Int, t: SmartTimetable, semester: String, modifier: Modifi
     InkCard(modifier.fillMaxWidth().padding(bottom = 12.dp), kind = Kind.Classes, plateOffset = 4.dp) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             InkText("Option $n", style = RisoType.title, modifier = Modifier.weight(1f))
-            Box(Modifier.clickable(role = Role.Button) { naming = !naming }) { InkChip(if (saved != null) "Saved" else "Save") }
+            Box(Modifier.feltClickable(role = Role.Button) { naming = !naming }) { InkChip(if (saved != null) "Saved" else "Save") }
             Spacer(Modifier.width(8.dp))
-            Box(Modifier.clickable(role = Role.Button, onClick = onUse)) { InkChip("Use this", solid = true) }
+            Box(Modifier.feltClickable(role = Role.Button, onClick = onUse)) { InkChip("Use this", solid = true) }
         }
         if (naming) {
             Spacer(Modifier.height(8.dp))
@@ -218,7 +219,7 @@ private fun Option(n: Int, t: SmartTimetable, semester: String, modifier: Modifi
                 InkText(if (spans.isEmpty()) "Off" else spans.joinToString(" · ") { (a, b) -> "${clock(a)}–${clock(b)}" }, style = RisoType.small)
             }
         }
-        Box(Modifier.padding(top = 8.dp).clickable(role = Role.Button) { open = !open }) { InkChip(if (open) "Hide classes" else "Show classes") }
+        Box(Modifier.padding(top = 8.dp).feltClickable(role = Role.Button) { open = !open }) { InkChip(if (open) "Hide classes" else "Show classes") }
         if (open) t.picks.sortedBy { it.code }.forEach { p ->
             InkText("${p.code} ${p.type} · ${p.slot} · ${p.venue}", style = RisoType.small.copy(fontWeight = FontWeight.SemiBold), modifier = Modifier.padding(top = 6.dp))
             InkText(p.faculty, style = RisoType.small)
@@ -299,7 +300,7 @@ private fun AddSubjects(categories: List<Pair<String, String>>, have: List<Smart
         Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             InkText("$code ${aliases.courseName(code, title)}", style = RisoType.small.copy(fontWeight = FontWeight.SemiBold), modifier = Modifier.weight(1f), maxLines = 2)
             Spacer(Modifier.width(8.dp))
-            Box(Modifier.clickable(enabled = !added, role = Role.Button) { onAdd(SmartSubject(code, title)) }) { InkChip(if (added) "Added" else "Add", solid = !added) }
+            Box(Modifier.feltClickable(enabled = !added, role = Role.Button) { onAdd(SmartSubject(code, title)) }) { InkChip(if (added) "Added" else "Add", solid = !added) }
         }
     }
 }

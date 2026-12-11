@@ -6,17 +6,16 @@ import me.larpvit.vtop.AttendanceRow
 private val Skip = setOf("and", "of", "the", "for", "in", "to", "with", "on", "a", "an", "&", "-", "i", "ii", "iii", "iv", "lab", "laboratory", "theory", "embedded")
 
 /**
- * A short code for a course, three or four letters for chips and tight rows: one word gives
- * its first three letters (Physics → PHY), two give the last one's (Technical English → ENG),
- * three or more give their initials (Data Structures and Algorithms → DSA).
+ * A short code for a course for chips and tight rows: filler words go, then the first letter of
+ * every main word (Structured and Object-Oriented Programming → SOOP, Operating Systems → OS);
+ * a single word gives its first three letters (Calculus → CAL).
  */
 fun suggestCode(name: String): String {
     val words = name.split(Regex("[^A-Za-z0-9]+")).filter { it.isNotBlank() && it.lowercase() !in Skip }
     return when {
         words.isEmpty() -> name.filter { it.isLetterOrDigit() }.take(3)
         words.size == 1 -> words[0].take(3)
-        words.size == 2 -> words[1].take(3)
-        else -> words.take(4).joinToString("") { it.take(1) }
+        else -> words.joinToString("") { it.take(1) }
     }.uppercase()
 }
 

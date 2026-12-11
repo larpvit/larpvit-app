@@ -35,17 +35,73 @@ data class Building(
     val outer: Ring,
     val holes: List<Ring>,
     val construction: Boolean,
+    /** Floors worked out from its name, the places inside it and its footprint: see [Storeys]. */
+    val guess: Int = 0,
 ) {
-    /** Floors to raise it by: OSM's count when mapped, else a guess by what it is. */
+    /** Floors to raise it by: one while it's being built, OSM's count when mapped, else the guess. */
     val shownLevels: Int
-        get() = levels ?: when (cat) {
-            "hostel" -> 6
-            "academic" -> 4
-            "prp" -> 8
-            "admin" -> 3
-            "lecture", "sports" -> 2
+        get() = when {
+            construction -> 1
+            levels != null && levels > 0 -> levels
+            guess > 0 -> guess
+            else -> when (cat) {
+                "hostel" -> 6
+                "academic" -> 4
+                "prp" -> 8
+                "admin" -> 3
+                "lecture", "sports" -> 2
+                else -> 1
+            }
+        }
+}
+
+/**
+ * Most blocks have no floor count in OSM (it says 0). Rather than leave them flat, guess like
+ * vit-map does: the big academic towers are eight floors, a hostel block six (ten when it's
+ * large), a block with classrooms four or six, a shop or canteen one or two, anything else by
+ * how much ground it covers.
+ */
+object Storeys {
+    private val Towers = Regex("""\b(SJT|Silver Jubilee|Technology Tower|TT|SMV|Visvesvaraya|GDN|Naidu|MGB|Mahatma Gandhi|CDMM)\b""", RegexOption.IGNORE_CASE)
+    private val Halls = Regex("""\b[A-Z] Block\b|Hostel""", RegexOption.IGNORE_CASE)
+
+    fun guess(name: String, cat: String, inside: List<Poi>, area: Double): Int {
+        val cats = inside.mapTo(hashSetOf(cat)) { it.cat }
+        val words = (listOf(name) + inside.map { it.name }).joinToString(" ")
+        return when {
+            Towers.containsMatchIn(words) -> 8
+            "hostel" in cats || Halls.containsMatchIn(name) -> if (area > 600) 10 else 6
+            "academic" in cats || "lecture" in cats -> if (area > 1500) 6 else 4
+            cats.any { it == "canteen" || it == "shop" || it == "atm" || it == "laundry" } -> if (area > 800) 2 else 1
+            area > 3000 -> 4
+            area > 1200 -> 3
+            area > 300 -> 2
             else -> 1
         }
+    }
+
+    /** Ground covered by a ring, in square metres. */
+    fun area(r: Ring): Double {
+        if (r.size < 3) return 0.0
+        val kx = 111320.0 * kotlin.math.cos(Math.toRadians(r.lat[0]))
+        val ky = 110574.0
+        var a = 0.0
+        for (i in 0 until r.size) {
+            val j = (i + 1) % r.size
+            a += r.lon[i] * kx * r.lat[j] * ky - r.lon[j] * kx * r.lat[i] * ky
+        }
+        return kotlin.math.abs(a / 2)
+    }
+
+    fun contains(r: Ring, lon: Double, lat: Double): Boolean {
+        var inside = false
+        var j = r.size - 1
+        for (i in 0 until r.size) {
+            if ((r.lat[i] > lat) != (r.lat[j] > lat) && lon < (r.lon[j] - r.lon[i]) * (lat - r.lat[i]) / (r.lat[j] - r.lat[i]) + r.lon[i]) inside = !inside
+            j = i
+        }
+        return inside
+    }
 }
 
 data class Area(val kind: String, val outer: Ring, val holes: List<Ring>)
@@ -160,9 +216,12 @@ object CampusMapParser {
             buildings = g.features("buildings").mapNotNull { f ->
                 val rings = f.rings
                 val outer = rings.firstOrNull() ?: return@mapNotNull null
+                val name = f.props.str("name")
+                val inside = pois.filter { Storeys.contains(outer, it.lon, it.lat) }
                 Building(
-                    f.props.str("name"), f.props.str("cat"), f.props?.get("levels")?.prim()?.intOrNull,
+                    name, f.props.str("cat"), f.props?.get("levels")?.prim()?.intOrNull,
                     outer, rings.drop(1), f.props?.get("construction")?.prim()?.booleanOrNull ?: false,
+                    Storeys.guess(name, f.props.str("cat"), inside, Storeys.area(outer)),
                 )
             },
             green = areas(g, "green"),

@@ -55,7 +55,7 @@ class MapPainter(context: Context, private val scene: Scene, private val inks: I
     private fun argb(c: Color, alpha: Float = 1f) = c.copy(alpha = c.alpha * alpha).toArgb()
 
     private val typeface: Typeface = runCatching {
-        ResourcesCompat.getFont(context, me.larpvit.design.R.font.plex_mono_semibold)
+        ResourcesCompat.getFont(context, me.larpvit.design.R.font.syne_mono)
     }.getOrNull() ?: Typeface.MONOSPACE
 
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
@@ -78,6 +78,7 @@ class MapPainter(context: Context, private val scene: Scene, private val inks: I
     }
     private val path = Path()
     private val path2 = Path()
+    private val path3 = Path()
     private val archPath = Path()
 
     /** The route on screen at ground level, built once a frame and reused by the archways. */
@@ -109,11 +110,13 @@ class MapPainter(context: Context, private val scene: Scene, private val inks: I
     private val casing = c(0xFF08090A, 0xFFC9BFA9)
     private val footway = c(0xFF6B5547, 0xFFB98670)
     private val railInk = c(0xFF4A4A4D, 0xFF8C8A82)
-    private val roof = c(0xFF2D2F34, 0xFFF8F4EA)
-    private val roofClass = c(0xFF36383E, 0xFFEEE9DD)
+    // Real materials, not a colour code: weathered concrete slabs, the hostels' cream paint.
+    private val roof = c(0xFF2D2F34, 0xFFE6E2DA)
+    private val roofClass = c(0xFF36383E, 0xFFDCD7CD)
+    private val paint = c(0xFF3A352C, 0xFFDCCDB0)
     private val wallLit = c(0xFF3B3D43, 0xFFE6E0D3)
     private val wallShade = c(0xFF1C1D21, 0xFFB9B2A3)
-    private val windowInk = c(0xFFF0C674, 0xFF6F808C)
+    private val windowInk = c(0xFFF0C674, 0xFF57554F)
     private val edge = c(0xFF4C4E55, 0xFF8F8A7E)
     private val crown = c(0xFF2A4628, 0xFF557A40)
     private val crownLit = c(0xFF3B5F35, 0xFF729A56)
@@ -232,7 +235,17 @@ class MapPainter(context: Context, private val scene: Scene, private val inks: I
 
     // ---- drawing ----------------------------------------------------------------------------
 
+    /** Everything at once, as the mini map and a first frame want it. */
     fun draw(canvas: Canvas, width: Float, height: Float, cam: Camera, o: Overlay) {
+        drawStatic(canvas, width, height, cam, o)
+        drawLive(canvas, width, height, cam, o)
+    }
+
+    /**
+     * What stays put while you move: the ground, roads, trees, buildings and the route lying
+     * under them. Drawn off the main thread into the cache ([MapCache]); costly, so it never runs a frame.
+     */
+    fun drawStatic(canvas: Canvas, width: Float, height: Float, cam: Camera, o: Overlay) {
         setView(width, height, cam)
         val night = inks.dark
 
@@ -356,7 +369,13 @@ class MapPainter(context: Context, private val scene: Scene, private val inks: I
             solids += Solid(b.shape, b.holes, b.height, tone, b.index == o.selectedBuilding, null, b.arches)
         }
         for ((p, sh, height) in scene.prpBlocks) solids += Solid(sh, emptyList(), height, 3, p.id == o.selectedPrp, p.letter)
-        solids.sortByDescending { depth(it.shape.cx, it.shape.cy) }
+        // Far to near by each footprint's nearest corner: tall blocks next to big, odd-shaped ones
+        // overlap right, where the middle of a footprint would put an L-shaped block in front.
+        solids.sortByDescending { b ->
+            var near = Float.MAX_VALUE
+            for (k in 0 until b.shape.size) near = min(near, depth(b.shape.x[k], b.shape.y[k]))
+            near
+        }
 
         // Shadows first, all of them, so no shadow falls across a nearer building's walls.
         if (lift > 0.01f) {
@@ -390,13 +409,26 @@ class MapPainter(context: Context, private val scene: Scene, private val inks: I
                 routePath.lineTo(sx(r[i], r[i + 1]), sy(r[i], r[i + 1]))
                 i += 2
             }
-            drawRoute(canvas, o.routePhase, ghost = false)
+            drawRoute(canvas, 0f, ghost = false, dashes = false)
         }
 
         val edgeW = dp(1.1f)
         for (b in solids) drawSolid(canvas, b.shape, b.holes, b.height, b.tone, b.selected, b.letter, edgeW, b.arches)
+    }
 
+    /** What moves every frame on top of the cache: the route's dashes, pins, labels and you. Cheap. */
+    fun drawLive(canvas: Canvas, width: Float, height: Float, cam: Camera, o: Overlay) {
+        setView(width, height, cam)
+        val r = o.route?.takeIf { it.size >= 4 }
+        routeOn = r != null
         if (r != null) {
+            routePath.reset()
+            routePath.moveTo(sx(r[0], r[1]), sy(r[0], r[1]))
+            var i = 2
+            while (i + 1 < r.size) {
+                routePath.lineTo(sx(r[i], r[i + 1]), sy(r[i], r[i + 1]))
+                i += 2
+            }
             drawRoute(canvas, o.routePhase, ghost = true)
             // Start: a ring.
             stroke.color = argb(inks.text)
@@ -463,7 +495,7 @@ class MapPainter(context: Context, private val scene: Scene, private val inks: I
     }
 
     /** The route in ink A over an ink edge with paper dashes running to the end; [ghost] is the faint copy over buildings. */
-    private fun drawRoute(canvas: Canvas, phase: Float, ghost: Boolean) {
+    private fun drawRoute(canvas: Canvas, phase: Float, ghost: Boolean, dashes: Boolean = true) {
         if (!ghost) {
             stroke.color = argb(inks.text, 0.85f)
             stroke.strokeWidth = dp(8f)
@@ -472,7 +504,8 @@ class MapPainter(context: Context, private val scene: Scene, private val inks: I
         stroke.color = argb(inks.a, if (ghost) 0.38f else 1f)
         stroke.strokeWidth = dp(5.5f)
         canvas.drawPath(routePath, stroke)
-        stroke.color = argb(inks.paper, if (ghost) 0.4f else 0.9f)
+        if (!dashes) return
+        stroke.color = argb(inks.paper, 0.9f)
         stroke.strokeWidth = dp(1.8f)
         stroke.pathEffect = DashPathEffect(floatArrayOf(dp(3f), dp(9f)), -phase * dp(12f))
         canvas.drawPath(routePath, stroke)
@@ -535,65 +568,17 @@ class MapPainter(context: Context, private val scene: Scene, private val inks: I
         val windows = s / density > (if (night) 0.45f else 0.8f) && lift > 0.15f
         val raise = height * s * lift
         if (raise >= 1f) {
-            // Walls that face you, back ones first. Outward normals depend on which way the ring turns.
-            val ccw = sh.turn > 0
-            val order = (0 until n).filter { i ->
-                val j = (i + 1) % n
-                val ex = sh.x[j] - sh.x[i]
-                val ey = sh.y[j] - sh.y[i]
-                val nx = if (ccw) ey else -ey
-                val ny = if (ccw) -ex else ex
-                // Its normal, turned into the view: facing you when it points down the screen.
-                nx * sinR + ny * cosR < 0f
-            }.sortedByDescending { i -> depth((sh.x[i] + sh.x[(i + 1) % n]) / 2, (sh.y[i] + sh.y[(i + 1) % n]) / 2) }
-            for (i in order) {
-                val j = (i + 1) % n
-                val ex = sh.x[j] - sh.x[i]
-                val ey = sh.y[j] - sh.y[i]
-                val len = max(1e-3f, sqrt(ex * ex + ey * ey))
-                val nx = (if (ccw) ey else -ey) / len
-                val ny = (if (ccw) -ex else ex) / len
-                // Light from the south-west of the view: walls turned to it print lighter.
-                val vx = nx * cosR - ny * sinR
-                val vy = nx * sinR + ny * cosR
-                val lit = (-0.6f * vx - 0.8f * vy).coerceIn(0f, 1f)
-                path.reset()
-                path.moveTo(sx(sh.x[i], sh.y[i]), sy(sh.x[i], sh.y[i]))
-                path.lineTo(sx(sh.x[j], sh.y[j]), sy(sh.x[j], sh.y[j]))
-                path.lineTo(sx(sh.x[j], sh.y[j]), sy(sh.x[j], sh.y[j], height))
-                path.lineTo(sx(sh.x[i], sh.y[i]), sy(sh.x[i], sh.y[i], height))
-                path.close()
-                // Paper under the ink, so walls hide what's behind them.
-                fill.color = argb(inks.paper)
-                canvas.drawPath(path, fill)
-                fill.color = when {
-                    selected -> argb(inks.a, 0.95f - 0.35f * lit)
-                    tone == 2 -> argb(lerp(lerp(wallShade, wallLit, lit), inks.hostel, 0.22f))
-                    tone == 4 -> argb(lerp(lerp(wallShade, wallLit, lit), inks.food, 0.22f))
-                    else -> argb(lerp(wallShade, wallLit, lit))
-                }
-                canvas.drawPath(path, fill)
-                // The Riso hand: a halftone screen in the shade, thicker the darker the wall.
-                if (screens && lit < 0.5f && !selected) {
-                    shadeDots((0.5f - lit) * if (night) 0.22f else 0.5f)
-                    canvas.drawPath(path, dots)
-                }
-                stroke.color = argb(edge, 0.45f)
-                stroke.strokeWidth = edgeW * 0.8f
-                canvas.drawPath(path, stroke)
-                // A row of windows a storey, when you are close enough to see them.
-                if (windows && height > 3f) {
-                    stroke.color = argb(windowInk, if (night) 0.62f else 0.42f - 0.15f * lit)
-                    stroke.strokeWidth = 1.1f * s * lift
-                    stroke.pathEffect = windowDash
-                    var z = 1.9f
-                    while (z < height - 0.8f) {
-                        canvas.drawLine(sx(sh.x[i], sh.y[i]), sy(sh.x[i], sh.y[i], z), sx(sh.x[j], sh.y[j]), sy(sh.x[j], sh.y[j], z), stroke)
-                        z += 3.3f
-                    }
-                    stroke.pathEffect = null
-                }
-                for (a in arches) if (a.edge == i) drawArch(canvas, sh, i, a, height, edgeW)
+            drawWalls(canvas, sh, height, tone, selected, edgeW, windows, inner = false, arches)
+            // Courtyards and light wells: their own walls, seen through the hole in the roof, so a
+            // courtyard reads as a well with a floor instead of a hole cut through the building.
+            for (hole in holes) {
+                if (hole.size < 3) continue
+                path3.reset()
+                ring(path3, hole, height)
+                canvas.save()
+                canvas.clipPath(path3)
+                drawWalls(canvas, hole, height, tone, selected, edgeW, windows, inner = true, emptyList())
+                canvas.restore()
             }
         }
         // The roof.
@@ -603,37 +588,121 @@ class MapPainter(context: Context, private val scene: Scene, private val inks: I
         path2.fillType = Path.FillType.EVEN_ODD
         fill.color = argb(inks.paper)
         canvas.drawPath(path2, fill)
-        when {
-            selected -> {
-                fill.color = argb(inks.a)
-                canvas.drawPath(path2, fill)
-            }
-            // Classes: inked blocks. Hostels blue, food ochre: flat ink, a kind at a glance.
-            tone == 1 || tone == 3 -> {
-                fill.color = argb(roofClass)
-                canvas.drawPath(path2, fill)
-            }
-            tone == 2 -> {
-                fill.color = argb(lerp(roof, inks.hostel, 0.42f))
-                canvas.drawPath(path2, fill)
-            }
-            tone == 4 -> {
-                fill.color = argb(lerp(roof, inks.food, 0.42f))
-                canvas.drawPath(path2, fill)
-            }
-            else -> {
-                fill.color = argb(roof)
-                canvas.drawPath(path2, fill)
-            }
+        fill.color = when {
+            selected -> argb(inks.a)
+            tone == 1 || tone == 3 -> argb(roofClass)
+            tone == 2 -> argb(lerp(roof, paint, 0.35f))
+            else -> argb(roof)
         }
+        canvas.drawPath(path2, fill)
         stroke.color = argb(if (selected) inks.text else edge, if (selected) 0.8f else 0.7f)
         stroke.strokeWidth = edgeW
         canvas.drawPath(path2, stroke)
+        path2.fillType = Path.FillType.WINDING
         if (letter != null && s / density > 0.34f) {
             label.color = argb(if (selected) inks.paper else inks.text)
             label.textSize = dp(13f)
             canvas.drawText(letter, sx(sh.cx, sh.cy), sy(sh.cx, sh.cy, height) + dp(4.5f), label)
         }
+    }
+
+    private val wallOrder = ArrayList<Int>()
+    private val wallDepth = FloatArray(4096)
+
+    /**
+     * The walls of one ring that face you, back ones first. [inner] is a courtyard's ring: its
+     * walls face into the hole, so their normals turn the other way.
+     */
+    private fun drawWalls(canvas: Canvas, sh: Shape, height: Float, tone: Int, selected: Boolean, edgeW: Float, windows: Boolean, inner: Boolean, arches: List<Passage>) {
+        val n = sh.size
+        // Outward normals depend on which way the ring turns; a courtyard's point the other way.
+        val ccw = (sh.turn > 0) != inner
+        wallOrder.clear()
+        for (i in 0 until n) {
+            val k = (i + 1) % n
+            val ex = sh.x[k] - sh.x[i]
+            val ey = sh.y[k] - sh.y[i]
+            val nx = if (ccw) ey else -ey
+            val ny = if (ccw) -ex else ex
+            // Its normal, turned into the view: facing you when it points down the screen.
+            if (nx * sinR + ny * cosR < 0f) {
+                if (i < wallDepth.size) wallDepth[i] = depth((sh.x[i] + sh.x[k]) / 2, (sh.y[i] + sh.y[k]) / 2)
+                wallOrder += i
+            }
+        }
+        wallOrder.sortByDescending { if (it < wallDepth.size) wallDepth[it] else 0f }
+        for (i in wallOrder) {
+            val k = (i + 1) % n
+            val ex = sh.x[k] - sh.x[i]
+            val ey = sh.y[k] - sh.y[i]
+            val len = max(1e-3f, sqrt(ex * ex + ey * ey))
+            val nx = (if (ccw) ey else -ey) / len
+            val ny = (if (ccw) -ex else ex) / len
+            // Light from the south-west of the view: walls turned to it print lighter.
+            val vx = nx * cosR - ny * sinR
+            val vy = nx * sinR + ny * cosR
+            val lit = (-0.6f * vx - 0.8f * vy).coerceIn(0f, 1f) * if (inner) 0.7f else 1f
+            path.reset()
+            path.moveTo(sx(sh.x[i], sh.y[i]), sy(sh.x[i], sh.y[i]))
+            path.lineTo(sx(sh.x[k], sh.y[k]), sy(sh.x[k], sh.y[k]))
+            path.lineTo(sx(sh.x[k], sh.y[k]), sy(sh.x[k], sh.y[k], height))
+            path.lineTo(sx(sh.x[i], sh.y[i]), sy(sh.x[i], sh.y[i], height))
+            path.close()
+            fill.color = when {
+                selected -> argb(lerp(inks.paper, inks.a, 0.95f - 0.35f * lit))
+                tone == 2 -> argb(lerp(lerp(wallShade, wallLit, lit), paint, 0.18f))
+                else -> argb(lerp(wallShade, wallLit, lit))
+            }
+            canvas.drawPath(path, fill)
+            // The Riso hand: a halftone screen in the shade, thicker the darker the wall.
+            if (screens && lit < 0.5f && !selected) {
+                shadeDots((0.5f - lit) * if (night) 0.22f else 0.5f)
+                canvas.drawPath(path, dots)
+            }
+            stroke.color = argb(edge, 0.45f)
+            stroke.strokeWidth = edgeW * 0.8f
+            canvas.drawPath(path, stroke)
+            // A row of windows a storey, when you are close enough to see them: short marks laid
+            // along the wall, a few left dark at night, never a dashed stroke (slow to draw).
+            if (windows && height > 3f) drawWindows(canvas, sh.x[i], sh.y[i], sh.x[k], sh.y[k], len, height, lit, i)
+            for (a in arches) if (a.edge == i && len >= 2f * a.halfWidth + 0.6f) drawArch(canvas, sh, i, a, height, edgeW)
+        }
+    }
+
+    private var windowPts = FloatArray(1024)
+
+    private fun drawWindows(canvas: Canvas, x0: Float, y0: Float, x1: Float, y1: Float, len: Float, height: Float, lit: Float, seed: Int) {
+        val bay = 3.2f
+        val bays = (len / bay).toInt()
+        if (bays < 1) return
+        val wx = (x1 - x0) / len
+        val wy = (y1 - y0) / len
+        val pad = (len - bays * bay) / 2 + 0.7f
+        var count = 0
+        var z = 1.9f
+        var floor = 0
+        while (z < height - 0.8f) {
+            for (b in 0 until bays) {
+                // At night some rooms are dark: a fixed pattern per wall, floor and bay.
+                if (night && ((seed * 31 + floor * 17 + b * 7) % 5 == 0)) continue
+                val a = pad + b * bay
+                val ax = x0 + wx * a
+                val ay = y0 + wy * a
+                val bx = ax + wx * 1.8f
+                val by = ay + wy * 1.8f
+                if (count + 4 > windowPts.size) windowPts = windowPts.copyOf(windowPts.size * 2)
+                windowPts[count++] = sx(ax, ay); windowPts[count++] = sy(ax, ay, z)
+                windowPts[count++] = sx(bx, by); windowPts[count++] = sy(bx, by, z)
+            }
+            z += 3.3f
+            floor++
+        }
+        if (count == 0) return
+        stroke.color = argb(windowInk, if (night) 0.62f else 0.42f - 0.15f * lit)
+        stroke.strokeWidth = 1.1f * s * lift
+        stroke.strokeCap = Paint.Cap.BUTT
+        canvas.drawLines(windowPts, 0, count, stroke)
+        stroke.strokeCap = Paint.Cap.ROUND
     }
 
     /** Which places get a pin first when pins crowd: the ones people look for most, and a building before the offices inside it. */

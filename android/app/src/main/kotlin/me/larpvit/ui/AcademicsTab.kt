@@ -1,5 +1,6 @@
 package me.larpvit.ui
 
+import me.larpvit.design.feltClickable
 import androidx.compose.foundation.layout.defaultMinSize
 import me.larpvit.design.RuledRow
 import me.larpvit.design.HeavyRule
@@ -232,7 +233,7 @@ private fun AssignmentsSegment(snapshot: Snapshot) {
                         Modifier
                             .fillMaxWidth()
                             .sharedCard(route.sharedKey)
-                            .clickable(role = androidx.compose.ui.semantics.Role.Button) { nav.go(route) }
+                            .feltClickable(role = androidx.compose.ui.semantics.Role.Button) { nav.go(route) }
                             .padding(top = 10.dp, bottom = 2.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
@@ -324,7 +325,7 @@ private fun ExamsSegment(exams: List<Exam>) {
                     .defaultMinSize(minHeight = 48.dp)
                     .clip(TileShape)
                     .background(inks.paper)
-                    .clickable(role = Role.Button) { nav.go(r) }
+                    .feltClickable(role = Role.Button) { nav.go(r) }
                     .padding(horizontal = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -405,7 +406,7 @@ internal fun ExamCard(exam: Exam, today: LocalDate, modifier: Modifier = Modifie
                 if (exam.seat.isNotBlank()) InkText("Seat ${exam.seat}", style = RisoType.small)
                 if (days != null && days >= 0) {
                     val context = LocalContext.current
-                    Box(Modifier.padding(top = 6.dp).clickable(role = Role.Button) { addToCalendar(context, exam) }) {
+                    Box(Modifier.padding(top = 6.dp).feltClickable(role = Role.Button) { addToCalendar(context, exam) }) {
                         InkChip("Add to calendar")
                     }
                 }
@@ -542,7 +543,7 @@ private fun FacultySegment(snapshot: Snapshot) {
                             androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 if (f.cabin.isNotBlank()) me.larpvit.ui.map.MapChip(f.cabin, label = "Cabin ${f.cabin}")
                                 if (f.email.isNotBlank()) {
-                                    Box(Modifier.clickable(role = Role.Button) {
+                                    Box(Modifier.feltClickable(role = Role.Button) {
                                         runCatching {
                                             context.startActivity(Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:" + f.email)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                                         }
@@ -566,7 +567,7 @@ private fun FacultySegment(snapshot: Snapshot) {
             Spacer(Modifier.height(10.dp))
         }
         if (campus.hodDean.isNotEmpty()) {
-            Box(Modifier.sharedCard(Route.People.sharedKey).clickable(role = Role.Button) { nav.go(Route.People) }.padding(bottom = 14.dp)) {
+            Box(Modifier.sharedCard(Route.People.sharedKey).feltClickable(role = Role.Button) { nav.go(Route.People) }.padding(bottom = 14.dp)) {
                 InkChip("HOD and dean: " + campus.hodDean.joinToString(", ") { titleCase(it.name.removePrefix("Dr. ")) }, solid = true)
             }
         }
@@ -713,7 +714,7 @@ private fun PlannerCard(snapshot: Snapshot) {
                     InkText("${c.code} · ${c.parts.joinToString(" + ")} · ${fmt(c.credits)} credit${if (c.credits == 1.0) "" else "s"}", style = RisoType.small)
                 }
                 Spacer(Modifier.width(8.dp))
-                Box(Modifier.clickable(role = Role.Switch) { out[i] = !out[i] }) { InkChip(if (out[i]) "Count it" else "Leave out", solid = out[i]) }
+                Box(Modifier.feltClickable(role = Role.Switch) { out[i] = !out[i] }) { InkChip(if (out[i]) "Count it" else "Leave out", solid = out[i]) }
             }
             if (out[i]) InkText("Left out of the estimate until you count it again.", style = RisoType.small, modifier = Modifier.padding(top = 2.dp))
             else ChoiceRow(GradePoints.map { it.first }, picks[i]) { picks[i] = it }
@@ -745,7 +746,7 @@ private fun SegmentBar(items: List<String>, selected: Int, counts: Map<Int, Int>
                     .clip(me.larpvit.design.TileShape)
                     .background(if (on) inks.text else inks.surface)
                     .then(if (on) Modifier else Modifier.border(1.dp, inks.rule, me.larpvit.design.TileShape))
-                    .clickable(role = Role.Tab) { onSelect(i) }
+                    .feltClickable(role = Role.Tab) { onSelect(i) }
                     .semantics {
                         contentDescription = label + (counts[i]?.takeIf { it > 0 }?.let { ", $it" } ?: "")
                         this.selected = on

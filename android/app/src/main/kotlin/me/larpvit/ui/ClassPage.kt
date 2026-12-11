@@ -1,5 +1,6 @@
 package me.larpvit.ui
 
+import me.larpvit.design.feltCombinedClickable
 import android.app.Activity
 import android.app.DatePickerDialog
 import android.app.TimePickerDialog
@@ -419,7 +420,7 @@ internal fun PointRow(p: Point, onTick: () -> Unit, onOpen: () -> Unit, modifier
     Row(
         modifier
             .fillMaxWidth()
-            .combinedClickable(remember { MutableInteractionSource() }, indication = null, role = Role.Button, onClick = onOpen)
+            .feltCombinedClickable(remember { MutableInteractionSource() }, indication = null, role = Role.Button, onClick = onOpen)
             .drawBehind { drawRect(inks.rule, Offset(0f, size.height - 1.dp.toPx()), Size(size.width, 1.dp.toPx())) }
             .padding(vertical = 12.dp),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -432,7 +433,7 @@ internal fun PointRow(p: Point, onTick: () -> Unit, onOpen: () -> Unit, modifier
                 .size(22.dp)
                 .clip(CircleShape)
                 .then(if (p.done) Modifier.background(inks.muted) else Modifier.border(2.dp, inks.text, CircleShape))
-                .combinedClickable(remember { MutableInteractionSource() }, indication = null, role = Role.Checkbox, onClick = onTick)
+                .feltCombinedClickable(remember { MutableInteractionSource() }, indication = null, role = Role.Checkbox, onClick = onTick)
                 .semantics { contentDescription = if (p.done) "Done. Mark not done" else "Mark done" },
             contentAlignment = Alignment.Center,
         ) { if (p.done) IconGlyph(RisoIcon.Tick, inks.paper, Modifier.size(14.dp)) }
@@ -485,7 +486,7 @@ internal fun AttachmentGrid(files: List<Attachment>, onOpen: (Attachment) -> Uni
                             Modifier
                                 .weight(1f)
                                 .aspectRatio(1f)
-                                .combinedClickable(remember { MutableInteractionSource() }, indication = null, role = Role.Button, onLongClick = { onDelete(a) }, onClick = { onOpen(a) })
+                                .feltCombinedClickable(remember { MutableInteractionSource() }, indication = null, role = Role.Button, onLongClick = { onDelete(a) }, onClick = { onOpen(a) })
                                 .semantics { contentDescription = "${a.name}. Hold to remove" },
                         )
                     }
@@ -561,7 +562,7 @@ internal fun UndoBar(what: String, modifier: Modifier = Modifier, onUndo: () -> 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun Modifier.combinedClickableSafe(onClick: () -> Unit): Modifier =
-    combinedClickable(remember { MutableInteractionSource() }, indication = null, role = Role.Button, onClick = onClick)
+    feltCombinedClickable(remember { MutableInteractionSource() }, indication = null, role = Role.Button, onClick = onClick)
 
 /** Camera, Photo, File, Scan: the bottom bar of a class page, on the surface. */
 @Composable

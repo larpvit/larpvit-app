@@ -1,5 +1,6 @@
 package me.larpvit.ui
 
+import me.larpvit.design.feltClickable
 import android.Manifest
 import android.content.pm.PackageManager
 import android.net.Uri
@@ -179,7 +180,7 @@ internal fun ScannerHost() {
             }
         }
         if (askClose) {
-            Box(Modifier.fillMaxSize().background(inks.text.copy(alpha = 0.4f)).clickable(role = Role.Button) { askClose = false }, contentAlignment = Alignment.Center) {
+            Box(Modifier.fillMaxSize().background(inks.text.copy(alpha = 0.4f)).feltClickable(role = Role.Button) { askClose = false }, contentAlignment = Alignment.Center) {
                 InkCard(Modifier.padding(Gutter).fillMaxWidth()) {
                     InkText("Discard this scan?", style = RisoType.title)
                     Spacer(Modifier.height(6.dp))
@@ -262,7 +263,7 @@ private fun CameraScreen(s: ScanState, onDone: () -> Unit, onClose: () -> Unit) 
             Modifier.fillMaxWidth().background(Color(0x88000000)).windowInsetsPadding(WindowInsets.statusBars).padding(horizontal = 14.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            DarkChip("Close", onClose)
+            DarkIcon(me.larpvit.design.RisoIcon.Close, "Close", onClick = onClose)
             Spacer(Modifier.weight(1f))
             BasicText(
                 when (val at = s.into) {
@@ -273,12 +274,14 @@ private fun CameraScreen(s: ScanState, onDone: () -> Unit, onClose: () -> Unit) 
                 style = RisoType.label.copy(color = Color.White),
             )
             Spacer(Modifier.weight(1f))
-            DarkChip(
+            DarkIcon(
+                if (flash == ImageCapture.FLASH_MODE_OFF) me.larpvit.design.RisoIcon.FlashOff else me.larpvit.design.RisoIcon.Flash,
                 when (flash) {
                     ImageCapture.FLASH_MODE_ON -> "Flash on"
                     ImageCapture.FLASH_MODE_AUTO -> "Flash auto"
                     else -> "Flash off"
                 },
+                badge = if (flash == ImageCapture.FLASH_MODE_AUTO) "A" else null,
             ) {
                 flash = when (flash) {
                     ImageCapture.FLASH_MODE_OFF -> ImageCapture.FLASH_MODE_AUTO
@@ -298,13 +301,8 @@ private fun CameraScreen(s: ScanState, onDone: () -> Unit, onClose: () -> Unit) 
             error?.let {
                 BasicText(it, style = RisoType.small.copy(color = Color(0xFFFFB4B4)), modifier = Modifier.padding(horizontal = Gutter, vertical = 8.dp))
             }
-            BasicText(
-                "Hold the page flat and fill the frame. Corners are found for you; adjust them after.",
-                style = RisoType.small.copy(color = Color(0xFFBDBDBD)),
-                modifier = Modifier.padding(horizontal = Gutter).padding(bottom = 14.dp),
-            )
             Row(Modifier.fillMaxWidth().padding(horizontal = 22.dp), verticalAlignment = Alignment.CenterVertically) {
-                DarkChip("Gallery") {
+                DarkIcon(me.larpvit.design.RisoIcon.Picture, "From the gallery", size = 56.dp) {
                     runCatching { gallery.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
                 }
                 Spacer(Modifier.weight(1f))
@@ -315,8 +313,8 @@ private fun CameraScreen(s: ScanState, onDone: () -> Unit, onClose: () -> Unit) 
                         .padding(7.dp)
                         .clip(CircleShape)
                         .background(if (capture != null && !busy) inks.a else Color(0xFF666666))
-                        .clickable(enabled = capture != null && !busy, role = Role.Button) {
-                            val c = capture ?: return@clickable
+                        .feltClickable(enabled = capture != null && !busy, role = Role.Button) {
+                            val c = capture ?: return@feltClickable
                             busy = true
                             haptics.heavy()
                             val file = repo.scanner.newPhotoFile()
@@ -363,7 +361,7 @@ private fun LastPage(s: ScanState, onDone: () -> Unit) {
             .size(64.dp)
             .clip(RoundedCorner)
             .border(2.dp, Color.White, RoundedCorner)
-            .clickable(enabled = s.pages.isNotEmpty(), role = Role.Button, onClick = onDone)
+            .feltClickable(enabled = s.pages.isNotEmpty(), role = Role.Button, onClick = onDone)
             .semantics { contentDescription = "Done, ${s.pages.size} pages" },
         contentAlignment = Alignment.Center,
     ) {
@@ -374,7 +372,7 @@ private fun LastPage(s: ScanState, onDone: () -> Unit) {
                 BasicText("${s.pages.size}", style = RisoType.label.copy(color = Color.White))
             }
         } else {
-            BasicText("Done", style = RisoType.label.copy(color = Color(0xFF888888)))
+            me.larpvit.design.IconGlyph(me.larpvit.design.RisoIcon.Tick, Color(0xFF888888), Modifier.size(24.dp))
         }
     }
 }
@@ -382,15 +380,20 @@ private fun LastPage(s: ScanState, onDone: () -> Unit) {
 private val RoundedCorner = androidx.compose.foundation.shape.RoundedCornerShape(10.dp)
 
 @Composable
-private fun DarkChip(text: String, onClick: () -> Unit) {
+private fun DarkIcon(icon: me.larpvit.design.RisoIcon, description: String, size: androidx.compose.ui.unit.Dp = 48.dp, badge: String? = null, onClick: () -> Unit) {
     Box(
         Modifier
+            .size(size)
             .clip(RoundedCorner)
             .background(Color(0x99000000))
             .border(1.5.dp, Color(0x66FFFFFF), RoundedCorner)
-            .clickable(role = Role.Button, onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 10.dp),
-    ) { BasicText(text.uppercase(), style = RisoType.label.copy(color = Color.White)) }
+            .feltClickable(role = Role.Button, onClick = onClick)
+            .semantics { contentDescription = description },
+        contentAlignment = Alignment.Center,
+    ) {
+        me.larpvit.design.IconGlyph(icon, Color.White, Modifier.size(22.dp))
+        if (badge != null) BasicText(badge, Modifier.align(Alignment.BottomEnd).padding(end = 6.dp, bottom = 3.dp), style = RisoType.label.copy(color = Color.White, fontSize = 10.sp))
+    }
 }
 
 // ---- rendering cache -----------------------------------------------------------------------
@@ -656,7 +659,7 @@ private fun AssignmentChoice(onPick: (UploadTarget) -> Unit, onCancel: () -> Uni
         Column(Modifier.heightIn(max = 260.dp).verticalScroll(rememberScrollState())) {
             open.forEach { (t, info) ->
                 Row(
-                    Modifier.fillMaxWidth().clickable(role = Role.Button) { onPick(t) }.padding(vertical = 8.dp),
+                    Modifier.fillMaxWidth().feltClickable(role = Role.Button) { onPick(t) }.padding(vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Column(Modifier.weight(1f)) {
@@ -696,7 +699,7 @@ private fun PageCard(i: Int, p: ScanPage, count: Int, onCamera: (Into) -> Unit, 
                 .border(2.dp, inks.text, RoundedCorner)
                 .clip(RoundedCorner)
                 .background(Color.White)
-                .clickable(role = Role.Button) { p.shots.firstOrNull()?.let { onCrop(it.id) } },
+                .feltClickable(role = Role.Button) { p.shots.firstOrNull()?.let { onCrop(it.id) } },
             contentAlignment = Alignment.Center,
         ) {
             if (img != null) Image(img, "Page ${i + 1}", Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
@@ -733,7 +736,7 @@ private fun PageCard(i: Int, p: ScanPage, count: Int, onCamera: (Into) -> Unit, 
 
 @Composable
 private fun Action(text: String, solid: Boolean = false, onClick: () -> Unit) {
-    Box(Modifier.clickable(role = Role.Button, onClick = onClick).padding(vertical = 4.dp)) { InkChip(text, solid = solid) }
+    Box(Modifier.feltClickable(role = Role.Button, onClick = onClick).padding(vertical = 4.dp)) { InkChip(text, solid = solid) }
 }
 
 // ---- crop ------------------------------------------------------------------------------------

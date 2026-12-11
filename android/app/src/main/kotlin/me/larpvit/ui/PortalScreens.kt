@@ -1,5 +1,6 @@
 package me.larpvit.ui
 
+import me.larpvit.design.feltClickable
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -185,7 +186,7 @@ internal fun ProjectsScreen(route: Route) {
         val areas = remember(all) { all.map { it.area }.filter { it.isNotBlank() }.groupingBy { it }.eachCount().entries.sortedByDescending { it.value }.map { it.key } }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             areas.forEach { a ->
-                Box(Modifier.clickable(role = Role.Button) { area = if (area == a) "" else a }) { InkChip(a, solid = area == a) }
+                Box(Modifier.feltClickable(role = Role.Button) { area = if (area == a) "" else a }) { InkChip(a, solid = area == a) }
             }
         }
         if (area.isNotEmpty()) {
@@ -245,7 +246,7 @@ internal fun RulesScreen(route: Route) {
                 InkCard(Modifier.fillMaxWidth(), kind = Kind.Vtop, plateOffset = 3.dp) {
                     items.take(40).forEachIndexed { i, f ->
                         if (i > 0) Rule()
-                        Column(Modifier.fillMaxWidth().clickable(role = Role.Button) { open = if (open == f.question) "" else f.question }.padding(vertical = 6.dp)) {
+                        Column(Modifier.fillMaxWidth().feltClickable(role = Role.Button) { open = if (open == f.question) "" else f.question }.padding(vertical = 6.dp)) {
                             InkText(f.question, style = RisoType.body.copy(fontWeight = FontWeight.SemiBold))
                             if (open == f.question) InkText(f.answer.ifBlank { "VTOP gives no answer." }, style = RisoType.small, modifier = Modifier.padding(top = 4.dp))
                         }

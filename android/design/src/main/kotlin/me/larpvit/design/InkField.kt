@@ -81,7 +81,7 @@ fun InkField(
                 Box(
                     Modifier
                         .defaultMinSize(minWidth = 64.dp, minHeight = 48.dp)
-                        .clickable(role = Role.Button) { reveal = !reveal },
+                        .feltClickable(role = Role.Button) { reveal = !reveal },
                     contentAlignment = Alignment.Center,
                 ) {
                     BasicText(

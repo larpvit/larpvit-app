@@ -1,5 +1,6 @@
-Campus map data by Jeman (vit-map, https://vit-map.vercel.app), shared under the MIT licence
-and bundled here with his permission, as a fallback for when it can't be downloaded.
+The campus map is larpVIT's own copy, kept and edited here; the app never downloads it.
+It began from Jeman's vit-map (https://vit-map.vercel.app, build of 7 December 2026),
+shared under the MIT licence and bundled with his permission.
 
 Buildings, paths and places in it are © OpenStreetMap contributors, available under the
 Open Database Licence (ODbL): https://www.openstreetmap.org/copyright

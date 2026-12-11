@@ -1,5 +1,6 @@
 package me.larpvit.ui
 
+import me.larpvit.design.feltClickable
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -57,7 +58,7 @@ private fun sourceText(source: String) = when (source) {
 internal fun FacultyRatingLink(empId: String?, name: String, modifier: Modifier = Modifier) {
     val nav = LocalNav.current
     val found = rememberFacultyBook()?.find(empId, name)?.takeIf { it.reviewCount > 0 } ?: return
-    Box(modifier.clickable(role = Role.Button) { nav.go(Route.FacultyReview(found.id)) }) {
+    Box(modifier.feltClickable(role = Role.Button) { nav.go(Route.FacultyReview(found.id)) }) {
         InkChip("Rated ${ratingText(found.rating)} · ${reviewsText(found.reviewCount)}")
     }
 }
@@ -74,7 +75,7 @@ internal fun FacultyReviewsScreen(route: Route) {
         Spacer(Modifier.height(10.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             listOf("vellore" to "Vellore", "chennai" to "Chennai").forEach { (id, label) ->
-                Box(Modifier.clickable(role = Role.Button) { campus = id }) { InkChip(label, solid = campus == id) }
+                Box(Modifier.feltClickable(role = Role.Button) { campus = id }) { InkChip(label, solid = campus == id) }
             }
         }
         if (book == null) {
@@ -131,8 +132,8 @@ internal fun FacultyReviewScreen(route: Route.FacultyReview) {
         if (courses.size > 1) {
             Spacer(Modifier.height(12.dp))
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Box(Modifier.clickable(role = Role.Button) { course = null }) { InkChip("All", solid = course == null) }
-                courses.forEach { c -> Box(Modifier.clickable(role = Role.Button) { course = c }) { InkChip(c, solid = course == c) } }
+                Box(Modifier.feltClickable(role = Role.Button) { course = null }) { InkChip("All", solid = course == null) }
+                courses.forEach { c -> Box(Modifier.feltClickable(role = Role.Button) { course = c }) { InkChip(c, solid = course == c) } }
             }
         }
         val shown = remember(f, course) { f.reviews.filter { course == null || it.course == course }.sortedByDescending { it.date } }

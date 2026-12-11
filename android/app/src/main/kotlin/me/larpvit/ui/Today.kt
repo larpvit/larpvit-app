@@ -1,5 +1,6 @@
 package me.larpvit.ui
 
+import me.larpvit.design.feltClickable
 import android.graphics.BitmapFactory
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -111,7 +112,7 @@ internal fun TodayScreen(state: UiState, snapshot: Snapshot) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Box(Modifier.weight(1f)) { Wordmark() }
             IconBox(RisoIcon.Search, "Search everything", { nav.go(Route.Find) })
-            Avatar(initialOf(snapshot), onClick = { nav.go(Route.You) })
+            MascotAvatar(state.mascot, 44.dp) { nav.go(Route.You) }
         }
         Spacer(Modifier.height(8.dp))
         Mono(today.format(Day) + " · " + shortSemester(snapshot.semester.name).uppercase() + (state.busy?.let { " · Syncing" } ?: ""))
@@ -373,7 +374,7 @@ private fun PinnedRow(look: Look, hold: () -> Unit) {
 /** A tap target with no ripple: the Riso grid shows presses by sinking tiles, not by splashes. */
 @Composable
 internal fun Modifier.clickableNoRipple(onClick: () -> Unit): Modifier =
-    clickable(remember { MutableInteractionSource() }, indication = null, onClick = onClick)
+    feltClickable(remember { MutableInteractionSource() }, indication = null, onClick = onClick)
 
 // ---- The picture ----
 

@@ -1,5 +1,6 @@
 package me.larpvit.ui.map
 
+import me.larpvit.design.feltClickable
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -135,9 +136,9 @@ internal fun FloorPlanScreen(route: Route.Floor) {
 
         val building = loaded?.getOrNull()
         when {
-            loaded == null -> Box(Modifier.fillMaxWidth().height(360.dp), contentAlignment = Alignment.Center) { Mono("Fetching the plan…") }
+            loaded == null -> Box(Modifier.fillMaxWidth().height(360.dp), contentAlignment = Alignment.Center) { me.larpvit.design.LoadingPlate(lines = 3) }
             building == null -> Column(Modifier.fillMaxWidth().height(360.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
-                Mono("Couldn't fetch the plan", align = TextAlign.Center)
+                Mono("Couldn't open the plan", align = TextAlign.Center)
                 Spacer(Modifier.height(10.dp))
                 InkButton("Try again", { attempt++ }, quiet = true)
             }
@@ -187,7 +188,7 @@ private fun FloorPicker(floors: List<String>, shown: String, goal: String?, onPi
                     .clip(TileShape)
                     .background(if (on) inks.a else inks.surface)
                     .then(if (on) Modifier else Modifier.border(1.dp, inks.rule, TileShape))
-                    .clickable(role = Role.Tab) { haptics.tick(); onPick(f) }
+                    .feltClickable(role = Role.Tab) { haptics.tick(); onPick(f) }
                     .semantics { contentDescription = "Floor $f" + if (goal != null && f.equals(goal, true)) ", your room" else ""; selected = on },
                 contentAlignment = Alignment.Center,
             ) {

@@ -1,5 +1,6 @@
 package me.larpvit.ui
 
+import me.larpvit.design.feltClickable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -99,7 +100,7 @@ internal fun LeavePlannerScreen(route: Route) {
                                         .clip(RoundedCornerShape(6.dp))
                                         .background(if (on) inks.a else Color.Transparent)
                                         .then(if (d == today) Modifier.border(2.dp, inks.text, RoundedCornerShape(6.dp)) else Modifier)
-                                        .clickable(enabled = open, role = Role.Checkbox) {
+                                        .feltClickable(enabled = open, role = Role.Checkbox) {
                                             val e = d.toEpochDay()
                                             picked = if (on) picked - e else picked + e
                                         }

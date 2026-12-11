@@ -1,5 +1,7 @@
 package me.larpvit.ui
 
+import me.larpvit.design.feltClickable
+import me.larpvit.design.feltCombinedClickable
 import me.larpvit.data.isPdf
 import androidx.compose.ui.semantics.heading
 import me.larpvit.design.Rule
@@ -199,7 +201,7 @@ internal fun ErrorNote(text: String, onRetry: (() -> Unit)?) {
         InkText(text, style = RisoType.small)
         if (onRetry != null) {
             Spacer(Modifier.height(8.dp))
-            Box(Modifier.clickable(role = Role.Button, onClick = onRetry)) { InkChip("Try again", solid = true) }
+            Box(Modifier.feltClickable(role = Role.Button, onClick = onRetry)) { InkChip("Try again", solid = true) }
         }
     }
 }
@@ -286,7 +288,7 @@ internal fun FileRow(
         Row(
             Modifier
                 .fillMaxWidth()
-                .combinedClickable(role = Role.Button, onClick = open, onLongClick = { if (file != null) askDelete = !askDelete })
+                .feltCombinedClickable(role = Role.Button, onClick = open, onLongClick = { if (file != null) askDelete = !askDelete })
                 .padding(vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -300,7 +302,7 @@ internal fun FileRow(
                 p != null -> InkChip(p.fraction?.let { "${(it * 100).toInt()}%" } ?: sizeText(p.done), solid = true)
                 file != null -> InkChip("Open", solid = true)
                 else -> Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.clickable(role = Role.Button, onClick = save)) { InkChip("Save") }
+                    Box(Modifier.feltClickable(role = Role.Button, onClick = save)) { InkChip("Save") }
                     InkChip("View", solid = true)
                 }
             }
@@ -311,9 +313,9 @@ internal fun FileRow(
         }
         AnimatedVisibility(askDelete && file != null) {
             Row(Modifier.padding(bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Box(Modifier.clickable(role = Role.Button) { repo.files.delete(key); askDelete = false; haptics.tick() }) { InkChip("Delete download", solid = true) }
-                Box(Modifier.clickable(role = Role.Button) { file?.let(repo.files::share); askDelete = false }) { InkChip("Share") }
-                Box(Modifier.clickable(role = Role.Button) { askDelete = false }) { InkChip("Keep") }
+                Box(Modifier.feltClickable(role = Role.Button) { repo.files.delete(key); askDelete = false; haptics.tick() }) { InkChip("Delete download", solid = true) }
+                Box(Modifier.feltClickable(role = Role.Button) { file?.let(repo.files::share); askDelete = false }) { InkChip("Share") }
+                Box(Modifier.feltClickable(role = Role.Button) { askDelete = false }) { InkChip("Keep") }
             }
         }
         error?.let { InkText(it, style = RisoType.small.copy(color = inks.a), modifier = Modifier.padding(bottom = 6.dp)) }

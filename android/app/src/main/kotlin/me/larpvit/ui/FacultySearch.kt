@@ -1,5 +1,6 @@
 package me.larpvit.ui
 
+import me.larpvit.design.feltClickable
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.clickable
@@ -124,7 +125,7 @@ private fun FacultyHitCard(hit: FacultyHit) {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (card.cabin.isNotBlank()) me.larpvit.ui.map.MapChip(card.cabin, label = "Cabin ${card.cabin}")
                     if (card.email.isNotBlank()) {
-                        Box(Modifier.clickable(role = Role.Button) {
+                        Box(Modifier.feltClickable(role = Role.Button) {
                             runCatching {
                                 context.startActivity(Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:" + card.email)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                             }

@@ -8,13 +8,12 @@
 
 const SKIP_WORDS = new Set(["and", "of", "the", "for", "in", "to", "with", "on", "a", "an", "&", "-", "i", "ii", "iii", "iv", "lab", "laboratory", "theory", "embedded"]);
 
-/** Three or four letters for a chip: Physics → PHY, Technical English → ENG, Data Structures and Algorithms → DSA. */
+/** Filler words go, then the first letter of every main word (Structured and Object-Oriented Programming → SOOP); one word gives its first three letters. */
 function suggestCode(name) {
   const words = (name || "").split(/[^A-Za-z0-9]+/).filter((w) => w && !SKIP_WORDS.has(w.toLowerCase()));
   const out = !words.length ? (name || "").replace(/[^A-Za-z0-9]/g, "").slice(0, 3)
     : words.length === 1 ? words[0].slice(0, 3)
-    : words.length === 2 ? words[1].slice(0, 3)
-    : words.slice(0, 4).map((w) => w[0]).join("");
+    : words.map((w) => w[0]).join("");
   return out.toUpperCase();
 }
 
@@ -242,3 +241,51 @@ function screenNotes(s, args = {}) {
 }
 
 if (typeof module !== "undefined") module.exports = { suggestCode, shortSemester };
+
+// ---- the attendance calculator ---------------------------------------------------------------------
+
+/** Add classes you'll attend and miss; a ring shows where the course lands against the 75 line. */
+const Calculator = {
+  open(row) {
+    let attend = 0, miss = 0;
+    const R = 62, C = 2 * Math.PI * R;
+    const ring = h("svg", { viewBox: "0 0 160 160", width: 170, height: 170, class: "calcring", "aria-hidden": "true" });
+    const big = h("div.calcpct"), frac = h("div.label"), verdict = h("div.strong"), now = small("");
+    const counts = { attend: h("b.calcnum"), miss: h("b.calcnum") };
+    const seg = (cls) => { const c = document.createElementNS("http://www.w3.org/2000/svg", "circle"); c.setAttribute("cx", 80); c.setAttribute("cy", 80); c.setAttribute("r", R); c.setAttribute("class", cls); ring.append(c); return c; };
+    const ground = seg("g-miss"), sNow = seg("g-now"), sAdd = seg("g-add"), sMissed = seg("g-missed");
+    const tick = document.createElementNS("http://www.w3.org/2000/svg", "line");
+    const ang = (-90 + 270) * Math.PI / 180;
+    tick.setAttribute("x1", 80 + (R - 17) * Math.cos(ang)); tick.setAttribute("y1", 80 + (R - 17) * Math.sin(ang));
+    tick.setAttribute("x2", 80 + (R + 13) * Math.cos(ang)); tick.setAttribute("y2", 80 + (R + 13) * Math.sin(ang));
+    tick.setAttribute("class", "g-tick"); ring.append(tick);
+    const put = (el, from, part) => { el.style.strokeDasharray = `${Math.max(0, part * C)} ${C}`; el.style.strokeDashoffset = `${-from * C}`; };
+    const draw = () => {
+      const after = { ...row, attended: row.attended + attend, total: row.total + attend + miss };
+      const t = Math.max(1, after.total), bad = Rules.atRisk(after);
+      put(sNow, 0, row.attended / t); put(sAdd, row.attended / t, attend / t); put(sMissed, (row.attended + attend) / t, (row.total - row.attended) / t);
+      big.textContent = `${Rules.percent(after)}%`; big.classList.toggle("bad", bad);
+      frac.textContent = `${after.attended}/${after.total}`;
+      verdict.textContent = bad ? "Below the line." : "On the line or above."; verdict.style.color = bad ? "var(--accent)" : "";
+      now.textContent = `Now ${row.attended} of ${row.total} · ${Rules.percent(row)}%`;
+      counts.attend.textContent = attend; counts.miss.textContent = miss;
+    };
+    const stepper = (label, key) => h("div.calcstep", null, h("span.grow", null, label),
+      iconButton("minus", `${label} one fewer`, () => { if (key === "attend") attend = Math.max(0, attend - 1); else miss = Math.max(0, miss - 1); draw(); }),
+      counts[key],
+      iconButton("plus", `${label} one more`, () => { if (key === "attend") attend = Math.min(200, attend + 1); else miss = Math.min(200, miss + 1); draw(); }));
+    const key = (c, t) => h("div.calckey", null, h("i", { style: { background: c } }), t);
+    const close = () => { wrap.remove(); document.removeEventListener("keydown", esc); };
+    const esc = (e) => { if (e.key === "Escape") close(); };
+    const wrap = h("div.palette", { onclick: (e) => { if (e.target === wrap) close(); } },
+      h("div.box.calc", { role: "dialog", "aria-label": `Calculator for ${row.courseName}` },
+        h("div.row", null, h("div.grow", null, h("div.label", null, Rules.isLab(row.classType) ? "Calculator · lab" : "Calculator · theory"), h("div.strong", { style: { fontSize: "1.15rem" } }, row.courseName)), iconButton("close", "Close", close)),
+        h("div.calcmain", null,
+          h("div.calcwheel", null, ring, h("div.calcmid", null, big, frac)),
+          h("div", null, verdict, now, h("div.calckeys", null, key("var(--ink)", "Attended"), key("var(--accent)", "You'll attend"), key("var(--raised)", "Missed"), key("color-mix(in srgb, var(--accent) 45%, transparent)", "You'll miss")))),
+        stepper("Attend", "attend"), stepper("Miss", "miss")));
+    document.body.append(wrap);
+    document.addEventListener("keydown", esc);
+    draw();
+  },
+};

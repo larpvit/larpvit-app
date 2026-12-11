@@ -1,5 +1,6 @@
 package me.larpvit.ui
 
+import me.larpvit.design.feltClickable
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.pdf.PdfRenderer
@@ -114,12 +115,12 @@ internal fun PdfScreen(route: Route.PdfView) {
             RouteHead(route.title, opened?.getOrNull()?.second?.size?.let { "$it page${if (it == 1) "" else "s"}" })
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Box(
-                    Modifier.clickable(role = Role.Button, enabled = !isSaved) {
+                    Modifier.feltClickable(role = Role.Button, enabled = !isSaved) {
                         if (repo.files.keep(route.key) == null) note = "Couldn't save it."
                     },
                 ) { InkChip(if (isSaved) "Saved" else "Save", solid = isSaved) }
                 Box(
-                    Modifier.clickable(role = Role.Button) {
+                    Modifier.feltClickable(role = Role.Button) {
                         val file = repo.files.file(route.key) ?: repo.files.keep(route.key)
                         if (file == null || !repo.files.open(file)) note = "No other app on this phone opens PDFs."
                     },

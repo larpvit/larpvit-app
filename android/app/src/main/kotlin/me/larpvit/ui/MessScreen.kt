@@ -1,5 +1,6 @@
 package me.larpvit.ui
 
+import me.larpvit.design.feltClickable
 import android.Manifest
 import android.content.Intent
 import android.os.Build
@@ -103,7 +104,7 @@ internal fun MessMenuScreen(route: Route) {
                 .clip(me.larpvit.design.TileShape)
                 .background(inks.surface)
                 .border(1.dp, inks.rule, me.larpvit.design.TileShape)
-                .clickable(role = Role.Button) { toggle(MessPanel.Mess) }
+                .feltClickable(role = Role.Button) { toggle(MessPanel.Mess) }
                 .semantics { contentDescription = "Mess: ${mess.name}. Change" }
                 .padding(horizontal = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -137,7 +138,7 @@ internal fun MessMenuScreen(route: Route) {
                         .clip(me.larpvit.design.TileShape)
                         .background(if (on) inks.text else inks.surface)
                         .then(if (on) Modifier else Modifier.border(1.dp, inks.rule, me.larpvit.design.TileShape))
-                        .clickable(role = Role.Tab) { day = d.toEpochDay() }
+                        .feltClickable(role = Role.Tab) { day = d.toEpochDay() }
                         .semantics { contentDescription = messDayLabel(d); selected = on },
                     contentAlignment = Alignment.Center,
                 ) {
@@ -151,7 +152,7 @@ internal fun MessMenuScreen(route: Route) {
         if (date != today) {
             Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 me.larpvit.design.Mono(messDayLabel(date), Modifier.weight(1f))
-                Box(Modifier.clickable(role = Role.Button) { day = today.toEpochDay() }.padding(vertical = 6.dp, horizontal = 4.dp)) {
+                Box(Modifier.feltClickable(role = Role.Button) { day = today.toEpochDay() }.padding(vertical = 6.dp, horizontal = 4.dp)) {
                     me.larpvit.design.Mono("Today", color = inks.a)
                 }
             }
@@ -179,7 +180,7 @@ internal fun MessMenuScreen(route: Route) {
             caption = if (anyOn && prefs.meals.size < Meal.entries.size) Meal.entries.filter { it.name in prefs.meals }.joinToString(" · ") { it.title } else null,
             onClick = { repo.setAlertPrefs(prefs.copy(meals = if (anyOn) emptySet() else Meal.entries.map { it.name }.toSet())) },
         ) { me.larpvit.design.Toggle(anyOn) }
-        Box(Modifier.clickable(role = Role.Button) { toggle(MessPanel.Bell) }.padding(vertical = 10.dp)) {
+        Box(Modifier.feltClickable(role = Role.Button) { toggle(MessPanel.Bell) }.padding(vertical = 10.dp)) {
             me.larpvit.design.Mono(if (panel == MessPanel.Bell) "Done" else "Which meals, how early", color = inks.a)
         }
         if (panel == MessPanel.Bell) MealBell(mess.sheetOn(today)?.times.orEmpty(), prefs, repo::setAlertPrefs)
@@ -315,7 +316,7 @@ private fun MessButtonFrame(label: String, onClick: () -> Unit, content: @Compos
             .size(44.dp)
             .clip(shape)
             .border(1.dp, inks.rule, shape)
-            .clickable(role = Role.Button, onClick = onClick)
+            .feltClickable(role = Role.Button, onClick = onClick)
             .semantics { contentDescription = label },
         contentAlignment = Alignment.Center,
     ) { content() }
@@ -329,7 +330,7 @@ private fun MessPicker(current: Mess, onPick: (Mess) -> Unit) {
             Row(
                 Modifier
                     .fillMaxWidth()
-                    .clickable(role = Role.RadioButton) { onPick(m) }
+                    .feltClickable(role = Role.RadioButton) { onPick(m) }
                     .semantics { selected = m.id == current.id }
                     .padding(vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -429,7 +430,7 @@ private fun MessCalendar(mess: Mess, date: LocalDate, today: LocalDate, onPick: 
                                     .clip(shape)
                                     .background(if (on) inks.a else Color.Transparent)
                                     .then(if (d == today) Modifier.border(2.dp, inks.text, shape) else Modifier)
-                                    .clickable(role = Role.Button) { onPick(d) }
+                                    .feltClickable(role = Role.Button) { onPick(d) }
                                     .semantics { selected = on },
                                 contentAlignment = Alignment.Center,
                             ) {

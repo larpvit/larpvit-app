@@ -1,6 +1,9 @@
 <div align="center">
 
-<img src="docs/assets/banner.svg" alt="larpVIT: VTOP, printed in two inks" width="100%">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/mark-dark.svg">
+  <img src="docs/assets/mark-light.svg" alt="larpVIT" width="120">
+</picture>
 
 <br>
 
@@ -10,7 +13,7 @@
 
 **[Get larpVIT →](https://github.com/larpvit/larpvit-app/releases/latest)**
 <br>
-<sub>Android 8+ · Windows · macOS · Linux · only from releases</sub>
+<sub>Android 8+ · Windows · macOS · Linux · iPhone (sideload) · only from releases</sub>
 
 <br><br>
 
@@ -92,6 +95,14 @@ Closing the window leaves larpVIT in the tray, so syncs and reminders carry on. 
 </details>
 
 <details>
+<summary><b>Installing on an iPhone</b></summary>
+<br>
+
+The `.ipa` isn't signed, so install it with a sideloading tool that signs it with your own Apple ID: AltStore, SideStore or Sideloadly. A free Apple ID has to re-sign it every 7 days.
+
+</details>
+
+<details>
 <summary><b>Building from source</b></summary>
 <br>
 
@@ -115,7 +126,7 @@ The captcha model and slot timetable aren't in this repository, so a build from 
 
 <div align="center">
 <sub>
-Campus map by <a href="https://www.linkedin.com/in/jemankalita/">Jeman</a> (MIT) · indoor plans from Atlas by VinnovateIT · map data © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors · faculty reviews from <a href="https://no8am.site">No8AM</a> · IBM Plex Mono (OFL)
+Campus map by <a href="https://www.linkedin.com/in/jemankalita/">Jeman</a> (MIT) · indoor plans from Atlas by VinnovateIT · map data © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors · faculty reviews from <a href="https://no8am.site">No8AM</a> · Syne Mono (OFL)
 <br>
 <a href="LICENSE">Apache-2.0</a> · not affiliated with VIT · <a href="https://github.com/larpvit/larpvit-app/issues">issues and ideas</a>
 </sub>

@@ -87,6 +87,17 @@ class LeaveTest {
     }
 
     @Test
+    fun twoDaysApartCountEveryClassBetweenOnceAndHolidaysNothing() {
+        // Skip Mon 26 Oct and Mon 2 Nov: Wed 28 and Sat 31 (Wednesday's order) are attended,
+        // Sun 1 Nov is a holiday and adds nothing, and neither skipped day is counted twice.
+        val i = snap(row(30, 40)).afterLeave(setOf(LocalDate.of(2026, 10, 26), LocalDate.of(2026, 11, 2)), monday).first { it.row.classId == "VL1A" }
+        assertEquals(2, i.missed)
+        assertEquals(2, i.between)
+        assertEquals(32, i.after.attended)
+        assertEquals(44, i.after.total)
+    }
+
+    @Test
     fun cgpaNineIsExempt() {
         val i = snap(row(10, 40), cgpa = 9.1).afterLeave(setOf(LocalDate.of(2026, 10, 26)), monday).first { it.row.classId == "VL1A" }
         assertEquals(LeaveVerdict.Exempt, i.verdict)
