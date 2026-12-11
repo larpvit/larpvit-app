@@ -103,18 +103,18 @@ fun alertsFor(
             when {
                 row.atRisk && !prev.atRisk -> out += Alert(
                     AlertChannel.Attendance, "risk:$tag",
-                    "${row.courseName} · ${row.percent}%",
+                    "${row.courseName} · ${row.shown}",
                     "Below 75 · attend next ${row.mustAttend}",
                 )
                 line > 75 && !row.atRisk && below(row, line) && !below(prev, line) -> out += Alert(
                     AlertChannel.Attendance, "line$line:$tag",
-                    "${row.courseName} · ${row.percent}%",
+                    "${row.courseName} · ${row.shown}",
                     "Below $line · " + skipsLeft(row.canSkipNow),
                 )
                 prefs.skipsLeft >= 0 && !row.atRisk && row.canSkipNow <= prefs.skipsLeft && prev.canSkipNow > prefs.skipsLeft -> out += Alert(
                     AlertChannel.Attendance, "edge:$tag",
                     "${row.courseName} · " + skipsLeft(row.canSkipNow),
-                    "${row.percent}% · ${row.attended}/${row.total}",
+                    "${row.shown} · ${row.attended}/${row.total}",
                 )
             }
         }
@@ -224,9 +224,9 @@ fun classReminders(
             val title = "${slot.course.courseName} · ${clock(slot.meeting.start)}"
             val status = when {
                 row == null -> if (slot.isLab) "Lab" else "Theory"
-                row.atRisk -> "${row.percent}% · attend next ${row.mustAttend}"
-                row.canSkipNow == 0 -> "${row.percent}% · don't skip"
-                else -> "${row.percent}% · " + skipsLeft(row.canSkipNow)
+                row.atRisk -> "${row.shown} · attend next ${row.mustAttend}"
+                row.canSkipNow == 0 -> "${row.shown} · don't skip"
+                else -> "${row.shown} · " + skipsLeft(row.canSkipNow)
             }
             val text = listOfNotNull(slot.course.venue.ifBlank { null }, status).joinToString(" · ")
             out += ClassReminder(at, Alert(AlertChannel.Classes, "class:${slot.course.classId}|${slot.meeting.slot}|$start", title, text))

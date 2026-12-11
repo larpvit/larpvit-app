@@ -229,7 +229,7 @@ App.tick = () => {
   const slot = plan.now || plan.next;
   const when = plan.now ? "Now" : plan.inDays === 0 ? "Next" : plan.inDays === 1 ? "Tomorrow" : plan.inDays ? `In ${plan.inDays} days` : "Next";
   const a = slot?.attendance;
-  api("tray_text", { text: slot ? `${when}: ${slot.course.courseName} at ${Dates.clock(slot.meeting.start)}${slot.course.venue ? ` · ${slot.course.venue}` : ""}${a ? `\n${Rules.percent(a)}% attendance` : ""}` : "larpVIT" }).catch(() => {});
+  api("tray_text", { text: slot ? `${when}: ${slot.course.courseName} at ${Dates.clock(slot.meeting.start)}${slot.course.venue ? ` · ${slot.course.venue}` : ""}${a ? `\n${Rules.shown(a)} attendance` : ""}` : "larpVIT" }).catch(() => {});
 };
 
 /** Ctrl+K: every screen, course and kept point, by a few letters. */
@@ -248,7 +248,7 @@ const Palette = {
       for (const [, items] of hubGroups(s)) for (const [r, t, note] of items) out.push([t, note, () => go(r)]);
       if (here().map) out.push(["Map", "The campus", () => go("map")]);
       out.push(["Settings", "Look, alerts, sync", () => go("settings")], ["Notes", "What you kept in class", () => go("notes")], ["Plan a leave", "What days away cost", () => go("leave")]);
-      if (s) for (const r of s.attendance) out.push([r.courseName, `${Rules.isLab(r.classType) ? "Lab" : "Theory"} · ${Rules.percent(r)}%`, () => go("klass", { key: Rules.key(r) })]);
+      if (s) for (const r of s.attendance) out.push([r.courseName, `${Rules.isLab(r.classType) ? "Lab" : "Theory"} · ${Rules.shown(r)}`, () => go("klass", { key: Rules.key(r) })]);
       for (const p of Points.all()) out.push([p.text, `Kept · ${Points.courseLabel(p.course)}`, () => go("klass", { code: p.course })]);
       return out;
     };

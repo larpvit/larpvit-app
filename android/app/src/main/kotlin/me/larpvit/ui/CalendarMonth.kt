@@ -59,6 +59,9 @@ import me.larpvit.data.clock
 import me.larpvit.data.dayNote
 import me.larpvit.data.effectiveCalendar
 import me.larpvit.data.percent
+import me.larpvit.data.figure
+import me.larpvit.data.spoken
+import me.larpvit.data.shown
 import me.larpvit.data.weekOf
 import me.larpvit.design.Caption
 import me.larpvit.design.Figure
@@ -386,9 +389,9 @@ private fun SkipPanel(snapshot: Snapshot, days: Set<LocalDate>, now: LocalDateTi
                         maxLines = 1, color = if (i.verdict == LeaveVerdict.OutOfReach) inks.a else Color.Unspecified,
                     )
                 }
-                Figure("${i.row.percent}", 16.sp, color = inks.muted)
+                Figure(i.row.figure, 16.sp, color = inks.muted)
                 Mono("  →  ")
-                Figure("${i.after.percent}%", 20.sp, color = if (low) inks.a else inks.text)
+                Figure("${i.after.shown}", 20.sp, color = if (low) inks.a else inks.text)
             }
         }
     }
@@ -441,14 +444,14 @@ private fun DaySheet(state: UiState, snapshot: Snapshot, cal: AcademicCalendar, 
                     onDismiss()
                     nav.go(Route.ClassPage(slot.course.courseCode, date.toString(), m.start))
                 },
-                description = "${slot.course.courseName}, ${clock(m.start)}, ${slot.course.venue}" + (att?.let { ", ${it.percent} percent" } ?: ""),
+                description = "${slot.course.courseName}, ${clock(m.start)}, ${slot.course.venue}" + (att?.let { ", ${it.spoken}" } ?: ""),
             ) {
                 Figure(clock(m.start), 16.sp, Modifier.width(56.dp), color = if (date.isBefore(today)) inks.muted else inks.text)
                 Column(Modifier.weight(1f)) {
                     Words(slot.course.courseName, size = 15.sp, bold = true, maxLines = 1)
                     Caption(listOf(slot.course.venue, if (slot.isLab) "Lab" else "Theory").filter { it.isNotBlank() }.joinToString(" · ") + if (count > 0) " · $count kept" else "", maxLines = 1)
                 }
-                att?.let { Figure("${it.percent}%", 16.sp, color = if (risk) inks.a else inks.muted) }
+                att?.let { Figure("${it.shown}", 16.sp, color = if (risk) inks.a else inks.muted) }
             }
         }
         if (points.isNotEmpty() || files.isNotEmpty()) {

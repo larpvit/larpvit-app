@@ -39,6 +39,8 @@ import me.larpvit.data.hint
 import me.larpvit.data.isLabType
 import me.larpvit.data.key
 import me.larpvit.data.percent
+import me.larpvit.data.spoken
+import me.larpvit.data.shown
 import me.larpvit.data.remainingFor
 import me.larpvit.data.remarkFor
 import me.larpvit.design.AttendanceStrip
@@ -148,7 +150,7 @@ private fun CourseIndexRow(
         RuledRow(
             onClick = onToggle,
             onLongClick = { renaming = true },
-            description = "${row.courseName}, $kind, ${row.percent} percent, ${row.attended} of ${row.total}" + (if (marked.isNotEmpty()) ", counting ${marked.size} you marked" else "") + ". ${row.hint()}. ${if (open) "Close" else "Open"}.",
+            description = "${row.courseName}, $kind, ${row.spoken}, ${row.attended} of ${row.total}" + (if (marked.isNotEmpty()) ", counting ${marked.size} you marked" else "") + ". ${row.hint()}. ${if (open) "Close" else "Open"}.",
         ) {
             // A gauge in place of a row number: it fills to the percentage, in the accent when at risk.
             Box(Modifier.padding(end = 14.dp).size(6.dp, 34.dp).background(inks.raised), contentAlignment = Alignment.BottomCenter) {
@@ -165,11 +167,11 @@ private fun CourseIndexRow(
                     maxLines = 1,
                 )
             }
-            Figure("${row.percent}%", if (open) 36.sp else 30.sp, color = if (risky) inks.a else inks.text)
+            Figure("${row.shown}", if (open) 36.sp else 30.sp, color = if (risky) inks.a else inks.text)
         }
         if (open) {
             Column(Modifier.padding(start = 32.dp, top = 12.dp, bottom = 14.dp)) {
-                HalftoneBar(if (row.total == 0) 1f else row.attended.toFloat() / row.total, threshold = THRESHOLD.toFloat(), atRisk = risky)
+                HalftoneBar(if (row.total == 0) 0f else row.attended.toFloat() / row.total, threshold = THRESHOLD.toFloat(), atRisk = risky)
                 Mono("75 line", Modifier.fillMaxWidth().padding(top = 2.dp), align = TextAlign.End)
                 Spacer(Modifier.height(10.dp))
                 Words(row.hint(remaining).replaceFirstChar { it.uppercase() } + ".", size = 15.sp, bold = true)

@@ -289,7 +289,7 @@ function screenLeave(s) {
     list.replaceChildren(...out.map((x) => h("div.card.attendance", null,
       h("div.row", null, h("div.grow", null, h("div.strong", null, x.row.courseName), small(`${Rules.isLab(x.row.classType) ? "Lab" : "Theory"} · misses ${x.missed} · ${x.between} attended before`)),
         h("span.badge", { class: x.verdict === "Out of reach" ? "on" : "" }, x.verdict)),
-      h("div.row", { style: { marginTop: "4px" } }, small(`${Rules.percent(x.row)}% now`), h("span", null, "→"), h("span.big", { class: Rules.atRisk(x.after) ? "bad" : "" }, `${Rules.percent(x.after)}%`), small(`${x.after.attended}/${x.after.total}`)),
+      h("div.row", { style: { marginTop: "4px" } }, small(`${Rules.shown(x.row)} now`), h("span", null, "→"), h("span.big", { class: Rules.atRisk(x.after) ? "bad" : "" }, `${Rules.shown(x.after)}`), small(`${x.after.attended}/${x.after.total}`)),
       x.left != null ? small(Rules.hint(x.after, x.left)) : null)));
     if (!dates.size) list.replaceChildren(empty("Add the days you'd be away."));
   };

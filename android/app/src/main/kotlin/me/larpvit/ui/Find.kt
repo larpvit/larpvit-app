@@ -35,6 +35,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import me.larpvit.data.key
 import me.larpvit.data.percent
+import me.larpvit.data.spoken
+import me.larpvit.data.shown
 import me.larpvit.design.IconGlyph
 import me.larpvit.design.LocalInks
 import me.larpvit.design.Mono
@@ -151,12 +153,12 @@ internal fun FindScreen(route: Route) {
             any = true
             ListHead(null, "Courses")
             courses.forEach { r ->
-                RuledRow(onClick = { repo.attendanceFocus.value = r.key; nav.tab(Tab.Attendance) }, padding = 12.dp, description = "${r.courseName}, ${r.percent} percent") {
+                RuledRow(onClick = { repo.attendanceFocus.value = r.key; nav.tab(Tab.Attendance) }, padding = 12.dp, description = "${r.courseName}, ${r.spoken}") {
                     Column(Modifier.weight(1f)) {
                         Words(r.courseName, size = 15.sp, medium = true, maxLines = 1)
                         Mono("${r.courseCode} · ${r.classType}")
                     }
-                    me.larpvit.design.Figure("${r.percent}%", 20.sp)
+                    me.larpvit.design.Figure("${r.shown}", 20.sp)
                 }
             }
         }

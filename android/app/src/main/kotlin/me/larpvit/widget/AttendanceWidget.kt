@@ -33,6 +33,8 @@ import me.larpvit.data.atRisk
 import me.larpvit.data.hint
 import me.larpvit.data.isLabType
 import me.larpvit.data.percent
+import me.larpvit.data.figure
+import me.larpvit.data.shown
 import me.larpvit.data.overallPercent
 import me.larpvit.ui.chipCode
 import me.larpvit.data.remainingFor
@@ -75,7 +77,7 @@ private fun Content(s: UiState, now: LocalDateTime) {
             Text(overallPercent(snap.attendance)?.toString() ?: "–", style = style(inks.text, 40.sp, bold = true))
             val worst = if (snap.attendanceExempt) null else snap.watchList(s.alertPrefs).firstOrNull()
             Text(
-                worst?.let { "${s.chipCode(snap, it.courseCode)} ${it.percent}" } ?: "ALL CLEAR",
+                worst?.let { "${s.chipCode(snap, it.courseCode)} ${it.figure}" } ?: "ALL CLEAR",
                 style = mono(if (worst?.atRisk == true) inks.a else inks.muted),
                 maxLines = 1,
             )
@@ -94,15 +96,15 @@ private fun Content(s: UiState, now: LocalDateTime) {
             else -> {
                 val watch = snap.watchList(s.alertPrefs)
                 if (watch.isEmpty()) {
-                    val lowest = snap.attendance.minByOrNull { it.percent }
+                    val lowest = snap.attendance.filter { it.total > 0 }.minByOrNull { it.percent }
                     Text("All clear of ${s.alertPrefs.warnBelow}%.", style = style(inks.b, 14.sp, bold = true))
-                    lowest?.let { Text("Lowest: ${it.courseName} at ${it.percent}%", style = style(inks.text, 12.sp), maxLines = 1) }
+                    lowest?.let { Text("Lowest: ${it.courseName} at ${it.shown}", style = style(inks.text, 12.sp), maxLines = 1) }
                 } else {
                     // About 40 dp per course after the header.
                     val fits = ((LocalSize.current.height.value - 44f) / 40f).toInt().coerceAtLeast(1)
                     watch.take(fits).forEach { row ->
                         Row(GlanceModifier.fillMaxWidth().padding(bottom = 4.dp)) {
-                            Text("${row.percent}%", style = style(if (row.atRisk) inks.a else inks.b, 15.sp, bold = true))
+                            Text("${row.shown}", style = style(if (row.atRisk) inks.a else inks.b, 15.sp, bold = true))
                             Spacer(GlanceModifier.width(8.dp))
                             Column(GlanceModifier.defaultWeight()) {
                                 Text(

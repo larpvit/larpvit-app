@@ -27,8 +27,8 @@ const label = (text) => h("div.label", null, text);
 const small = (...text) => h("div.small", null, ...text);
 
 function attendanceBar(row) {
-  const f = row.total === 0 ? 100 : (row.attended / row.total) * 100;
-  return h("div.bar", { class: Rules.atRisk(row) ? "bad" : "", role: "img", "aria-label": `${Rules.percent(row)}% attendance` },
+  const f = row.total === 0 ? 0 : (row.attended / row.total) * 100;
+  return h("div.bar", { class: Rules.atRisk(row) ? "bad" : "", role: "img", "aria-label": row.total ? `${Rules.percent(row)}% attendance` : "No classes yet" },
     h("i", { style: { width: `${f}%` } }), h("b"));
 }
 
@@ -135,6 +135,8 @@ function screenHome(s) {
   const examIn = exam ? Dates.between(today, exam.d) : calExam ? Dates.between(today, calExam.date) : null;
   const examName = exam ? exam.e.type || "exam" : calExam?.type;
 
+  // A chip for each course that has held a class, as Android shows them.
+  const chips = rows.filter((r) => r.total > 0);
   const closest = rows.filter((r) => !Rules.atRisk(r)).sort((a, b) => Rules.canSkipNow(a) - Rules.canSkipNow(b))[0];
   const keptToday = Points.forDate(Dates.iso(now));
   const reminders = Points.live().filter((p) => p.remind && !p.done && new Date(p.remind) >= now && Dates.between(now, new Date(p.remind)) <= 2);
@@ -173,7 +175,7 @@ function screenHome(s) {
       worst
         ? tile(".accent.dots", () => openClass(worst), `${worst.courseName} at risk`, h("div.tilebody", null,
           h("div.label", null, "At risk"),
-          h("div.display.riskfig", null, `${Rules.percent(worst)}%`),
+          h("div.display.riskfig", null, `${Rules.shown(worst)}`),
           h("div.strong.riskname", null, worst.courseName),
           h("div.grow"),
           h("div.label", null, App.mobile ? `Go to next ${Rules.mustAttend(worst)}` : `${Rules.isLab(worst.classType) ? "Lab · " : ""}Go to the next ${Rules.mustAttend(worst)}`)))
@@ -184,8 +186,8 @@ function screenHome(s) {
           h("div.grow"),
           closest ? h("div.label", null, `Closest · ${codeFor(closest)} · skip ${Rules.canSkipNow(closest)}`) : null))),
 
-    rows.length ? h("div.chipsrow", { style: { "--across": String(evenAcross(rows.length, 6)) } }, rows.map((r) => tile(Rules.atRisk(r) && !exempt ? ".coursechip.accent" : ".coursechip", () => openClass(r), `${r.courseName}, ${Rules.percent(r)} percent`,
-      h("div", { style: { width: "100%" } }, h("div.display", null, Rules.percent(r)), h("div.label", { style: { marginTop: "4px" } }, codeFor(r)))))) : null,
+    chips.length ? h("div.chipsrow", { style: { "--across": String(evenAcross(chips.length, 6)) } }, chips.map((r) => tile(Rules.atRisk(r) && !exempt ? ".coursechip.accent" : ".coursechip", () => openClass(r), `${r.courseName}, ${Rules.percent(r)} percent`,
+      h("div", { style: { width: "100%" } }, h("div.display", null, Rules.figure(r)), h("div.label", { style: { marginTop: "4px" } }, codeFor(r)))))) : null,
 
     h("div.quad", null,
       slot
@@ -277,7 +279,7 @@ function screenAttendance(s) {
       h("button.indexhead", { type: "button", "aria-expanded": isOpen, onclick: () => { if (isOpen) opened.delete(key); else opened.add(key); draw(); } },
         h("span.gauge", { class: bad ? "bad" : "", "aria-hidden": "true" }, h("i", { style: { height: `${Math.min(100, Math.max(0, Rules.percent(r)))}%` } })),
         h("div.grow", null, h("div.strong", { style: { fontSize: "1.15rem" } }, r.courseName), small(caption)),
-        h("span.pct", { class: bad ? "bad" : "" }, `${Rules.percent(r)}%`)),
+        h("span.pct", { class: bad ? "bad" : "" }, `${Rules.shown(r)}`)),
       isOpen ? h("div.indexbody", null,
         attendanceBar(r),
         h("div.label.right", null, "75 line"),
@@ -475,7 +477,7 @@ function dayView(s, week, cal, picked, onpick) {
       live
         ? h("div.tile.accent.dots.grow", null, h("div.tilebody", null, h("div.label", null, `Now · ${m.end - minute} min left`), h("div.strong", null, c.course.courseName), h("div.small", null, where)))
         : h("div.grow", null, h("div.strong.name", null, c.course.courseName),
-          risk && !done ? h("div.small", null, h("b.accent", null, `${Rules.percent(a)}% · don't miss`), ` · ${where}`) : h("div.small", null, [where, a && !done ? `${Rules.percent(a)}%` : null].filter(Boolean).join(" · "))),
+          risk && !done ? h("div.small", null, h("b.accent", null, `${Rules.shown(a)} · don't miss`), ` · ${where}`) : h("div.small", null, [where, a && !done ? `${Rules.shown(a)}` : null].filter(Boolean).join(" · "))),
       kept ? h("span.kept", null, icon("note", 16), h("span.mono", null, String(kept))) : null));
     const next = classes[i + 1];
     const gap = next ? next.meeting.start - m.end : 0;
@@ -600,8 +602,8 @@ function calendarView(s, week, cal) {
         button("Done", () => { skipping = false; skip.clear(); draw(); }, "ink")),
       out.map((x) => h("div.skiprow", null,
         h("div.grow", null, h("div.strong", null, x.row.courseName), h("div.label", null, `${Rules.isLab(x.row.classType) ? "Lab" : "Theory"} · −${x.missed}${x.between ? ` · +${x.between} before` : ""} · ${x.verdict === "Out of reach" ? "can't climb back" : x.verdict === "Safe" ? "stays above" : "can climb back"}`)),
-        h("span.mono", null, `${Rules.percent(x.row)}`), h("span.mono", null, "→"),
-        h("span.to", { style: { color: Rules.atRisk(x.after) && !Rules.exempt(s) ? "var(--accent)" : "" } }, `${Rules.percent(x.after)}%`))),
+        h("span.mono", null, Rules.figure(x.row)), h("span.mono", null, "→"),
+        h("span.to", { style: { color: Rules.atRisk(x.after) && !Rules.exempt(s) ? "var(--accent)" : "" } }, `${Rules.shown(x.after)}`))),
       out.some((x) => x.between) ? small("Classes before then count as attended; holidays count for nothing.") : null,
       skip.size && !out.length ? small("No classes on those days.") : null);
   };
@@ -658,7 +660,7 @@ function calendarView(s, week, cal) {
         return h("button.classrow", { type: "button", onclick: () => (c.attendance ? openClass(c.attendance) : null) },
           h("span.mono", { style: { width: "46px" } }, Dates.clock(c.meeting.start)),
           h("div.grow", null, h("div.strong.clip", null, c.course.courseName), h("div.label", null, [c.course.venue, c.isLab ? "Lab" : "Theory", kept ? `${kept} kept` : null].filter(Boolean).join(" · "))),
-          c.attendance ? h("span.strong", { style: { color: Rules.atRisk(c.attendance) ? "var(--accent)" : "" } }, `${Rules.percent(c.attendance)}%`) : null);
+          c.attendance ? h("span.strong", { style: { color: Rules.atRisk(c.attendance) ? "var(--accent)" : "" } }, `${Rules.shown(c.attendance)}`) : null);
       }),
       h("div.label", { style: { marginTop: "18px" } }, "Kept"),
       pts.length ? h("div.points", null, pts.map((p) => pointRow(p, draw))) : small(past ? "Nothing kept that day." : "Nothing kept for this day yet."),

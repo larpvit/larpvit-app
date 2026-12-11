@@ -49,6 +49,7 @@ import me.larpvit.data.clock
 import me.larpvit.data.hint
 import me.larpvit.data.overallPercent
 import me.larpvit.data.percent
+import me.larpvit.data.shown
 import me.larpvit.data.planFor
 import me.larpvit.data.remainingFor
 import me.larpvit.data.vtopDate
@@ -126,7 +127,7 @@ private fun Content(s: UiState, now: LocalDateTime) {
                     // After this one: the class that follows, or how this course stands.
                     val after = plan.next?.takeIf { plan.now != null }
                     val line = after?.let { "NEXT ${clock(it.meeting.start)} ${s.chipCode(snap, it.course.courseCode)}" }
-                        ?: slot.attendance?.let { "${it.percent}% · ${it.hint(snap.remainingFor(it, now))}" }
+                        ?: slot.attendance?.let { "${it.shown} · ${it.hint(snap.remainingFor(it, now))}" }
                     line?.let {
                         val risky = after == null && slot.attendance?.atRisk == true && !snap.attendanceExempt
                         Text(it, style = mono(if (risky) inks.a else inks.muted), maxLines = 1)

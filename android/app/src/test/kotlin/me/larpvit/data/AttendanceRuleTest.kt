@@ -64,7 +64,8 @@ class AttendanceRuleTest {
             val r = row(attended, total)
             val at = "$attended/$total"
             assertEquals(at, !inLine(attended, total), r.atRisk)
-            assertEquals("$at shows ${r.percent}%", r.atRisk, r.percent < 75)
+            // Before the first class it counts as 0 but isn't at risk: there's nothing to miss yet.
+            if (total > 0) assertEquals("$at shows ${r.percent}%", r.atRisk, r.percent < 75)
             assertEquals(at, r.atRisk, below(r, 75))
             // canSkipNow is the longest run of misses that stays in.
             val k = r.canSkipNow
@@ -88,5 +89,17 @@ class AttendanceRuleTest {
                 assertEquals("$at with $left left", best, r.skipTillEnd(left).coerceAtMost(left).coerceAtLeast(-1))
             }
         }
+    }
+
+    @Test
+    fun noClassesYetCountsAsZeroAndShowsADash() {
+        val r = row(0, 0)
+        assertEquals(0, r.percent)
+        assertEquals("—", r.shown)
+        assertEquals("—", r.figure)
+        assertEquals("no classes yet", r.spoken)
+        assertFalse(r.atRisk)
+        assertEquals(0, r.afterMissing(0))
+        assertEquals("80%", row(4, 5).shown)
     }
 }

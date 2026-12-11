@@ -55,6 +55,9 @@ import me.larpvit.data.key
 import me.larpvit.data.mustAttend
 import me.larpvit.data.overallPercent
 import me.larpvit.data.percent
+import me.larpvit.data.figure
+import me.larpvit.data.spoken
+import me.larpvit.data.shown
 import me.larpvit.data.planFor
 import me.larpvit.data.vtopDate
 import me.larpvit.data.weekOf
@@ -201,11 +204,11 @@ private fun AttendanceRowBlock(state: UiState, snapshot: Snapshot, look: Look, r
                     nav.tab(Tab.Attendance)
                 },
                 onLongClick = hold,
-                description = "At risk: $name at ${risk.percent} percent. Go to the next ${risk.mustAttend} to get back to 75.",
+                description = "At risk: $name at ${risk.spoken}. Go to the next ${risk.mustAttend} to get back to 75.",
             ) {
                 Mono("At risk")
                 Spacer(Modifier.height(6.dp))
-                Figure("${risk.percent}%", 30.sp)
+                Figure("${risk.shown}", 30.sp)
                 Spacer(Modifier.height(2.dp))
                 Words(name, size = 14.sp, bold = true, maxLines = 2)
                 Spacer(Modifier.height(6.dp))
@@ -230,13 +233,13 @@ private fun CourseChips(state: UiState, snapshot: Snapshot, exempt: Boolean, hol
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 line.forEach { r ->
                     StatChip(
-                        r.percent.toString(), state.codeFor(r), Modifier.weight(1f),
+                        r.figure, state.codeFor(r), Modifier.weight(1f),
                         hot = !exempt && r.atRisk,
                         onClick = {
                             repo.attendanceFocus.value = r.key
                             nav.tab(Tab.Attendance)
                         },
-                        description = "${r.courseName}, ${r.percent} percent" + if (!exempt && r.atRisk) ", at risk" else "",
+                        description = "${r.courseName}, ${r.spoken}" + if (!exempt && r.atRisk) ", at risk" else "",
                     )
                 }
                 repeat(across - line.size) { Spacer(Modifier.weight(1f)) }

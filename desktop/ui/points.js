@@ -175,7 +175,7 @@ function screenClass(s, args) {
       r ? h("div.todaygrid", { style: { marginTop: "14px" } },
         h("div.tile", { class: Rules.atRisk(r) && !Rules.exempt(s) ? "accent dots" : "" }, h("div.tilebody", null,
           h("div.label", null, r.marked ? `Attendance · counting ${r.marked} you marked` : "Attendance"),
-          h("div.display", { style: { fontSize: "4.6rem", marginTop: "6px" } }, `${Rules.percent(r)}%`),
+          h("div.display", { style: { fontSize: "4.6rem", marginTop: "6px" } }, `${Rules.shown(r)}`),
           h("div.grow"),
           h("div.strong", null, Rules.hint(r, left).replace(/^./, (x) => x.toUpperCase())),
           small(`${r.attended} of ${r.total}${left != null ? ` · ${left} left this semester` : ""}`))),
@@ -264,10 +264,10 @@ const Calculator = {
       const after = { ...row, attended: row.attended + attend, total: row.total + attend + miss };
       const t = Math.max(1, after.total), bad = Rules.atRisk(after);
       put(sNow, 0, row.attended / t); put(sAdd, row.attended / t, attend / t); put(sMissed, (row.attended + attend) / t, (row.total - row.attended) / t);
-      big.textContent = `${Rules.percent(after)}%`; big.classList.toggle("bad", bad);
+      big.textContent = `${Rules.shown(after)}`; big.classList.toggle("bad", bad);
       frac.textContent = `${after.attended}/${after.total}`;
       verdict.textContent = bad ? "Below the line." : "On the line or above."; verdict.style.color = bad ? "var(--accent)" : "";
-      now.textContent = `Now ${row.attended} of ${row.total} · ${Rules.percent(row)}%`;
+      now.textContent = `Now ${row.attended} of ${row.total} · ${Rules.shown(row)}`;
       counts.attend.textContent = attend; counts.miss.textContent = miss;
     };
     const stepper = (label, key) => h("div.calcstep", null, h("span.grow", null, label),

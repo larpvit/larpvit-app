@@ -48,6 +48,8 @@ import me.larpvit.data.clock
 import me.larpvit.data.dayNote
 import me.larpvit.data.effectiveCalendar
 import me.larpvit.data.percent
+import me.larpvit.data.spoken
+import me.larpvit.data.shown
 import me.larpvit.data.weekDates
 import me.larpvit.data.weekOf
 import me.larpvit.design.Heading
@@ -225,7 +227,7 @@ private fun ClassRow(slot: ClassSlot, live: Boolean, done: Boolean, notes: Int, 
             .semantics(mergeDescendants = true) {
                 contentDescription = "${slot.course.courseName}, ${clock(m.start)} to ${clock(m.end)}, ${slot.course.venue}, $type" +
                     (if (live) ", on now, $minutesLeft minutes left" else if (done) ", over" else "") +
-                    (att?.let { ", ${it.percent} percent" } ?: "") + (if (notes > 0) ", $notes kept" else "")
+                    (att?.let { ", ${it.spoken}" } ?: "") + (if (notes > 0) ", $notes kept" else "")
             }
             .padding(vertical = 12.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -255,12 +257,12 @@ private fun ClassRow(slot: ClassSlot, live: Boolean, done: Boolean, notes: Int, 
                 Spacer(Modifier.height(2.dp))
                 if (risk && !done) {
                     Row {
-                        Words("${att!!.percent}% · don't miss", size = 12.sp, bold = true, color = inks.a)
+                        Words("${att!!.shown} · don't miss", size = 12.sp, bold = true, color = inks.a)
                         Words(" · " + listOf(slot.course.venue, type).filter { it.isNotBlank() }.joinToString(" · "), size = 12.sp, color = inks.muted, maxLines = 1)
                     }
                 } else {
                     Words(
-                        listOfNotNull(slot.course.venue.ifBlank { null }, type, att?.percent?.let { "$it%" }.takeIf { !done }).joinToString(" · "),
+                        listOfNotNull(slot.course.venue.ifBlank { null }, type, att?.shown.takeIf { !done }).joinToString(" · "),
                         size = 12.sp, color = inks.muted, maxLines = 1,
                     )
                 }

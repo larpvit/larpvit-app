@@ -31,6 +31,8 @@ import androidx.compose.ui.unit.sp
 import me.larpvit.data.atRisk
 import me.larpvit.data.isLabType
 import me.larpvit.data.percent
+import me.larpvit.data.spoken
+import me.larpvit.data.shown
 import me.larpvit.design.Caption
 import me.larpvit.design.Figure
 import me.larpvit.design.IconBox
@@ -64,7 +66,7 @@ internal fun AttendanceCalculator(row: AttendanceRow, onDismiss: () -> Unit) {
         Words(row.courseName, size = 17.sp, bold = true, maxLines = 2)
         Spacer(Modifier.height(16.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(150.dp).semantics { contentDescription = "${after.percent} percent, ${after.attended} of ${after.total}" }, contentAlignment = Alignment.Center) {
+            Box(Modifier.size(150.dp).semantics { contentDescription = "${after.spoken}, ${after.attended} of ${after.total}" }, contentAlignment = Alignment.Center) {
                 Canvas(Modifier.size(150.dp)) {
                     val stroke = 22.dp.toPx()
                     val inset = stroke / 2
@@ -87,7 +89,7 @@ internal fun AttendanceCalculator(row: AttendanceRow, onDismiss: () -> Unit) {
                     drawLine(inks.text, Offset(c.x + r1 * cos(angle).toFloat(), c.y + r1 * sin(angle).toFloat()), Offset(c.x + r2 * cos(angle).toFloat(), c.y + r2 * sin(angle).toFloat()), 1.5.dp.toPx())
                 }
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Figure("${after.percent}%", 30.sp, color = if (risky) inks.a else inks.text)
+                    Figure("${after.shown}", 30.sp, color = if (risky) inks.a else inks.text)
                     Mono("${after.attended}/${after.total}")
                 }
             }
@@ -95,7 +97,7 @@ internal fun AttendanceCalculator(row: AttendanceRow, onDismiss: () -> Unit) {
             Column(Modifier.weight(1f)) {
                 Words(if (risky) "Below the line." else "On the line or above.", size = 15.sp, bold = true, color = if (risky) inks.a else inks.text)
                 Spacer(Modifier.height(4.dp))
-                Caption("Now ${row.attended} of ${row.total} · ${row.percent}%", maxLines = 1)
+                Caption("Now ${row.attended} of ${row.total} · ${row.shown}", maxLines = 1)
                 Spacer(Modifier.height(10.dp))
                 Legend(inks.text, "Attended")
                 Legend(inks.a, "You'll attend")

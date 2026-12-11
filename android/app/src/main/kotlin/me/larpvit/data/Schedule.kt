@@ -31,9 +31,21 @@ val AttendanceRow.key: String get() = "$courseCode|$classType"
  * course either way.
  */
 
-/** attended/total as a whole percentage, rounded up. */
+/** attended/total as a whole percentage, rounded up. No classes yet counts as 0. */
 val AttendanceRow.percent: Int
-    get() = if (total == 0) 100 else ceilDiv(attended * 100, total)
+    get() = if (total == 0) 0 else ceilDiv(attended * 100, total)
+
+/** The percentage as shown: "80%", or a dash before the first class. */
+val AttendanceRow.shown: String
+    get() = if (total == 0) "—" else "$percent%"
+
+/** The figure without its sign, for chips: "80", or a dash. */
+val AttendanceRow.figure: String
+    get() = if (total == 0) "—" else "$percent"
+
+/** The percentage as a screen reader says it. */
+val AttendanceRow.spoken: String
+    get() = if (total == 0) "no classes yet" else "$percent percent"
 
 /** a/b rounded up, for a ≥ 0 and b > 0. */
 private fun ceilDiv(a: Int, b: Int) = (a + b - 1) / b
@@ -75,7 +87,7 @@ fun AttendanceRow.belowAfterMissing(n: Int): Boolean = !inLine(attended, total +
 
 /** The percentage (rounded up) after missing the next [n] classes. */
 fun AttendanceRow.afterMissing(n: Int): Int =
-    if (total + n == 0) 100 else ceilDiv(attended * 100, total + n)
+    if (total + n == 0) 0 else ceilDiv(attended * 100, total + n)
 
 fun AttendanceRow.hint(): String =
     if (atRisk) "go to the next $mustAttend to get back to 75%"

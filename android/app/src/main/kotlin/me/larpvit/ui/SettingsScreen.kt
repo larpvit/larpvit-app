@@ -62,6 +62,7 @@ import me.larpvit.data.AlertPrefs
 import me.larpvit.data.Updates
 import me.larpvit.data.courseKey
 import me.larpvit.data.percent
+import me.larpvit.data.shown
 import me.larpvit.design.CardShape
 import me.larpvit.design.IconGlyph
 import me.larpvit.design.InkButton
@@ -409,7 +410,7 @@ internal fun NotificationsScreen(route: Route) {
                 rows.forEach { r ->
                     val key = courseKey(r.courseCode, r.classType)
                     val on = key !in p.muted
-                    ToggleRow(r.courseName, "${r.classType} · ${r.percent}% · ${r.attended}/${r.total}", on) {
+                    ToggleRow(r.courseName, "${r.classType} · ${r.shown} · ${r.attended}/${r.total}", on) {
                         set(p.copy(muted = if (on) p.muted + key else p.muted - key))
                     }
                 }

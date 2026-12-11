@@ -3,8 +3,11 @@
 "use strict";
 
 const Rules = {
-  percent: (r) => (r.total === 0 ? 100 : Math.ceil((r.attended * 100) / r.total)),
-  afterMissing: (r, n) => (r.total + n === 0 ? 100 : Math.ceil((r.attended * 100) / (r.total + n))),
+  // No classes yet counts as 0, and shows as a dash.
+  percent: (r) => (r.total === 0 ? 0 : Math.ceil((r.attended * 100) / r.total)),
+  shown: (r) => (r.total === 0 ? "—" : `${Rules.percent(r)}%`),
+  figure: (r) => (r.total === 0 ? "—" : String(Rules.percent(r))),
+  afterMissing: (r, n) => (r.total + n === 0 ? 0 : Math.ceil((r.attended * 100) / (r.total + n))),
   belowAfterMissing: (r, n) => r.total + n > 0 && 100 * r.attended <= 74 * (r.total + n),
   atRisk: (r) => r.total > 0 && 100 * r.attended <= 74 * r.total,
   canSkipNow: (r) => (Rules.atRisk(r) ? 0 : Math.max(0, Math.floor((100 * r.attended - 74 * r.total - 1) / 74))),

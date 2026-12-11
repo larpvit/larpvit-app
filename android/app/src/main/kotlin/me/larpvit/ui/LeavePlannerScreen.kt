@@ -39,6 +39,7 @@ import me.larpvit.data.effectiveCalendar
 import me.larpvit.data.isLabType
 import me.larpvit.data.mustAttend
 import me.larpvit.data.percent
+import me.larpvit.data.shown
 import me.larpvit.design.InkButton
 import me.larpvit.design.InkCard
 import me.larpvit.design.InkChip
@@ -159,7 +160,7 @@ internal fun LeavePlannerScreen(route: Route) {
                                 style = RisoType.small,
                             )
                         }
-                        InkText("${i.row.percent}% → ${i.after.percent}%", style = RisoType.body.copy(fontWeight = FontWeight.SemiBold))
+                        InkText("${i.row.shown} → ${i.after.shown}", style = RisoType.body.copy(fontWeight = FontWeight.SemiBold))
                     }
                     Spacer(Modifier.height(6.dp))
                     InkText(

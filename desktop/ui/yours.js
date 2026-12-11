@@ -110,11 +110,11 @@ const Alerts = {
         const skips = Rules.canSkipNow(r);
         const left = (n) => (n === 0 ? "no skips left" : `${n} skip${n === 1 ? "" : "s"} left`);
         if (Rules.atRisk(r) && !Rules.atRisk(prev)) {
-          out.push({ key: `risk:${tag}`, title: `${r.courseName} · ${Rules.percent(r)}%`, text: `Below 75 · attend next ${Rules.mustAttend(r)}` });
+          out.push({ key: `risk:${tag}`, title: `${r.courseName} · ${Rules.shown(r)}`, text: `Below 75 · attend next ${Rules.mustAttend(r)}` });
         } else if (p.warnBelow > 75 && !Rules.atRisk(r) && below(r, p.warnBelow) && !below(prev, p.warnBelow)) {
-          out.push({ key: `line${p.warnBelow}:${tag}`, title: `${r.courseName} · ${Rules.percent(r)}%`, text: `Below ${p.warnBelow} · ${left(skips)}` });
+          out.push({ key: `line${p.warnBelow}:${tag}`, title: `${r.courseName} · ${Rules.shown(r)}`, text: `Below ${p.warnBelow} · ${left(skips)}` });
         } else if (p.skipsLeft >= 0 && !Rules.atRisk(r) && skips <= p.skipsLeft && Rules.canSkipNow(prev) > p.skipsLeft) {
-          out.push({ key: `edge:${tag}`, title: `${r.courseName} · ${left(skips)}`, text: `${Rules.percent(r)}% · ${r.attended}/${r.total}` });
+          out.push({ key: `edge:${tag}`, title: `${r.courseName} · ${left(skips)}`, text: `${Rules.shown(r)} · ${r.attended}/${r.total}` });
         }
       }
     }
@@ -205,9 +205,9 @@ const Alerts = {
       if (p.beforeClassNearLine && !near) continue;
       const skips = row ? Rules.canSkipNow(row) : 0;
       const status = !row ? (slot.isLab ? "Lab" : "Theory")
-        : Rules.atRisk(row) ? `${Rules.percent(row)}% · attend next ${Rules.mustAttend(row)}`
-          : skips === 0 ? `${Rules.percent(row)}% · don't skip`
-            : `${Rules.percent(row)}% · ${skips} skip${skips === 1 ? "" : "s"} left`;
+        : Rules.atRisk(row) ? `${Rules.shown(row)} · attend next ${Rules.mustAttend(row)}`
+          : skips === 0 ? `${Rules.shown(row)} · don't skip`
+            : `${Rules.shown(row)} · ${skips} skip${skips === 1 ? "" : "s"} left`;
       const text = [slot.course.venue, status].filter(Boolean).join(" · ");
       out.push({ key: `class:${slot.course.classId}|${slot.meeting.slot}|${Dates.iso(now)}T${slot.meeting.start}`, title: `${slot.course.courseName} · ${Dates.clock(slot.meeting.start)}`, text });
     }
@@ -1507,7 +1507,7 @@ function screenNotifications(s) {
           p.attendance && rows.length ? settingsCard("Courses", small("Mute a course you've made peace with; the rest still warn."), rows.map((r) => {
             const key = courseKey(r.courseCode, r.classType);
             const on = !p.muted.includes(key);
-            return toggleRow(r.courseName, `${r.classType} · ${Rules.percent(r)}% · ${r.attended}/${r.total}`, on, () => set({ ...p, muted: on ? [...p.muted, key] : p.muted.filter((x) => x !== key) }));
+            return toggleRow(r.courseName, `${r.classType} · ${Rules.shown(r)} · ${r.attended}/${r.total}`, on, () => set({ ...p, muted: on ? [...p.muted, key] : p.muted.filter((x) => x !== key) }));
           })) : null,
           settingsCard("Before class", small("A reminder before class, with the room and what missing it would cost."),
             h("div", { style: { marginTop: "6px" } }, choiceRow(["Off", "5 min", "10 min", "15 min", "20 min"], [0, 5, 10, 15, 20].indexOf(p.beforeClass), (i) => set({ ...p, beforeClass: [0, 5, 10, 15, 20][i] }))),
