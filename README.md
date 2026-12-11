@@ -118,7 +118,7 @@ Desktop is [Tauri](https://tauri.app), so it needs Rust and Node:
 cd desktop && npm ci && npx tauri build
 ```
 
-The captcha model and slot timetable aren't in this repository, so a build from source runs but can't sign in. See [the captcha solver](docs/05-captcha-solver.md) and [VTOP's endpoints](docs/04-vtop-api-reference.md).
+The captcha model and slot timetable aren't in this repository. Without the model, the desktop app shows VTOP's captcha for you to type, and Android can't sign in. See [the captcha solver](docs/05-captcha-solver.md) and [VTOP's endpoints](docs/04-vtop-api-reference.md).
 
 </details>
 

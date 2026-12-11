@@ -50,6 +50,8 @@ pub enum VtopError {
     Recaptcha,
     #[error("Couldn't solve VTOP's captcha in {0} tries.")]
     CaptchaFailed(u32),
+    #[error("That captcha didn't match. Here's a new one.")]
+    WrongCaptcha,
     #[error("The VTOP session has expired.")]
     SessionExpired,
     #[error("{0}")]
@@ -129,6 +131,8 @@ pub struct Vtop {
     creds: Option<(String, String)>,
     base: String,
     pages: Option<std::path::PathBuf>,
+    /// The login form's token while a typed-captcha sign-in waits for its answer.
+    pending: Option<String>,
 }
 
 impl Vtop {
@@ -143,7 +147,7 @@ impl Vtop {
             .read_timeout(std::time::Duration::from_secs(25))
             .build()
             .expect("the HTTP client");
-        Vtop { http, jar, session: None, solver, creds: None, base: base.trim_end_matches('/').to_string(), pages: None }
+        Vtop { http, jar, session: None, solver, creds: None, base: base.trim_end_matches('/').to_string(), pages: None, pending: None }
     }
 
     pub fn set_page_folder(&mut self, folder: Option<std::path::PathBuf>) {
@@ -193,6 +197,7 @@ impl Vtop {
 
     pub fn clear(&mut self) {
         self.session = None;
+        self.pending = None;
         if let Ok(mut jar) = self.jar.lock() {
             jar.clear();
         }
@@ -270,6 +275,51 @@ impl Vtop {
             }
         }
         Err(VtopError::CaptchaFailed(ATTEMPTS))
+    }
+
+    // A build without the captcha weights (one made from source) can't solve the captcha, so
+    // the student reads it and types it in. Release builds always have the weights and never
+    // come this way.
+
+    /// Opens VTOP's login page and returns its captcha, keeping the form's token for [finish_typed_login].
+    pub async fn begin_typed_login(&mut self) -> Res<String> {
+        self.clear();
+        let page = self.fresh_login_page().await?;
+        self.pending = Some(page.csrf);
+        Ok(page.captcha)
+    }
+
+    /// A different captcha for the same login form.
+    pub async fn another_captcha(&mut self) -> Res<String> {
+        if self.pending.is_none() {
+            return self.begin_typed_login().await;
+        }
+        let block = self.http.get(self.url("/get/new/captcha")).send().await?.text().await?;
+        match p::captcha_block(&block) {
+            Some(uri) if !uri.is_empty() => Ok(uri),
+            _ => self.begin_typed_login().await,
+        }
+    }
+
+    /// Signs in with the captcha as typed. A wrong captcha keeps the form for another go; a
+    /// wrong password stops there, as [login] does.
+    pub async fn finish_typed_login(&mut self, username: &str, password: &str, captcha: &str) -> Res<()> {
+        let Some(csrf) = self.pending.take().filter(|c| !c.is_empty()) else {
+            return Err(VtopError::Unexpected("Load the captcha first, then sign in.".into()));
+        };
+        let form = [("_csrf".to_string(), csrf), ("username".into(), username.trim().to_string()), ("password".into(), password.to_string()), ("captchaStr".into(), captcha.trim().to_string())];
+        let (html, url) = self.post_raw("/login", &form, "/login").await?;
+        match p::login_outcome(&html, &url) {
+            p::LoginOutcome::Success => {
+                self.session = Some(p::session(&html).ok_or_else(|| VtopError::Unexpected("Signed in, but couldn't read the session.".into()))?);
+                Ok(())
+            }
+            p::LoginOutcome::BadCredentials => Err(VtopError::BadCredentials),
+            _ => {
+                self.pending = p::login_page(&html).ok().map(|again| again.csrf);
+                Err(VtopError::WrongCaptcha)
+            }
+        }
     }
 
     /// Signs in with the saved credentials.

@@ -73,21 +73,40 @@ async fn status(app: State<'_, App>) -> Out<Value> {
 }
 
 #[tauri::command]
-async fn sign_in(app: State<'_, App>, username: String, password: String, campus_id: Option<String>) -> Out<()> {
+async fn sign_in(app: State<'_, App>, username: String, password: String, campus_id: Option<String>, captcha: Option<String>) -> Out<()> {
     let mut v = app.vtop.lock().await;
-    if let Some(id) = campus_id {
-        let picked = campus(&id);
-        if picked.0 != campus(&app.store.campus()).0 {
-            // Another VTOP: a fresh client pointed at it.
-            *v = Vtop::new(MODEL.and_then(Solver::parse), picked.1);
-        }
-        app.store.set_campus(picked.0);
+    point_at(&app, &mut v, campus_id);
+    match captcha.as_deref().map(str::trim).filter(|c| !c.is_empty()) {
+        Some(typed) if MODEL.is_none() => v.finish_typed_login(&username, &password, typed).await.map_err(err)?,
+        _ => v.login(&username, &password).await.map_err(err)?,
     }
-    v.login(&username, &password).await.map_err(err)?;
     v.set_credentials(username.trim().to_string(), password.clone());
     app.store.save_credentials(username.trim(), &password)?;
     keep_session(&app, &v).await;
     Ok(())
+}
+
+/// Points the client at the campus picked at sign-in.
+fn point_at(app: &App, v: &mut Vtop, campus_id: Option<String>) {
+    let Some(id) = campus_id else { return };
+    let picked = campus(&id);
+    if picked.0 != campus(&app.store.campus()).0 {
+        // Another VTOP: a fresh client pointed at it.
+        *v = Vtop::new(MODEL.and_then(Solver::parse), picked.1);
+    }
+    app.store.set_campus(picked.0);
+}
+
+/// Without the captcha weights (a build from source), VTOP's captcha to type: a fresh login
+/// form, or with [again] another picture for the same form.
+#[tauri::command]
+async fn typed_captcha(app: State<'_, App>, campus_id: Option<String>, again: bool) -> Out<String> {
+    if MODEL.is_some() {
+        return Err("This build solves the captcha itself.".into());
+    }
+    let mut v = app.vtop.lock().await;
+    point_at(&app, &mut v, campus_id);
+    if again { v.another_captcha().await } else { v.begin_typed_login().await }.map_err(err)
 }
 
 #[tauri::command]
@@ -676,7 +695,7 @@ pub fn run() {
             }
         })
         .invoke_handler(tauri::generate_handler![
-            status, sign_in, sign_out, sync_now, section, form_read, vtop_send, yours_load, yours_save, notify, files_list, file_delete, save_made, qr_encode, qr_decode,
+            status, sign_in, typed_captcha, sign_out, sync_now, section, form_read, vtop_send, yours_load, yours_save, notify, files_list, file_delete, save_made, qr_encode, qr_decode,
             set_background, set_autostart, autostart_on, tray_text, save_pages, fetch_file, open_file, open_link, latest_version, latest_release, library_page
         ])
         .run(tauri::generate_context!())

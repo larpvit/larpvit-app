@@ -31,8 +31,8 @@ py tools/model_to_bin.py web/model/captcha_model.json
 
 That writes `android/core/src/main/resources/me/larpvit/vtop/captcha_model.bin`
 (the alphabet, a newline, then 528×32 weights and 32 biases as big-endian doubles).
-Both paths are gitignored. Without them the app builds and runs but says it can't
-sign in, and the parity test is skipped.
+Both paths are gitignored. Without them Android builds and runs but says it can't
+sign in, the desktop app shows the captcha for you to type, and the parity test is skipped.
 
 ## The pipeline
 1. **Rasterize** to 200×40 RGB. VTOP serves the captcha natively at 200×40, so no

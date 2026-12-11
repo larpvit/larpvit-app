@@ -276,19 +276,34 @@ addEventListener("keydown", (e) => {
 function signIn(canSignIn) {
   let campus = App.campus;
   const chips = h("div.chips", { role: "radiogroup", "aria-label": "Campus" });
-  const drawChips = () => chips.replaceChildren(...Object.entries(CAMPUSES).map(([id, c]) => h("button.chip", { type: "button", role: "radio", "aria-checked": String(id === campus), class: id === campus ? "on" : "", onclick: () => { campus = id; drawChips(); } }, c.label)));
+  const drawChips = () => chips.replaceChildren(...Object.entries(CAMPUSES).map(([id, c]) => h("button.chip", { type: "button", role: "radio", "aria-checked": String(id === campus), class: id === campus ? "on" : "", onclick: () => { if (id === campus) return; campus = id; drawChips(); newCaptcha(false); } }, c.label)));
   drawChips();
   const message = h("div.err", { role: "alert" });
   const step = h("div.small", { role: "status" });
   const submit = h("button.btn.solid.wide", { type: "submit" }, "Sign in");
+  // A build from source has no captcha weights: VTOP's captcha shows here to be typed. Release builds solve it themselves and never show this.
+  const picture = h("img.captcha", { alt: "VTOP's captcha" });
+  const typed = h("input.field", { name: "captcha", required: true, autocomplete: "off", spellcheck: "false", "aria-label": "The captcha's characters", oninput: (e) => { e.target.value = e.target.value.replace(/\s/g, "").toUpperCase(); } });
+  const another = h("button.btn", { type: "button", onclick: () => newCaptcha(true) }, "Another");
+  let loading = false;
+  async function newCaptcha(again) {
+    if (canSignIn || loading) return;
+    loading = another.disabled = true;
+    try {
+      picture.src = await api("typed_captcha", { campusId: campus, again });
+    } catch (err) {
+      message.textContent = err;
+    }
+    loading = another.disabled = false;
+  }
   const form = h("form", { onsubmit: async (e) => {
     e.preventDefault();
     message.textContent = "";
     submit.disabled = true;
     submit.textContent = "Signing in…";
-    step.textContent = "Solving VTOP's captcha here, then checking your password.";
+    step.textContent = canSignIn ? "Solving VTOP's captcha here, then checking your password." : "Checking the captcha and your password with VTOP.";
     try {
-      await api("sign_in", { username: form.elements.username.value, password: form.elements.password.value, campusId: campus });
+      await api("sign_in", { username: form.elements.username.value, password: form.elements.password.value, campusId: campus, captcha: canSignIn ? null : typed.value });
       form.elements.password.value = "";
       boot();
     } catch (err) {
@@ -296,19 +311,23 @@ function signIn(canSignIn) {
       step.textContent = "";
       submit.disabled = false;
       submit.textContent = "Sign in";
+      // VTOP spends its form on every try, so another try needs another captcha.
+      if (!canSignIn) { typed.value = ""; newCaptcha(false); }
     }
   } },
     h("div.row", { style: { gap: "12px", marginBottom: "22px" } }, h("img", { src: "logo.png", alt: "", style: { width: "44px", height: "44px", margin: 0 } }), h("div.wordmark", null, wordmark())),
     h("h1.hero", { style: { marginBottom: "14px" } }, "Sign in with VTOP"),
-    [["01", "Stays on this computer", "Your password is sealed in this computer's keychain."], ["02", "Talks only to VTOP", "No server of ours in between. The captcha is solved here."], ["03", "No accounts, no tracking", "Nothing to sign up for. No analytics."]].map(([n, t, b]) => h("div.row", { style: { alignItems: "flex-start", padding: "6px 0" } }, h("span.mono.accent", { style: { width: "30px", paddingTop: "3px" } }, n), h("div.grow", null, h("div.strong", null, t), small(b)))),
+    [["01", "Stays on this computer", "Your password is sealed in this computer's keychain."], ["02", "Talks only to VTOP", canSignIn ? "No server of ours in between. The captcha is solved here." : "No server of ours in between. You type the captcha."], ["03", "No accounts, no tracking", "Nothing to sign up for. No analytics."]].map(([n, t, b]) => h("div.row", { style: { alignItems: "flex-start", padding: "6px 0" } }, h("span.mono.accent", { style: { width: "30px", paddingTop: "3px" } }, n), h("div.grow", null, h("div.strong", null, t), small(b)))),
     h("div.stack", { style: { marginTop: "18px" } },
       h("div", null, label("Campus"), chips),
       h("label", null, label("VTOP username"), h("input.field", { name: "username", required: true, autocomplete: "username", autofocus: true, spellcheck: "false", oninput: (e) => { e.target.value = e.target.value.replace(/\s/g, "").toUpperCase(); } })),
       h("label", null, label("VTOP password"), h("input.field", { name: "password", type: "password", required: true, autocomplete: "current-password" })),
+      canSignIn ? null : h("div", null, label("VTOP captcha"), h("div.row", { style: { gap: "10px", margin: "6px 0 8px" } }, picture, another), typed),
       message, submit, step,
       h("button.btn.wide", { type: "button", onclick: () => screenWelcome(() => signIn(canSignIn)) }, "Change the look"),
-      small(canSignIn ? "Wrong passwords aren't retried: VTOP locks accounts after a few failures." : "This build has no captcha model, so it can't sign in. Get larpVIT from its releases page.")));
+      small(canSignIn ? "Wrong passwords aren't retried: VTOP locks accounts after a few failures." : "This build can't read the captcha itself, so type it in. Wrong passwords aren't retried: VTOP locks accounts after a few failures.")));
   document.getElementById("app").replaceChildren(h("div.signin", null, form));
+  newCaptcha(false);
 }
 
 async function boot() {

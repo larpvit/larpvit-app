@@ -81,8 +81,12 @@ fn answer(world: &Arc<Mutex<World>>, path: &str, body: &str, raw: &str) -> (u16,
             assert_eq!(f.get("_csrf").map(String::as_str), Some("OPEN-CSRF"));
             (200, login_form())
         }
+        "/get/new/captcha" => (200, format!(r#"<img src="{}">"#, captcha_uri())),
         "/login" => {
             assert_eq!(f.get("_csrf").map(String::as_str), Some("LOGIN-CSRF"));
+            if f.get("captchaStr").map(String::as_str) == Some("BADCAP") {
+                return (200, format!("<p>Invalid Captcha</p>{}", login_form()));
+            }
             if w.reject_password {
                 return (200, format!("<p>Invalid User Id / Password</p>{}", login_form()));
             }
@@ -158,4 +162,26 @@ async fn blocked_pages_never_leave_the_computer() {
     assert!(v.fetch_file("certificate", &args, &target).await.is_err());
     assert!(v.fetch_file("nope", &BTreeMap::new(), &target).await.is_err());
     assert!(world.lock().unwrap().seen.is_empty());
+}
+
+/// A build without the weights: the captcha is typed. A wrong one gets another go on the same
+/// form; a wrong password stops at once. (After Tarun's manual sign-in.)
+#[tokio::test]
+async fn a_typed_captcha_signs_in_without_the_solver() {
+    let world = Arc::new(Mutex::new(World::default()));
+    let base = serve(world.clone()).await;
+    let mut v = Vtop::new(None, &base);
+
+    assert!(v.begin_typed_login().await.unwrap().starts_with("data:image/png;base64,"));
+    assert!(v.another_captcha().await.unwrap().starts_with("data:image/png;base64,"));
+    assert!(matches!(v.finish_typed_login("demo", "pw", "BADCAP").await, Err(VtopError::WrongCaptcha)));
+    assert!(!v.has_session());
+    v.finish_typed_login("demo", "pw", "GOOD66").await.unwrap();
+    assert!(v.has_session());
+    assert_eq!(world.lock().unwrap().logins, 1);
+
+    world.lock().unwrap().reject_password = true;
+    v.begin_typed_login().await.unwrap();
+    assert!(matches!(v.finish_typed_login("demo", "wrong", "GOOD66").await, Err(VtopError::BadCredentials)));
+    assert!(matches!(v.finish_typed_login("demo", "wrong", "GOOD66").await, Err(VtopError::Unexpected(_))), "no second try without a new captcha");
 }
