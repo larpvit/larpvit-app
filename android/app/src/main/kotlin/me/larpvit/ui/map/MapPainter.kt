@@ -57,6 +57,7 @@ class MapPainter(context: Context, private val scene: Scene, private val inks: I
     private val typeface: Typeface = runCatching {
         ResourcesCompat.getFont(context, me.larpvit.design.R.font.syne_mono)
     }.getOrNull() ?: Typeface.MONOSPACE
+    internal val typefaceMono: Typeface get() = typeface
 
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -91,38 +92,38 @@ class MapPainter(context: Context, private val scene: Scene, private val inks: I
     private val signMatrix = Matrix()
 
     /** South of the campus, under the teaching blocks: out of the way, there when you look around. */
-    private val signAt: Pair<Float, Float> = run {
+    internal val signAt: Pair<Float, Float> = run {
         val core = scene.pois.filter { it.poi.cat in setOf("academic", "lecture", "admin") }
         (if (core.isEmpty()) scene.midX else core.map { it.x }.average().toFloat()) to scene.extent[1] - 150f
     }
     // A model of the campus in the theme you read it in. At night the ground goes dark and the
     // windows light up; by day it is printed on cream. On top, the Riso hand: halftone in the
     // shade of every wall and over the water, the accent kept for where you are going.
-    private val night = inks.dark
+    internal val night = inks.dark
     private fun c(n: Long, d: Long) = Color(if (night) n else d)
-    private val outside = c(0xFF0B0C0E, 0xFFDCD3C1)
-    private val land = c(0xFF15171A, 0xFFEFE8DA)
-    private val grass = c(0xFF1A2A1D, 0xFFD3D9B4)
-    private val woodGround = c(0xFF14231A, 0xFFBCC89B)
-    private val water = c(0xFF123039, 0xFF86A9AE)
-    private val shore = c(0xFF2C5C68, 0xFF5E8890)
-    private val road = c(0xFF2B2D32, 0xFFFBF7EE)
-    private val casing = c(0xFF08090A, 0xFFC9BFA9)
-    private val footway = c(0xFF6B5547, 0xFFB98670)
-    private val railInk = c(0xFF4A4A4D, 0xFF8C8A82)
+    internal val outside = c(0xFF0B0C0E, 0xFFDCD3C1)
+    internal val land = c(0xFF15171A, 0xFFEFE8DA)
+    internal val grass = c(0xFF1A2A1D, 0xFFD3D9B4)
+    internal val woodGround = c(0xFF14231A, 0xFFBCC89B)
+    internal val water = c(0xFF123039, 0xFF86A9AE)
+    internal val shore = c(0xFF2C5C68, 0xFF5E8890)
+    internal val road = c(0xFF2B2D32, 0xFFFBF7EE)
+    internal val casing = c(0xFF08090A, 0xFFC9BFA9)
+    internal val footway = c(0xFF6B5547, 0xFFB98670)
+    internal val railInk = c(0xFF4A4A4D, 0xFF8C8A82)
     // Real materials, not a colour code: weathered concrete slabs, the hostels' cream paint.
-    private val roof = c(0xFF2D2F34, 0xFFE6E2DA)
-    private val roofClass = c(0xFF36383E, 0xFFDCD7CD)
-    private val paint = c(0xFF3A352C, 0xFFDCCDB0)
-    private val wallLit = c(0xFF3B3D43, 0xFFE6E0D3)
-    private val wallShade = c(0xFF1C1D21, 0xFFB9B2A3)
-    private val windowInk = c(0xFFF0C674, 0xFF57554F)
-    private val edge = c(0xFF4C4E55, 0xFF8F8A7E)
-    private val crown = c(0xFF2A4628, 0xFF557A40)
-    private val crownLit = c(0xFF3B5F35, 0xFF729A56)
-    private val shadowInk = c(0xFF000000, 0xFF2F3528)
-    private val shadowAlpha = if (night) 0.5f else 0.2f
-    private val screens = !inks.contrast
+    internal val roof = c(0xFF2D2F34, 0xFFE6E2DA)
+    internal val roofClass = c(0xFF36383E, 0xFFDCD7CD)
+    internal val paint = c(0xFF3A352C, 0xFFDCCDB0)
+    internal val wallLit = c(0xFF3B3D43, 0xFFE6E0D3)
+    internal val wallShade = c(0xFF1C1D21, 0xFFB9B2A3)
+    internal val windowInk = c(0xFFF0C674, 0xFF57554F)
+    internal val edge = c(0xFF4C4E55, 0xFF8F8A7E)
+    internal val crown = c(0xFF2A4628, 0xFF557A40)
+    internal val crownLit = c(0xFF3B5F35, 0xFF729A56)
+    internal val shadowInk = c(0xFF000000, 0xFF2F3528)
+    internal val shadowAlpha = if (night) 0.5f else 0.2f
+    internal val screens = !inks.contrast
 
     // Not every window is lit at night: a broken run, irregular enough to read as rooms.
     private val windowDash = DashPathEffect(if (night) floatArrayOf(dp(2.4f), dp(1.6f), dp(2.4f), dp(4.5f), dp(2.4f), dp(1.6f), dp(2.4f), dp(7f)) else floatArrayOf(dp(3f), dp(2.2f)), 0f)
@@ -243,7 +244,7 @@ class MapPainter(context: Context, private val scene: Scene, private val inks: I
 
     /**
      * What stays put while you move: the ground, roads, trees, buildings and the route lying
-     * under them. Drawn off the main thread into the cache ([MapCache]); costly, so it never runs a frame.
+     * under them. The GPU map ([MapGlView]) does this itself; here for the mini map and phones without OpenGL ES 3.
      */
     fun drawStatic(canvas: Canvas, width: Float, height: Float, cam: Camera, o: Overlay) {
         setView(width, height, cam)
@@ -416,9 +417,17 @@ class MapPainter(context: Context, private val scene: Scene, private val inks: I
         for (b in solids) drawSolid(canvas, b.shape, b.holes, b.height, b.tone, b.selected, b.letter, edgeW, b.arches)
     }
 
-    /** What moves every frame on top of the cache: the route's dashes, pins, labels and you. Cheap. */
-    fun drawLive(canvas: Canvas, width: Float, height: Float, cam: Camera, o: Overlay) {
+    /** What moves every frame on top of the campus: the route's dashes, pins, labels and you. Cheap. */
+    fun drawLive(canvas: Canvas, width: Float, height: Float, cam: Camera, o: Overlay, letters: Boolean = false) {
         setView(width, height, cam)
+        // Over the GPU map, the PRP blocks' letters come here, on their roofs.
+        if (letters && s / density > 0.34f) {
+            label.textSize = dp(13f)
+            for ((p, sh, hgt) in scene.prpBlocks) {
+                label.color = argb(if (p.id == o.selectedPrp) inks.paper else inks.text)
+                canvas.drawText(p.letter, sx(sh.cx, sh.cy), sy(sh.cx, sh.cy, hgt) + dp(4.5f), label)
+            }
+        }
         val r = o.route?.takeIf { it.size >= 4 }
         routeOn = r != null
         if (r != null) {

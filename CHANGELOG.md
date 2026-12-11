@@ -2,6 +2,10 @@
 
 Downloads are on the [releases page](https://github.com/larpvit/larpvit-app/releases). larpVIT updates itself after the first install.
 
+## 0.2.2 — 2026-12-11
+
+- **Campus map**: drawn on the GPU now, so turning, tilting and zooming stay smooth on any phone, and a pinch can turn the map at any point.
+
 ## 0.2.1 — 2026-12-11
 
 - **Notifications**: one short line each. The course and the number, nothing else, so Programming Basics · 68% / Below 75 · attend next 6.

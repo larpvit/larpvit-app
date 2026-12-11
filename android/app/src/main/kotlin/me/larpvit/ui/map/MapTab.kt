@@ -244,11 +244,13 @@ private fun MapScreen(scene: Scene, snapshot: Snapshot, onBack: (() -> Unit)?) {
     val haptics = rememberHaptics()
     val scope = rememberCoroutineScope()
     val painter = remember(scene, inks, density) { MapPainter(context, scene, inks, density) }
-    // The campus itself is drawn off the main thread into a cached picture (its own painter, so
-    // the two never share a path); a frame moves that picture and draws pins and labels live.
-    var baked by remember { androidx.compose.runtime.mutableIntStateOf(0) }
-    val cache = remember(scene, inks, density) { MapCache(MapPainter(context, scene, inks, density)) { baked++ } }
-    androidx.compose.runtime.DisposableEffect(cache) { onDispose { cache.close() } }
+    // The campus itself is on the GPU ([MapGlView]): its triangles are built once, off the main
+    // thread, and every frame after only moves the camera. Pins, labels and you are drawn over it.
+    // A phone without OpenGL ES 3 draws the whole campus on the canvas instead, slower.
+    val useGl = remember { glMapSupported(context) }
+    val mesh by produceState<MapMesh?>(null, scene, density, useGl) {
+        if (useGl) value = withContext(Dispatchers.Default) { runCatching { MapMesh(scene, density) }.getOrNull() }
+    }
 
     var pick by remember { mutableStateOf<Pick?>(null) }
     var route by remember { mutableStateOf<Route?>(null) }
@@ -546,13 +548,47 @@ private fun MapScreen(scene: Scene, snapshot: Snapshot, onBack: (() -> Unit)?) {
         val phase = loop(motion && route != null, 1400, "route")
         val pulse = loop(motion && meXY != null, 1800, "me")
 
+        val overlay = { live: Boolean ->
+            Overlay(
+                selectedBuilding = (pick as? Pick.Block)?.b?.index ?: (pick as? Pick.Place)?.let { p -> scene.buildingAt(p.x, p.y)?.index },
+                selectedPrp = (pick as? Pick.Prp)?.block?.id ?: (pick as? Pick.Venue)?.spot?.prp?.id,
+                selectedPoi = (pick as? Pick.Place)?.p?.poi?.id ?: (pick as? Pick.Venue)?.spot?.poi?.id,
+                route = progress?.let { p -> routePts?.let { Guide.ahead(it, p) } } ?: routePts,
+                routePhase = if (live) phase.value else 0f,
+                me = meXY,
+                mePulse = if (live) pulse.value else 0f,
+                pinCats = pinCats,
+            )
+        }
+        val glMesh = mesh
+        if (glMesh != null) {
+            androidx.compose.runtime.key(glMesh, inks) {
+                val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+                var view by remember { mutableStateOf<MapGlView?>(null) }
+                androidx.compose.runtime.DisposableEffect(lifecycle, view) {
+                    val v = view
+                    val obs = androidx.lifecycle.LifecycleEventObserver { _, e ->
+                        if (e == androidx.lifecycle.Lifecycle.Event.ON_PAUSE) v?.onPause()
+                        if (e == androidx.lifecycle.Lifecycle.Event.ON_RESUME) v?.onResume()
+                    }
+                    lifecycle.addObserver(obs)
+                    onDispose { lifecycle.removeObserver(obs) }
+                }
+                androidx.compose.ui.viewinterop.AndroidView(
+                    factory = { MapGlView(it, glMesh, painter, inks, density).also { v -> view = v } },
+                    modifier = Modifier.fillMaxSize(),
+                    // Reads the camera and the selection itself, so a move redraws the map without recomposing the screen.
+                    update = { v -> v.show(camera.copy(tilt = tiltAnim.value), overlay(false)) },
+                )
+            }
+        }
+
         Canvas(
             Modifier
                 .fillMaxSize()
                 .clipToBounds()
                 .pointerInput(scene, w, h) {
-                    // A pinch that starts as a pan or zoom never turns the map; a twist first does.
-                    detectTransformGestures(panZoomLock = true) { centroid, pan, zoom, rotation ->
+                    detectTransformGestures { centroid, pan, zoom, rotation ->
                         touched = true
                         // Moving the map yourself stops it following you; Re-centre brings it back.
                         if (navigating) follow = false
@@ -586,22 +622,12 @@ private fun MapScreen(scene: Scene, snapshot: Snapshot, onBack: (() -> Unit)?) {
                     )
                 },
         ) {
-            val o = Overlay(
-                selectedBuilding = (pick as? Pick.Block)?.b?.index ?: (pick as? Pick.Place)?.let { p -> scene.buildingAt(p.x, p.y)?.index },
-                selectedPrp = (pick as? Pick.Prp)?.block?.id ?: (pick as? Pick.Venue)?.spot?.prp?.id,
-                selectedPoi = (pick as? Pick.Place)?.p?.poi?.id ?: (pick as? Pick.Venue)?.spot?.poi?.id,
-                route = progress?.let { p -> routePts?.let { Guide.ahead(it, p) } } ?: routePts,
-                routePhase = phase.value,
-                me = meXY,
-                mePulse = pulse.value,
-                pinCats = pinCats,
-            )
-            baked // a fresh picture redraws the frame
+            val o = overlay(true)
             val cam = camera.copy(tilt = tiltAnim.value)
             drawIntoCanvas {
                 val c = it.nativeCanvas
-                if (!cache.draw(c, size.width, size.height, cam, o)) painter.drawStatic(c, size.width, size.height, cam, o)
-                painter.drawLive(c, size.width, size.height, cam, o)
+                if (glMesh == null) painter.drawStatic(c, size.width, size.height, cam, o)
+                painter.drawLive(c, size.width, size.height, cam, o, letters = glMesh != null)
             }
         }
 
