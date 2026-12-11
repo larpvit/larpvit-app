@@ -601,7 +601,8 @@ function screenFriends(s) {
     const todayOrder = cal?.timetableDay(new Date()) ?? Dates.weekday(new Date());
     const code = WeekCode.encode(name || "Friend", mine);
     const qr = h("div.qr", { role: "img", "aria-label": "Your week as a QR code, for a friend to scan" });
-    if (mine.length) api("qr_encode", { text: code }).then((m) => qr.replaceChildren(qrSvg(m))).catch(() => {});
+    if (mine.length) api("qr_encode", { text: code }).then((m) => qr.replaceChildren(qrSvg(m)))
+      .catch((e) => qr.replaceChildren(h("div.small", { style: { padding: "12px", lineHeight: 1.4, maxWidth: "340px" } }, `The QR code couldn't be drawn: ${e?.message || e}. Copy it as a message below instead.`)));
     const pasted = h("input.field", { placeholder: "Their message or code", "aria-label": "Their message or code" });
     page.replaceChildren(...[
       pageTitle("Free time with friends", "Swap weeks by QR code and see when you're all out of class. Only your class slots and blocks are shared, computer to computer; nothing goes to a server."),
