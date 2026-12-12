@@ -159,8 +159,8 @@ function screenAssignment(s, args) {
   }
   if (a.hasQuestion || a.hasSubmission) {
     page.append(h("h2", null, "Files"), h("div.card.assignments", null,
-      a.hasQuestion ? fileRow("Question paper", "From your faculty", "question", { code: a.code, classId: course.classId }, `qp_${course.classId}_${a.code}`) : null,
-      a.hasSubmission ? fileRow("Your submission", a.updated ? `Uploaded ${a.updated}` : null, "submission", { code: a.code, classId: course.classId }, `da_${course.classId}_${a.code}`) : null));
+      a.hasQuestion ? fileRow("Question paper", "From your faculty", "question", { code: a.code, classId: course.classId, semester: s.semester.id }, `qp_${course.classId}_${a.code}`) : null,
+      a.hasSubmission ? fileRow("Your submission", a.updated ? `Uploaded ${a.updated}` : null, "submission", { code: a.code, classId: course.classId, semester: s.semester.id }, `da_${course.classId}_${a.code}`) : null));
   }
   const replacing = !!(a.updated || a.hasSubmission);
   page.append(h("h2", null, replacing ? "Replace your file" : "Upload"), uploadPanel({ classId: course.classId, code: a.code, title: a.title, course: course.courseCode, semester: s.semester.id, replacing, updated: a.updated, canUpload: a.canUpload, past: day && day < today }));

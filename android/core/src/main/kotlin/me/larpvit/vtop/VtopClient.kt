@@ -599,12 +599,25 @@ class VtopClient(
     fun downloadMaterial(fileId: String, sink: OutputStream, onProgress: (Long, Long?) -> Unit = { _, _ -> }) =
         download("/downloadCourseMaterialFacultyPdf", mapOf("fileId" to fileId), sink, onProgress = onProgress)
 
-    fun downloadQuestion(classId: String, code: String, sink: OutputStream, onProgress: (Long, Long?) -> Unit = { _, _ -> }) =
-        download("/examinations/doDownloadQuestion/", mapOf("code" to code, "classIdNumber" to classId), sink, onProgress = onProgress)
+    /**
+     * VTOP serves assignment files only for the semester last opened on its Digital Assignment
+     * page, and sends 0 bytes for any other (or a fresh session); so that semester is opened first.
+     */
+    private fun openCourse(semesterId: String?, classId: String) {
+        val semester = semesterId ?: classId.take(10)
+        authed("/examinations/doDigitalAssignment", mapOf("semesterSubId" to semester))
+    }
+
+    fun downloadQuestion(semesterId: String?, classId: String, code: String, sink: OutputStream, onProgress: (Long, Long?) -> Unit = { _, _ -> }): Download {
+        openCourse(semesterId, classId)
+        return download("/examinations/doDownloadQuestion/", mapOf("code" to code, "classIdNumber" to classId), sink, onProgress = onProgress)
+    }
 
     /** Your own uploaded file. VTOP's form names the fields `code1` and `classId1`. */
-    fun downloadSubmission(classId: String, code: String, sink: OutputStream, onProgress: (Long, Long?) -> Unit = { _, _ -> }) =
-        download("/examinations/downloadSTudentDA/", mapOf("code1" to code, "classId1" to classId), sink, onProgress = onProgress)
+    fun downloadSubmission(semesterId: String?, classId: String, code: String, sink: OutputStream, onProgress: (Long, Long?) -> Unit = { _, _ -> }): Download {
+        openCourse(semesterId, classId)
+        return download("/examinations/downloadSTudentDA/", mapOf("code1" to code, "classId1" to classId), sink, onProgress = onProgress)
+    }
 
     /** A Spot-light file: `vtopDownload('downloadSpotLightViewFile/820')` is a GET with the tokens in the query. */
     fun downloadSpotlight(path: String, sink: OutputStream, onProgress: (Long, Long?) -> Unit = { _, _ -> }) =

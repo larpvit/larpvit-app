@@ -94,11 +94,11 @@ internal fun AssignmentScreen(route: Route.Assignment) {
             GroupLabel("Files")
             InkCard(Modifier.fillMaxWidth(), kind = me.larpvit.design.Kind.Assignments, plateOffset = 3.dp) {
                 if (item.hasQuestion) {
-                    FileRow("qp:${course.classId}:${item.code}", "Question paper", "From your faculty", fetch = { c, out, p -> c.downloadQuestion(course.classId, item.code, out, p) })
+                    FileRow("qp:${course.classId}:${item.code}", "Question paper", "From your faculty", fetch = { c, out, p -> c.downloadQuestion(state.snapshot?.semester?.id, course.classId, item.code, out, p) })
                 }
                 if (item.hasQuestion && item.hasSubmission) Rule()
                 if (item.hasSubmission) {
-                    FileRow("da:${course.classId}:${item.code}", "Your submission", item.updated?.let { "Uploaded $it" }, fetch = { c, out, p -> c.downloadSubmission(course.classId, item.code, out, p) })
+                    FileRow("da:${course.classId}:${item.code}", "Your submission", item.updated?.let { "Uploaded $it" }, fetch = { c, out, p -> c.downloadSubmission(state.snapshot?.semester?.id, course.classId, item.code, out, p) })
                 }
             }
         }

@@ -17,6 +17,7 @@ class LarpApp : Application() {
     override fun onCreate() {
         super.onCreate()
         Notifier.ensureChannels(this)
+        LauncherIcon.watch(this)
         // Sample data, when it's on (Demo): made-up, and nothing talks to VTOP.
         Demo.maybeShow(this, repo)
         // Set the next sync again in case it was lost.

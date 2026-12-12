@@ -897,6 +897,12 @@ impl Vtop {
         let g = |k: &str| a.get(k).map(|s| s.as_str()).unwrap_or("");
         match kind {
             "material" => self.download("/downloadCourseMaterialFacultyPdf", &[("fileId", g("fileId"))], false, target).await,
+            "question" | "submission" if !g("semester").is_empty() => {
+                // VTOP serves these only for the semester last opened on its Digital Assignment page.
+                self.authed("/examinations/doDigitalAssignment", &[("semesterSubId", g("semester"))]).await?;
+                let (path, code, class) = if kind == "question" { ("/examinations/doDownloadQuestion/", "code", "classIdNumber") } else { ("/examinations/downloadSTudentDA/", "code1", "classId1") };
+                self.download(path, &[(code, g("code")), (class, g("classId"))], false, target).await
+            }
             "question" => self.download("/examinations/doDownloadQuestion/", &[("code", g("code")), ("classIdNumber", g("classId"))], false, target).await,
             "submission" => self.download("/examinations/downloadSTudentDA/", &[("code1", g("code")), ("classId1", g("classId"))], false, target).await,
             "spotlight" => {
