@@ -2,48 +2,54 @@ package me.larpvit
 
 import me.larpvit.data.Repo
 import me.larpvit.vtop.VtopClient
-import okhttp3.mockwebserver.Dispatcher
-import okhttp3.mockwebserver.MockResponse
-import okhttp3.mockwebserver.MockWebServer
-import okhttp3.mockwebserver.RecordedRequest
+import okhttp3.Interceptor
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.Protocol
+import okhttp3.Request
+import okhttp3.Response
+import okhttp3.ResponseBody.Companion.toResponseBody
 import java.net.URLDecoder
 
 /**
- * Debug builds only: a pretend VTOP on the phone itself, so the screens that open VTOP's
- * forms (and send them, after the confirm) can be tried in demo mode. Every page is made
- * up; the real VTOP is never contacted, and nothing sent here goes anywhere.
+ * The sample-data mode: a pretend VTOP inside the app, so the screens that open VTOP's
+ * forms (and send them, after the confirm) can be tried without an account. Every page is
+ * made up and answered in-process; no request leaves the phone, and nothing sent here goes
+ * anywhere.
  */
 internal object DemoVtop {
+    /** Not a real host: .invalid never resolves, and the interceptor answers before any connection. */
+    private const val BASE = "https://vtop.larpvit.invalid/vtop"
+
     fun start(repo: Repo) {
-        Thread {
-            val server = MockWebServer()
-            server.dispatcher = object : Dispatcher() {
-                override fun dispatch(request: RecordedRequest): MockResponse {
-                    val path = request.requestUrl?.encodedPath.orEmpty().removePrefix("/vtop/")
-                    val form = params(request)
-                    if (path in pdfs) {
-                        return MockResponse().setBody(okio.Buffer().writeUtf8(DEMO_PDF)).addHeader("Content-Type", "application/pdf")
-                            .addHeader("Content-Disposition", "attachment; filename=\"demo-certificate.pdf\"")
-                    }
-                    val html = page(path, form) ?: return MockResponse().setResponseCode(404)
-                    return MockResponse().setBody(html).addHeader("Content-Type", "text/html;charset=UTF-8")
-                }
+        repo.demoClient = VtopClient({ null }, null, BASE, fake = Answer).apply { restoreSession("DEMO-CSRF\nDEMO") }
+    }
+
+    private object Answer : Interceptor {
+        override fun intercept(chain: Interceptor.Chain): Response {
+            val request = chain.request()
+            val path = request.url.encodedPath.removePrefix("/vtop/")
+            val form = params(request)
+            val res = Response.Builder().request(request).protocol(Protocol.HTTP_1_1)
+            if (pdfs.any { path.trimEnd('/') == it } || path.startsWith("downloadSpotLightViewFile/")) {
+                return res.code(200).message("OK").body(DEMO_PDF.toResponseBody("application/pdf".toMediaType()))
+                    .header("Content-Type", "application/pdf")
+                    .header("Content-Disposition", "attachment; filename=\"sample.pdf\"").build()
             }
-            // Right after the phone boots the network may not be up yet; then the demo just has no fake VTOP rather than crashing the app.
-            runCatching {
-                server.start()
-                repo.demoClient = VtopClient({ null }, null, server.url("/vtop").toString()).apply { restoreSession("DEMO-CSRF\nDEMO") }
-            }.onFailure { android.util.Log.w("larpVIT", "demo VTOP didn't start: ${it.javaClass.simpleName}") }
-        }.apply { isDaemon = true }.start()
+            val html = page(path, form) ?: return res.code(404).message("Not Found").body("".toResponseBody(null)).build()
+            return res.code(200).message("OK").body(html.toResponseBody("text/html;charset=UTF-8".toMediaType()))
+                .header("Content-Type", "text/html;charset=UTF-8").build()
+        }
     }
 
     /** Form fields of a POST, urlencoded or multipart (a file part's bytes come along as text; only the names matter here). */
-    private fun params(r: RecordedRequest): Map<String, String> {
-        val body = r.body.clone().readUtf8()
-        if (r.getHeader("Content-Type")?.startsWith("multipart/") == true) {
+    private fun params(r: Request): Map<String, String> {
+        val b = r.body ?: return emptyMap()
+        val body = okio.Buffer().also { b.writeTo(it) }.readUtf8()
+        val type = (r.header("Content-Type") ?: b.contentType()?.toString()).orEmpty()
+        if (type.startsWith("multipart/")) {
             return Regex("name=\"([^\"]+)\"[^\r]*\r\n(?:[^\r\n]+\r\n)*\r\n([^\r]*)").findAll(body).associate { it.groupValues[1] to it.groupValues[2] }
         }
-        if (r.getHeader("Content-Type")?.startsWith("application/x-www-form-urlencoded") != true) return emptyMap()
+        if (!type.startsWith("application/x-www-form-urlencoded")) return emptyMap()
         return body.split('&').filter { '=' in it }.associate {
             URLDecoder.decode(it.substringBefore('='), "UTF-8") to URLDecoder.decode(it.substringAfter('='), "UTF-8")
         }
@@ -217,12 +223,16 @@ internal object DemoVtop {
     private var otpFor: String? = null
     private const val UPLOADED = "<div><span style=\"color: green;\">Uploaded successfully</span></div>"
 
+    /** Everything VTOP serves as a file; each gets the same blank PDF. */
     private val pdfs = setOf(
         "events/swf/doDownloadCertificate", "events/swf/doDownloadWinnerCertificate",
         "events/swf/boardMembersCertificate/doDownloadCertificate", "events/downloadCertificate",
+        "downloadCourseMaterialFacultyPdf", "examinations/doDownloadQuestion", "examinations/downloadSTudentDA",
+        "courseSyllabusDownload1", "academics/curriculDown", "finance/downloadStudentFeesIntimationLetter",
+        "admissions/viewStatusWiseCostCentreCircularContent",
     )
 
-    /** A one-page blank PDF, for the demo's certificates. */
+    /** A one-page blank PDF, for the demo's downloads. */
     private const val DEMO_PDF = "%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj\n" +
         "3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 595 842]>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF\n"
 

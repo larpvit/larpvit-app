@@ -23,6 +23,17 @@ object ClassAlarms {
     private const val PREFS = "larpvit.classAlarms"
     private const val MAX = 16
 
+    /** Whether reminders can go off at the exact minute; without it they come up to five minutes early. */
+    fun exactAllowed(context: Context): Boolean =
+        Build.VERSION.SDK_INT < 31 || context.getSystemService(AlarmManager::class.java)?.canScheduleExactAlarms() != false
+
+    /** Android's "Alarms and reminders" switch for larpVIT. */
+    fun askExact(context: Context) {
+        if (Build.VERSION.SDK_INT < 31) return
+        val intent = android.content.Intent(android.provider.Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, android.net.Uri.parse("package:" + context.packageName))
+        runCatching { context.startActivity(intent.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) }
+    }
+
     fun reschedule(context: Context) {
         val app = context.applicationContext as LarpApp
         val st = app.repo.state.value

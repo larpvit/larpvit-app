@@ -100,6 +100,14 @@ private fun rememberUpdateAction(): UpdateAction {
     val version = remember { AutoUpdate.current(context) }
     var update by remember { mutableStateOf<String?>(null) }
     var checking by remember { mutableStateOf(false) }
+    // The Play build: Play updates it; this only opens its page there.
+    if (me.larpvit.BuildConfig.PLAY) {
+        return UpdateAction("Play", "Open in Google Play", "Updates come through Google Play.", false, false) {
+            val page = Uri.parse("https://play.google.com/store/apps/details?id=" + context.packageName)
+            runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, page).setPackage("com.android.vending").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                .onFailure { runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, page).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } }
+        }
+    }
     if (AutoUpdate.supported(context)) {
         val s by AutoUpdate.status.collectAsState()
         val check = { scope.launch { runCatching { AutoUpdate.check(context) } }; Unit }
@@ -317,6 +325,14 @@ private fun AboutSettings() {
         }
     }
 
+    SettingsCard("Privacy") {
+        InkText("No server, account, analytics or ads. What larpVIT reads stays on this phone, and your password goes only to your campus's VTOP. Unofficial: not made by, or affiliated with, VIT.", style = RisoType.small)
+        Spacer(Modifier.height(4.dp))
+        SettingRow("Privacy policy", "All of it, on larpVIT's site.", "Read") {
+            runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://app.larpvit.me/privacy/")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+        }
+    }
+
     // The people whose work this stands on.
     SettingsCard("Credits") {
         val open = { url: String -> runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }; Unit }
@@ -434,6 +450,17 @@ internal fun NotificationsScreen(route: Route) {
                     else "Every class, with its room.",
                     style = RisoType.small,
                 )
+                var checks by remember { mutableStateOf(0) }
+                androidx.lifecycle.compose.LifecycleResumeEffect(Unit) {
+                    checks++
+                    onPauseOrDispose { }
+                }
+                if (!remember(checks) { me.larpvit.sync.ClassAlarms.exactAllowed(context) }) {
+                    Spacer(Modifier.height(6.dp))
+                    SettingRow("On the minute", "Reminders can come up to 5 minutes early until you allow alarms and reminders.", "Allow") {
+                        me.larpvit.sync.ClassAlarms.askExact(context)
+                    }
+                }
             }
         }
 

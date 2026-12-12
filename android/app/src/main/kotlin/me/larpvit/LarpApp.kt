@@ -17,7 +17,7 @@ class LarpApp : Application() {
     override fun onCreate() {
         super.onCreate()
         Notifier.ensureChannels(this)
-        // Debug builds can show generic demo data (src/debug); release builds have a no-op here.
+        // Sample data, when it's on (Demo): made-up, and nothing talks to VTOP.
         Demo.maybeShow(this, repo)
         // Set the next sync again in case it was lost.
         repo.state.value.let { BackgroundSync.apply(this, it.signedIn && it.background) }

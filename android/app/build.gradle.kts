@@ -15,15 +15,29 @@ val keystore = Properties().apply {
 
 android {
     namespace = "me.larpvit"
-    compileSdk = 35
-    buildToolsVersion = "35.0.0"
+    compileSdk = 36
+    buildToolsVersion = "36.0.0"
 
     defaultConfig {
         applicationId = "me.larpvit.app"
         minSdk = 26
-        targetSdk = 35
-        versionCode = 7
-        versionName = "0.5.0"
+        targetSdk = 36
+        versionCode = 8
+        versionName = "0.6.0"
+    }
+
+    // github: the APK on GitHub releases, which updates itself. play: the Play Store build, which
+    // leaves updates to Play and asks for nothing Play restricts (see src/github and src/play).
+    flavorDimensions += "store"
+    productFlavors {
+        create("github") {
+            dimension = "store"
+            buildConfigField("boolean", "PLAY", "false")
+        }
+        create("play") {
+            dimension = "store"
+            buildConfigField("boolean", "PLAY", "true")
+        }
     }
 
     signingConfigs {
@@ -61,6 +75,7 @@ android {
     }
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 }
 
@@ -82,8 +97,6 @@ dependencies {
     implementation(libs.compose.ui.tooling.preview)
     implementation(libs.compose.material3)
     debugImplementation(libs.compose.ui.tooling)
-    // The demo's fake VTOP (src/debug): writes are tried against it, never the real one.
-    debugImplementation(libs.okhttp.mockwebserver)
     testImplementation(libs.junit)
     testImplementation("org.json:json:20240303")
 }

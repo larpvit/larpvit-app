@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The GitHub APK: updates itself, and asks for the permissions Play keeps for other kinds of app. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Reminders before class, at the minute you chose. -->
+    <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" android:maxSdkVersion="32" />
+    <!-- Android's own "let this app run in the background" dialog, for syncs with the screen off. -->
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+    <!-- Updates: hands a downloaded release to Android's installer, which asks you first. -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+</manifest>

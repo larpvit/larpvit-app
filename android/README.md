@@ -20,20 +20,26 @@ are blocked whatever the permit. `WriteFlowTest` checks this against a mock VTOP
 
 ## Build and install
 
-Needs JDK 17 and the Android SDK (platform 35). Create `local.properties` with
+Needs JDK 17 and the Android SDK (platform 36). Create `local.properties` with
 `sdk.dir=...` on a new machine.
 
+There are two builds. `github` is the APK on GitHub releases: it updates itself and may
+ask to run unrestricted in the background. `play` is the Google Play one: Play does the
+updates, it asks for nothing Play restricts, and its sign-in screen has "Look around
+with sample data" for Play's reviewers. Their differences live in `app/src/github` and
+`app/src/play`.
+
 ```bash
-./gradlew assembleDebug
+./gradlew assembleGithubDebug
 ```
 
 ```bash
-adb install -r app/build/outputs/apk/debug/app-debug.apk
+adb install -r app/build/outputs/apk/github/debug/app-github-debug.apk
 ```
 
-Debug builds can show made-up demo data without an account, for checking screens on
-an emulator: `adb shell run-as me.larpvit.dev touch files/demo`, then restart
-the app. Release builds have no demo.
+The sample data is made up and nothing in it talks to VTOP: a pretend VTOP answers inside
+the app (`DemoVtop`). On an emulator, `adb shell run-as me.larpvit.app.dev touch files/demo`
+and restart the app turns it on in any build; signing out turns it off.
 
 To sign in, the build needs the captcha model and the slot table in
 `core/src/main/resources/me/larpvit/vtop/` (both gitignored); see
@@ -42,7 +48,7 @@ To sign in, the build needs the captcha model and the slot table in
 ## Tests
 
 ```bash
-./gradlew :core:test :app:testDebugUnitTest
+./gradlew :core:test :app:testGithubDebugUnitTest
 ```
 
 Login flow against a scripted mock VTOP, the parsers against fixtures, the

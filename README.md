@@ -106,10 +106,10 @@ The `.ipa` isn't signed, so install it with a sideloading tool that signs it wit
 <summary><b>Building from source</b></summary>
 <br>
 
-Android needs JDK 17 and the Android SDK (API 35):
+Android needs JDK 17 and the Android SDK (API 36):
 
 ```bash
-cd android && ./gradlew assembleDebug
+cd android && ./gradlew assembleGithubDebug
 ```
 
 Desktop is [Tauri](https://tauri.app), so it needs Rust and Node:

@@ -61,12 +61,16 @@ object BackgroundSync {
     fun unrestricted(context: Context): Boolean =
         context.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(context.packageName)
 
-    /** Android's own "let this app run in the background" dialog, or its list if that's unavailable. */
+    /**
+     * Android's own "let this app run in the background" dialog, or its list if that's
+     * unavailable. The Play build always opens the list: Play keeps the dialog's permission
+     * for other kinds of app.
+     */
     @SuppressLint("BatteryLife")
     fun askUnrestricted(context: Context) {
         val direct = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:" + context.packageName))
         val list = Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
-        val intent = if (direct.resolveActivity(context.packageManager) != null) direct else list
+        val intent = if (!me.larpvit.BuildConfig.PLAY && direct.resolveActivity(context.packageManager) != null) direct else list
         context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     }
 

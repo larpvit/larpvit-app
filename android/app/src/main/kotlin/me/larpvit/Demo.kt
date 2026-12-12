@@ -45,11 +45,18 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 /**
- * Debug builds only: generic made-up data for checking screens on an emulator without a
- * VTOP account. On when `files/demo` exists (`adb shell run-as me.larpvit.dev touch files/demo`).
+ * Sample data: generic made-up data for looking around without a VTOP account, from "Look
+ * around with sample data" on the Play build's sign-in screen (for Play's reviewers), or on
+ * an emulator with `adb shell run-as me.larpvit.app.dev touch files/demo`. On while
+ * `files/demo` exists; signing out ends it.
  * Nothing here is anyone's real data, and nothing talks to VTOP.
  */
 internal object Demo {
+    fun start(app: Application, repo: Repo) {
+        File(app.filesDir, "demo").createNewFile()
+        maybeShow(app, repo)
+    }
+
     fun maybeShow(app: Application, repo: Repo) {
         if (!File(app.filesDir, "demo").exists()) return
         val today = LocalDate.now()

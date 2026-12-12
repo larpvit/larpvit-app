@@ -362,12 +362,12 @@ class Repo(private val context: Context) {
         NowWidget.refresh(context)
     }
 
-    /** Debug builds' demo seed only (see src/debug): shows [snapshot] as if signed in, with no account. */
+    /** Sample data only (see Demo): shows [snapshot] as if signed in, with no account. */
     internal fun showDemo(snapshot: Snapshot) {
         _state.update { it.copy(signedIn = true, regNo = "DEMO", snapshot = snapshot) }
     }
 
-    /** Debug builds' demo only: a fake VTOP on the phone itself that [onVtop] uses instead (src/debug). */
+    /** Sample data only: a pretend VTOP inside the app that [onVtop] uses instead (DemoVtop). */
     @Volatile
     internal var demoClient: VtopClient? = null
 
@@ -673,6 +673,9 @@ class Repo(private val context: Context) {
             lock.withLock {
                 runCatching { client.logout() }
                 client.clearSession()
+                // Leaving the sample data, if that's what this was.
+                File(context.filesDir, "demo").delete()
+                demoClient = null
                 moodle?.clear()
                 moodle = null
                 val look = prefs.getString(K_LOOK, null)

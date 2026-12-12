@@ -1334,7 +1334,8 @@ function aboutSettings(_, redraw) {
   return [
     settingsCard("Updates", status,
       App.mobile ? null : toggleRow("Update by itself", "Downloads new versions when they're out, checked when you open larpVIT and every six hours. They're signed, so only larpVIT's own updates install. Off, you're still told.", Updates.auto(), () => { localStore.set("autoUpdate", Updates.auto() ? "0" : "1"); redraw(); })),
-    settingsCard("Privacy", small(`Your password stays in this ${App.device}'s keychain and your data is encrypted on this ${App.device}. There's no server, account or analytics. Money, passwords and course registration stay on VTOP; anything else larpVIT sends goes only after you've seen it and confirmed.`)),
+    settingsCard("Privacy", small(`Your password stays in this ${App.device}'s keychain and your data is encrypted on this ${App.device}. There's no server, account or analytics. Money, passwords and course registration stay on VTOP; anything else larpVIT sends goes only after you've seen it and confirmed.`),
+      settingRow("Privacy policy", "All of it, on larpVIT's site.", "Read", link("https://app.larpvit.me/privacy/"))),
     settingsCard("Credits",
       settingRow("Campus map by Jeman", "Shared under the MIT licence.", "Jeman", link("https://www.linkedin.com/in/jemankalita/")),
       settingRow("Faculty reviews by No8AM", "Student ratings and reviews, as of 1 November 2026.", "No8AM", link("https://no8am.site/")),

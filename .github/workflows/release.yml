@@ -1,6 +1,7 @@
-# Builds the signed APK from the tagged commit and publishes it as a GitHub release.
+# Builds the signed APK (the github flavor, which updates itself) and the Play bundle (the play
+# flavor, for uploading to Google Play) from the tagged commit, and publishes both as a GitHub release.
 # Push a tag matching android/app/build.gradle.kts's versionName (v0.6.0 for "0.6.0").
-# Run by hand, it only builds and keeps the APK as a workflow artifact.
+# Run by hand, it only builds and keeps them as a workflow artifact.
 #
 # The captcha weights, the slot table and the signing key aren't in the repository; they
 # come from Actions secrets, set with tools/release-secrets.sh.
@@ -62,25 +63,33 @@ jobs:
 
       - name: Build
         working-directory: android
-        run: bash ./gradlew --no-daemon :app:assembleRelease
+        run: bash ./gradlew --no-daemon :app:assembleGithubRelease :app:bundlePlayRelease
 
-      - name: Check the APK
+      - name: Check the APK and the bundle
         run: |
-          apk=android/app/build/outputs/apk/release/app-release.apk
-          unzip -l "$apk" | grep -q 'me/larpvit/vtop/captcha_model.bin' || { echo "::error::The captcha model isn't in the APK"; exit 1; }
-          unzip -l "$apk" | grep -q 'me/larpvit/vtop/slot_times.txt' || { echo "::error::The slot table isn't in the APK"; exit 1; }
+          apk=android/app/build/outputs/apk/github/release/app-github-release.apk
+          aab=android/app/build/outputs/bundle/playRelease/app-play-release.aab
+          for f in "$apk" "$aab"; do
+            unzip -l "$f" | grep -q 'me/larpvit/vtop/captcha_model.bin' || { echo "::error::The captcha model isn't in $f"; exit 1; }
+            unzip -l "$f" | grep -q 'me/larpvit/vtop/slot_times.txt' || { echo "::error::The slot table isn't in $f"; exit 1; }
+          done
           apksigner=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)
           "$apksigner" verify --print-certs "$apk" | grep -q "SHA-256 digest: $CERT_SHA256" || { echo "::error::The APK isn't signed with the release key"; exit 1; }
+          # The bundle is signed with the same key, which Play takes as the upload key.
+          keytool -printcert -jarfile "$aab" | tr -d ':' | tr 'A-Z' 'a-z' | grep -q "sha256 $CERT_SHA256" || { echo "::error::The bundle isn't signed with the release key"; exit 1; }
           v=$(sed -n 's/^ *versionName = "\(.*\)"/\1/p' android/app/build.gradle.kts)
           cp "$apk" "larpvit-$v.apk"
+          cp "$aab" "larpvit-$v-play.aab"
           echo "VERSION=$v" >> "$GITHUB_ENV"
 
-      - name: Keep the APK
+      - name: Keep the APK and the bundle
         if: ${{ !startsWith(github.ref, 'refs/tags/') }}
         uses: actions/upload-artifact@v7
         with:
           name: larpvit-${{ env.VERSION }}
-          path: larpvit-${{ env.VERSION }}.apk
+          path: |
+            larpvit-${{ env.VERSION }}.apk
+            larpvit-${{ env.VERSION }}-play.aab
 
       - name: Publish the release
         if: startsWith(github.ref, 'refs/tags/')
@@ -95,13 +104,15 @@ jobs:
             echo
             echo "**Android 8+** · \`larpvit-$VERSION.apk\` · already installed? larpVIT offers this itself."
             echo
+            echo "\`larpvit-$VERSION-play.aab\` is the Google Play upload, not for installing."
+            echo
             echo "**Computers** · Windows \`-setup.exe\` or \`.msi\`, macOS \`.dmg\`, Linux \`.deb\` or \`.AppImage\`. They appear here a few minutes after the APK."
             echo
             echo "[Full changelog](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/CHANGELOG.md#$anchor)"
           } > notes.md
           cat notes.md
           if gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1; then
-            gh release upload "$GITHUB_REF_NAME" "larpvit-$VERSION.apk" --clobber
+            gh release upload "$GITHUB_REF_NAME" "larpvit-$VERSION.apk" "larpvit-$VERSION-play.aab" --clobber
           else
-            gh release create "$GITHUB_REF_NAME" "larpvit-$VERSION.apk" --title "larpVIT $VERSION" --notes-file notes.md --verify-tag
+            gh release create "$GITHUB_REF_NAME" "larpvit-$VERSION.apk" "larpvit-$VERSION-play.aab" --title "larpVIT $VERSION" --notes-file notes.md --verify-tag
           fi

@@ -136,6 +136,13 @@ internal fun SignInScreen(state: UiState, onSignIn: (String, String, Campus) -> 
             Spacer(Modifier.height(12.dp))
             InkButton("Change the look", onLook, quiet = true, fillWidth = true, modifier = Modifier.fillMaxWidth())
         }
+        // The Play build: a way in without a VTOP account, for Play's reviewers and the curious.
+        if (me.larpvit.BuildConfig.PLAY && !busy) {
+            val repo = LocalRepo.current
+            val app = androidx.compose.ui.platform.LocalContext.current.applicationContext as android.app.Application
+            Spacer(Modifier.height(12.dp))
+            InkButton("Look around with sample data", { me.larpvit.Demo.start(app, repo) }, quiet = true, fillWidth = true, modifier = Modifier.fillMaxWidth())
+        }
 
         AnimatedVisibility(state.error != null && !busy) {
             me.larpvit.design.AccentBlock(Modifier.fillMaxWidth().padding(top = 18.dp), dots = false) {

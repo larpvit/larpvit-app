@@ -145,7 +145,8 @@ fun AppScreen(repo: Repo, locked: Boolean = false, onUnlock: () -> Unit = {}) {
                         repo.welcomed = true
                         welcome = false
                     }
-                    else -> SignInScreen(state, repo::signIn, onLook = { welcome = true })
+                    // The code prompt and the sample data read the repo from here.
+                    else -> CompositionLocalProvider(LocalRepo provides repo) { SignInScreen(state, repo::signIn, onLook = { welcome = true }) }
                 }
             }
         }

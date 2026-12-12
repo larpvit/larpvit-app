@@ -40,6 +40,8 @@ class VtopClient(
     private val pause: (Long) -> Unit = Thread::sleep,
     /** Debug builds: each request's stages with timings (paths and byte counts only, never values). */
     private val netLog: ((String) -> Unit)? = null,
+    /** The sample-data mode only: answers every request itself, so nothing leaves the phone. */
+    private val fake: Interceptor? = null,
 ) {
     private val solver: CaptchaSolver by lazy { solver ?: CaptchaSolver.load() }
     private val base: HttpUrl = baseUrl.trimEnd('/').toHttpUrl()
@@ -47,6 +49,7 @@ class VtopClient(
     private val http = OkHttpClient.Builder()
         .cookieJar(cookies)
         .addInterceptor(ReadOnlyGuard(base.host))
+        .apply { fake?.let { addInterceptor(it) } }
         .apply { netLog?.let { eventListenerFactory { call -> NetLog(call.request().url.encodedPath, it) } } }
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(25, TimeUnit.SECONDS)
