@@ -56,7 +56,7 @@
 05 ─ CAMPUS ─────────────────────────────────────────────────────────
 ```
 
-**A map you'd actually look at.** Every block in 2.5D, lit windows at night, halftone shade and trees, and a walk to your next room. The mess menu with each meal's hours, hostel requests, circulars, clubs and faculty. Vellore or Chennai: pick yours at sign-in, and Chennai gets its own slot times and the library's catalogue.
+**A map you'd actually look at.** Every block in 2.5D, lit windows at night, halftone shade and trees, and a walk to your next room. The mess menu with each meal's hours, hostel requests, circulars, clubs and faculty. Vellore, Chennai, VIT-AP or Bhopal: pick yours at sign-in. Chennai gets its own slot times, laundry days, Moodle deadlines and the library's catalogue; every campus gets its emergency numbers.
 
 ```
 06 ─ YOURS ──────────────────────────────────────────────────────────

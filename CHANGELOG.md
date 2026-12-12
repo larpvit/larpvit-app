@@ -2,6 +2,16 @@
 
 Downloads are on the [releases page](https://github.com/larpvit/larpvit-app/releases). larpVIT updates itself after the first install.
 
+## 0.5.0 — 2026-12-12
+
+- **VIT-AP and Bhopal**: pick them at sign-in. Class times come from your own timetable page, and VTOP's emailed sign-in code is typed into larpVIT.
+- **Plan a leave**: each course shows where it stands the evening before CAT 1 and CAT 2.
+- **FFCS**: rank timetables by half days, fewest gaps, early finish or late start, paste a course list instead of picking one by one, and line your week up with friends'. Share your FFCS plan as a friends code.
+- **Moodle** (Chennai): sign in once and see what's due, with deadline alerts.
+- **Laundry** (Chennai): your room's day on the hostel screen, with a reminder the evening before.
+- **Emergency numbers**: your campus's health centre and ambulance, and India's helplines, a tap to dial.
+- **Free with friends**: says why the QR code couldn't be drawn instead of leaving the box blank.
+
 ## 0.4.0 — 2026-12-11
 
 - **iPhone and iPad**: laid out like the Android app, with tabs along the bottom and pull down to sync. An iPad held sideways keeps the sidebar.
