@@ -2,6 +2,11 @@
 
 Downloads are on the [releases page](https://github.com/larpvit/larpvit-app/releases). larpVIT updates itself after the first install.
 
+## 0.6.1 — 2026-12-12
+
+- **Assignments**: question papers and your submissions download again; VTOP was sending empty files.
+- **Accent** (Android): changing it no longer closes the app. The icon follows once you leave the app.
+
 ## 0.6.0 — 2026-12-12
 
 - **Google Play**: a Play build of the Android app, for the closed test. Play does its updates, and its sign-in screen can show made-up sample data without an account. The APK here still updates itself.
