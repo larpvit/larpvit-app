@@ -42,10 +42,12 @@ object Parsers {
     fun captchaBlock(html: String): String? =
         Jsoup.parse(html).selectFirst("img[src^=data:image]")?.attr("src")
 
-    enum class LoginOutcome { Success, WrongCaptcha, BadCredentials, Unknown }
+    enum class LoginOutcome { Success, WrongCaptcha, BadCredentials, OtpRequired, Unknown }
 
     /** What `POST /login` came back with. A wrong captcha is checked first, as VTOP does. */
     fun loginOutcome(html: String, finalUrl: String): LoginOutcome {
+        // VIT-AP's emailed code: the password went through, the sign-in waits on the code.
+        if ("securityotpform" in html.lowercase()) return LoginOutcome.OtpRequired
         if ("/vtop/content" in finalUrl || "authorizedidx" in html.lowercase()) return LoginOutcome.Success
         val text = Jsoup.parse(html).text().lowercase()
         if ("invalid captcha" in text || ("captcha" in text && "invalid" in text)) return LoginOutcome.WrongCaptcha

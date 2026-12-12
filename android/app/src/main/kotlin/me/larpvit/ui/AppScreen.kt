@@ -308,6 +308,8 @@ private fun RouteHost(route: Route) = when (route) {
     Route.OtherExams -> OtherExamsScreen(route)
     Route.Certificates -> CertificatesScreen(route)
     Route.Sports -> SportsScreen(route)
+    Route.Emergency -> EmergencyScreen(route)
+    Route.Moodle -> MoodleScreen(route)
     Route.ClubDirectory -> ClubDirectoryScreen(route)
     Route.SignIns -> SignInsScreen(route)
     Route.Map -> MapScreen(route)

@@ -39,6 +39,9 @@ import me.larpvit.data.SmartTimetable
 import me.larpvit.data.clock
 import me.larpvit.data.facultyKey
 import me.larpvit.data.findTimetables
+import me.larpvit.data.pastedSubjects
+import me.larpvit.data.Rank
+import me.larpvit.vtop.SlotTimes
 import me.larpvit.design.InkButton
 import me.larpvit.design.InkCard
 import me.larpvit.design.InkChip
@@ -74,8 +77,8 @@ internal fun ColumnScope.SmartFfcs(semester: String, categories: List<Pair<Strin
     fun load(s: SmartSubject) = scope.launch {
         runCatching { repo.allottedClasses(s.code, s.title) }.onSuccess { loaded[s.code] = it }.onFailure { error = repo.explain(it) }
     }
-    fun save(subs: List<SmartSubject> = subjects, r: SmartRules = rules) {
-        repo.setSmart(setup.copy(subjects = subs, rules = r))
+    fun save(subs: List<SmartSubject> = subjects, r: SmartRules = rules, friends: Set<Long> = setup.friends) {
+        repo.setSmart(setup.copy(subjects = subs, rules = r, friends = friends))
         result = null
     }
 
@@ -123,10 +126,13 @@ internal fun ColumnScope.SmartFfcs(semester: String, categories: List<Pair<Strin
         }
     }
     AddSubjects(categories, subjects) { s -> save(subjects + s); load(s) }
+    PasteSubjects(subjects) { list -> save(subjects + list); list.forEach { load(it) } }
 
     // ---- rules --------------------------------------------------------------------------
     Spacer(Modifier.height(18.dp))
     GroupLabel("How you like your days")
+    RuleRow("Rank by", Rank.entries.map { it.label }, rules.rank.ordinal) { i -> save(r = rules.copy(rank = Rank.entries[i])) }
+    InkText(rules.rank.about, style = RisoType.small, modifier = Modifier.padding(top = 4.dp))
     RuleRow("Classes at 8:00 on at most", listOf("Any", "0 days", "1 day", "2 days", "3 days", "4 days"), rules.eightAmDays?.plus(1) ?: 0) { i ->
         save(r = rules.copy(eightAmDays = if (i == 0) null else i - 1))
     }
@@ -142,6 +148,20 @@ internal fun ColumnScope.SmartFfcs(semester: String, categories: List<Pair<Strin
     ToggleRow("Fewer gaps", "Less waiting between classes on a day.", rules.fewGaps) { save(r = rules.copy(fewGaps = !rules.fewGaps)) }
     ToggleRow("Same faculty for theory and lab", "Where a course's slots allow it.", rules.sameFaculty) { save(r = rules.copy(sameFaculty = !rules.sameFaculty)) }
 
+    // ---- friends --------------------------------------------------------------------------
+    GroupLabel("Line up with friends")
+    if (state.friends.isEmpty()) {
+        InkText("Add a friend's code under Free time with friends, and timetables free when they are rank higher. Ask them for their next semester plan's code from that screen.", style = RisoType.small)
+    } else {
+        InkText("Timetables free when the friends you pick are free rank higher. Use their plan's code for next semester.", style = RisoType.small, modifier = Modifier.padding(bottom = 6.dp))
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            state.friends.forEach { f ->
+                val on = f.id in setup.friends
+                Box(Modifier.feltClickable(role = Role.Checkbox) { save(friends = if (on) setup.friends - f.id else setup.friends + f.id) }) { InkChip(f.name, solid = on) }
+            }
+        }
+    }
+
     // ---- find -----------------------------------------------------------------------------
     Spacer(Modifier.height(14.dp))
     InkButton(
@@ -154,7 +174,8 @@ internal fun ColumnScope.SmartFfcs(semester: String, categories: List<Pair<Strin
                     subjects.forEach { s -> if (loaded[s.code] == null) loaded[s.code] = repo.allottedClasses(s.code, s.title) }
                     busy = "Trying every mix"
                     val options = subjects.associate { it.code to loaded[it.code].orEmpty() }
-                    result = withContext(Dispatchers.Default) { findTimetables(subjects, options, rules) }
+                    val weeks = state.friends.filter { it.id in setup.friends }.map { f -> f.classes.flatMap { SlotTimes.meetings(it.slot) } }
+                    result = withContext(Dispatchers.Default) { findTimetables(subjects, options, rules, friends = weeks) }
                 }.onFailure { error = repo.explain(it) }
                 busy = null
             }
@@ -234,6 +255,7 @@ private fun facts(t: SmartTimetable): String = listOfNotNull(
     "short lunch on ${days(t.shortLunchDays)}",
     if (t.gapMinutes == 0) "no waiting" else "${duration(t.gapMinutes)} waiting",
     if (t.splitFaculty > 0) "${t.splitFaculty} course${if (t.splitFaculty == 1) "" else "s"} with two faculty" else null,
+    if (t.together > 0) "${duration(t.together)} a week free with friends" else null,
     "done by ${clock(t.latestEnd)}",
 ).joinToString(" · ")
 
@@ -261,6 +283,34 @@ private fun spans(picks: List<PlanPick>, day: Int): List<Pair<Int, Int>> {
 private fun RuleRow(title: String, options: List<String>, selected: Int, onPick: (Int) -> Unit) {
     InkText(title, style = RisoType.body.copy(fontWeight = FontWeight.SemiBold), modifier = Modifier.padding(top = 10.dp, bottom = 6.dp))
     ChoiceRow(options, selected, onPick)
+}
+
+/** A list of courses pasted in (curriculum, a senior's message): every code in it becomes a subject. */
+@Composable
+private fun PasteSubjects(have: List<SmartSubject>, onAdd: (List<SmartSubject>) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    var text by remember { mutableStateOf("") }
+    var note by remember { mutableStateOf<String?>(null) }
+    Spacer(Modifier.height(10.dp))
+    Box(Modifier.feltClickable(role = Role.Button) { open = !open; note = null }) { InkChip(if (open) "Close" else "Paste a course list") }
+    note?.let { InkText(it, style = RisoType.small, modifier = Modifier.padding(top = 6.dp)) }
+    if (!open) return
+    val found = pastedSubjects(text, have)
+    Spacer(Modifier.height(8.dp))
+    InkField(text, { text = it.take(8000) }, "Course codes, one per line or in any text", modifier = Modifier.fillMaxWidth(), singleLine = false)
+    Spacer(Modifier.height(8.dp))
+    InkButton(
+        if (found.isEmpty()) "No course codes yet" else "Add ${found.size} subject${if (found.size == 1) "" else "s"}",
+        {
+            onAdd(found)
+            note = "Added " + found.joinToString(", ") { it.code } + "."
+            text = ""
+            open = false
+        },
+        enabled = found.isNotEmpty(),
+        fillWidth = true,
+        modifier = Modifier.fillMaxWidth(),
+    )
 }
 
 /** Category, then its courses, each a tap to add. */

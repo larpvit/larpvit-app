@@ -642,6 +642,7 @@ function screenHostel(s) {
   return h("div.page", null, pageTitle("Hostel", sub, button("Refresh", () => { messBox.replaceChildren(empty("Reading VTOP…")); api("section", { name: "hostel", arg: null, force: true }).finally(() => render()); })),
     h("h2", null, "Mess"), messBox, small("Changing your mess happens on VTOP."),
     here().mess ? h("div", { style: { marginTop: "8px" } }, button("Mess menu", () => go("mess"))) : null,
+    laundryCard(s),
     h("h2", null, "Apply for leave"), leaveApplication(reload),
     body,
     h("h2", null, "Apply for a night slip"),

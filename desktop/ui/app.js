@@ -3,8 +3,23 @@
 
 const App = { slots: new Map(), snapshot: null, version: "", route: "home", args: null, syncing: false, campus: "vellore" };
 
-/** What each campus has: the map and mess sheets are Vellore's, an open library catalogue Chennai's. */
-const CAMPUSES = { vellore: { label: "Vellore", map: true, mess: true, library: false }, chennai: { label: "Chennai", map: false, mess: false, library: true } };
+/**
+ * What each campus has: the map and mess sheets are Vellore's, an open library catalogue Chennai's.
+ * VIT-AP and Bhopal have no bundled slot table: their class times come from the grid on your timetable page.
+ */
+const CAMPUSES = {
+  vellore: { label: "Vellore", map: true, mess: true, library: false },
+  chennai: { label: "Chennai", map: false, mess: false, library: true },
+  ap: { label: "VIT-AP", map: false, mess: false, library: false },
+  bhopal: { label: "Bhopal", map: false, mess: false, library: false },
+};
+
+/** The bundled table for your campus, with any slot it lacks from the grid VTOP showed you. */
+function slotsFor(text, campus, grid) {
+  const map = parseSlots(text, campus);
+  if (grid) for (const [k, v] of parseSlots(`[${campus}]\n${grid}`, campus)) if (!map.has(k)) map.set(k, v);
+  return map;
+}
 const here = () => CAMPUSES[App.campus] || CAMPUSES.vellore;
 
 /** The iPhone and iPad build: the same pages, laid out for touch. (iPadOS reports itself as a Mac with a touch screen.) */
@@ -89,7 +104,7 @@ const SCREENS = {
   home: screenHome, attendance: screenAttendance, academics: screenAcademics, week: screenWeek, map: screenMap, more: screenMore,
   circulars: screenCirculars, windows: screenWindows, projects: screenProjects, messages: screenMessages, spotlight: screenSpotlight,
   events: screenEvents, clubs: screenClubs, sports: screenSports, curriculum: screenCurriculum, certificates: screenCertificates,
-  rules: screenRules, money: screenMoney, gate: screenGate, signins: screenSignIns, ffcsresult: screenRegistered, hostel: screenHostel,
+  rules: screenRules, money: screenMoney, emergency: screenEmergency, moodle: screenMoodle, gate: screenGate, signins: screenSignIns, ffcsresult: screenRegistered, hostel: screenHostel,
   reviews: screenReviews, review: screenReview, settings: screenSettings, settingsPage: screenSettingsPage, ffcs: screenFfcsModes, leave: screenLeave, mess: screenMess, library: screenLibrary,
   assignment: screenAssignment, scanner: screenScanner, bonafide: screenBonafide, feedback: screenCourseFeedback, paperseeing: screenPaperSeeing,
   examboard: screenExamBoard, otherexams: screenOtherExams, corrections: screenCorrections, friends: screenFriends, course: screenCourse, search: screenSearch,
@@ -98,7 +113,7 @@ const SCREENS = {
 };
 
 /** Screens that need no sync behind them. */
-const STANDALONE = new Set(["map", "library", "more", "reviews", "review", "settings", "settingsPage", "mess", "ffcs", "hostel", "events", "scanner", "bonafide", "feedback", "paperseeing", "downloads", "activities", "allocation", "people", "notifications", "colours", "displaycard", "coursenames"]);
+const STANDALONE = new Set(["emergency", "moodle", "map", "library", "more", "reviews", "review", "settings", "settingsPage", "mess", "ffcs", "hostel", "events", "scanner", "bonafide", "feedback", "paperseeing", "downloads", "activities", "allocation", "people", "notifications", "colours", "displaycard", "coursenames"]);
 
 /** Screens that redraw when a sync brings new data; the rest keep your place, your forms above all. */
 const LIVE = new Set(["home", "attendance", "academics", "week", "examboard", "corrections", "course"]);
@@ -151,6 +166,8 @@ function render() {
       NAV.map(([id, title, ic]) => h("button.bartab", { type: "button", class: id === route ? "on" : "", "aria-current": id === route ? "page" : null, onclick: () => go(id) }, icon(ic), h("span", null, title)))) : null);
   document.getElementById("app").replaceChildren(shell);
   const s = App.snapshot;
+  // VTOP waiting on its emailed code: the box to type it in, above whatever screen this is.
+  if (App.otpWait) main.append(h("div.page", { style: { paddingBottom: 0 } }, codeCard(() => { render(); sync(false); })));
   if (!s && !STANDALONE.has(App.route)) {
     main.append(h("div.page", null, App.error ? h("div.err", null, App.error) : empty("Fetching your data from VTOP. The first sync takes a little while."), App.error ? button("Try again", () => sync(true)) : null));
     return;
@@ -174,6 +191,9 @@ async function sync(everything) {
   App.stageAt = performance.now();
   try {
     App.snapshot = await api("sync_now", { everything, choices: Choices.get() });
+    App.slots = slotsFor(App.slotText, App.campus, App.snapshot?.slotGrid);
+    App.otpWait = false;
+    Moodle.afterSync(everything).then(() => { if (App.route === "moodle" || App.route === "academics") render(); }).catch(() => {});
     App.syncing = false;
     App.timings = App.stages;
     App.noteChanges(old, App.snapshot);
@@ -186,7 +206,9 @@ async function sync(everything) {
   } catch (e) {
     App.syncing = false;
     App.error = String(e);
-    if (App.snapshot) toast(String(e));
+    App.otpWait = App.error.startsWith(CODE_ASKED);
+    if (App.otpWait) render();
+    else if (App.snapshot) toast(String(e));
     else render();
   }
   document.querySelector(".pull")?.classList.remove("spin");
@@ -318,6 +340,13 @@ function signIn(canSignIn) {
       form.elements.password.value = "";
       boot();
     } catch (err) {
+      if (String(err).startsWith(CODE_ASKED)) {
+        // VTOP took the password and emailed a code: type it here to finish.
+        form.elements.password.value = "";
+        form.replaceWith(h("div", null, h("h1.hero", { style: { marginBottom: "14px" } }, "One more step"),
+          codeCard(() => boot(), () => api("login_code_cancel").finally(() => signIn(canSignIn)))));
+        return;
+      }
       message.textContent = err;
       step.textContent = "";
       submit.disabled = false;
@@ -346,10 +375,13 @@ async function boot() {
   await Yours.load();
   const st = await api("status");
   App.campus = CAMPUSES[st.campus] ? st.campus : "vellore";
-  App.slots = parseSlots(st.slots, App.campus);
+  App.slotText = st.slots;
+  App.slots = slotsFor(st.slots, App.campus, st.snapshot?.slotGrid);
   App.version = st.version;
   App.snapshot = st.snapshot || null;
   App.signedIn = st.signedIn;
+  App.otpWait = !!st.otpWait;
+  Moodle.load();
   if (localStore.get("welcomed", "") !== "1") {
     await new Promise((resolve) => screenWelcome(resolve));
   }

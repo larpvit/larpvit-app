@@ -10,6 +10,7 @@ import me.larpvit.widget.NowWidget
 import me.larpvit.vtop.BadCredentials
 import me.larpvit.vtop.CaptchaFailed
 import me.larpvit.vtop.ImageDecoder
+import me.larpvit.vtop.LoginOtpRequired
 import me.larpvit.vtop.Offline
 import me.larpvit.vtop.Pixels
 import me.larpvit.vtop.RecaptchaRequired
@@ -38,6 +39,10 @@ data class UiState(
     /** What's happening right now ("Solving captcha · try 2"), or null when idle. */
     val busy: String? = null,
     val error: String? = null,
+    /** VTOP has emailed a code and won't finish signing in without it; nothing signs in again meanwhile. */
+    val otpWait: Boolean = false,
+    /** Signed in to the campus Moodle (its username and password kept, encrypted). */
+    val moodleSignedIn: Boolean = false,
     /** Stage → ms of the last sync, for the timing readout. */
     val timings: List<Pair<String, Long>> = emptyList(),
     /** Your accent, contrast, motion, Home's blocks and picture. */
@@ -115,6 +120,8 @@ class Repo(private val context: Context) {
     /** Labs in sessions where VTOP counted both periods, then your names for courses. */
     private fun UiState.withNames(): UiState {
         shown?.let { (from, to) -> if (from === this) return to }
+        // A campus without a bundled slot table times its classes by the grid VTOP showed.
+        me.larpvit.vtop.SlotTimes.learn(snapshot?.slotGrid.orEmpty())
         val out = copy(snapshot = snapshot?.withLabSessions()?.withCorrections(corrections)?.let { if (aliases.isEmpty()) it else it.withAliases(aliases) })
         shown = this to out
         return out
@@ -172,6 +179,8 @@ class Repo(private val context: Context) {
             reminders = prefs.getString(K_REMINDERS, null)?.let(Vault::decrypt)?.let(::remindersFromJson).orEmpty(),
             theme = prefs.getInt(K_THEME, 0),
             appLock = prefs.getBoolean(K_LOCK, false),
+            otpWait = prefs.getBoolean(K_OTP_WAIT, false),
+            moodleSignedIn = prefs.contains(K_MOODLE_CREDS),
             alertPrefs = AlertPrefs.fromJson(prefs.getString(K_ALERT_PREFS, null)),
             pictureAt = picturePhoto.lastModified(),
             aliases = aliasesFromJson(prefs.getString(K_ALIASES, null)),
@@ -206,7 +215,17 @@ class Repo(private val context: Context) {
                     _state.update { it.copy(campus = campus) }
                 }
                 try {
-                    client.login(regNo, password, onProgress = ::showLoginProgress)
+                    pendingCreds = null
+                    setOtpWait(false)
+                    try {
+                        client.login(regNo, password, onProgress = ::showLoginProgress)
+                    } catch (e: LoginOtpRequired) {
+                        // Held in memory only, until the code is in: a closed app starts over.
+                        pendingCreds = regNo to password
+                        setOtpWait(true)
+                        _state.update { it.copy(busy = null) }
+                        return@withLock
+                    }
                     prefs.edit()
                         .putString(K_CREDS, Vault.encrypt(regNo.trim().uppercase() + "\n" + password))
                         .apply()
@@ -218,6 +237,98 @@ class Repo(private val context: Context) {
                     _state.update { it.copy(busy = null, error = message(e)) }
                 }
             }
+        }
+    }
+
+    /** The code VTOP emailed: finishes the sign-in it's waiting on, then syncs. */
+    fun submitOtp(code: String) {
+        if (_state.value.busy != null) return
+        scope.launch {
+            lock.withLock {
+                _state.update { it.copy(busy = "Checking the code", error = null) }
+                try {
+                    client.submitLoginOtp(code)
+                    setOtpWait(false)
+                    pendingCreds?.let { (regNo, password) ->
+                        prefs.edit().putString(K_CREDS, Vault.encrypt(regNo.trim().uppercase() + "\n" + password)).apply()
+                        _state.update { it.copy(signedIn = true, regNo = regNo.trim().uppercase()) }
+                        BackgroundSync.apply(context, _state.value.background)
+                    }
+                    pendingCreds = null
+                    saveSession()
+                    syncLocked()
+                } catch (e: Exception) {
+                    _state.update { it.copy(busy = null, error = message(e)) }
+                }
+            }
+        }
+    }
+
+    /**
+     * Another code: VTOP's resend while the sign-in it belongs to is still open here, else
+     * a fresh sign-in (which is what makes VTOP send one).
+     */
+    fun resendOtp() {
+        if (_state.value.busy != null) return
+        scope.launch {
+            lock.withLock {
+                _state.update { it.copy(busy = "Asking for a new code", error = null) }
+                try {
+                    if (client.pendingOtp != null) {
+                        client.resendLoginOtp()
+                    } else {
+                        val creds = pendingCreds ?: credentials() ?: return@withLock
+                        try {
+                            client.login(creds.first, creds.second, onProgress = ::showLoginProgress)
+                            // Let straight in this time: no code needed after all.
+                            setOtpWait(false)
+                            saveSession()
+                            if (pendingCreds == null) {
+                                syncLocked()
+                                return@withLock
+                            }
+                            prefs.edit().putString(K_CREDS, Vault.encrypt(creds.first.trim().uppercase() + "\n" + creds.second)).apply()
+                            _state.update { it.copy(signedIn = true, regNo = creds.first.trim().uppercase()) }
+                            pendingCreds = null
+                            syncLocked()
+                            return@withLock
+                        } catch (_: LoginOtpRequired) {
+                        }
+                    }
+                    _state.update { it.copy(busy = null, error = "VTOP is sending a new code to your email.") }
+                } catch (e: Exception) {
+                    _state.update { it.copy(busy = null, error = message(e)) }
+                } finally {
+                    _state.update { it.copy(busy = null) }
+                }
+            }
+        }
+    }
+
+    /** Leaves the code screen of a first sign-in, back to the username and password. */
+    fun cancelOtp() {
+        pendingCreds = null
+        client.clearSession()
+        setOtpWait(false)
+        _state.update { it.copy(error = null) }
+    }
+
+    private fun setOtpWait(on: Boolean) {
+        prefs.edit().putBoolean(K_OTP_WAIT, on).apply()
+        _state.update { it.copy(otpWait = on) }
+    }
+
+    /** A username and password VTOP took, waiting on its emailed code before they're kept. */
+    @Volatile private var pendingCreds: Pair<String, String>? = null
+
+    /** Signs in again for a sync, but never while VTOP waits on a code: that would void it. */
+    private fun relogin(creds: Pair<String, String>) {
+        if (_state.value.otpWait) throw LoginOtpRequired()
+        try {
+            client.login(creds.first, creds.second, onProgress = ::showLoginProgress)
+        } catch (e: LoginOtpRequired) {
+            setOtpWait(true)
+            throw e
         }
     }
 
@@ -562,6 +673,8 @@ class Repo(private val context: Context) {
             lock.withLock {
                 runCatching { client.logout() }
                 client.clearSession()
+                moodle?.clear()
+                moodle = null
                 val look = prefs.getString(K_LOOK, null)
                 val mascot = prefs.getString(K_MASCOT, "").orEmpty()
                 val theme = prefs.getInt(K_THEME, 0)
@@ -598,7 +711,7 @@ class Repo(private val context: Context) {
         try {
             // VTOP has long since dropped a session this idle, so don't spend a request finding out.
             if (System.currentTimeMillis() - prefs.getLong(K_SESSION_AT, 0) > 60 * 60_000L) {
-                client.login(creds.first, creds.second, onProgress = ::showLoginProgress)
+                relogin(creds)
                 saveSession()
             }
             var semesters = withSession(creds) {
@@ -609,7 +722,7 @@ class Repo(private val context: Context) {
                 // A half-dead session (e.g. one cut off mid-request when the phone froze the app)
                 // can get a page without the list instead of a login page. Start fresh once.
                 Log.i(TAG, "no semesters on the saved session; signing in again")
-                client.login(creds.first, creds.second, onProgress = ::showLoginProgress)
+                relogin(creds)
                 saveSession()
                 semesters = client.semesters()
             }
@@ -635,6 +748,7 @@ class Repo(private val context: Context) {
                 Snapshot.diff(old, attendance).ifEmpty { old?.changes.orEmpty() },
                 marks = old?.marks.orEmpty(),
                 exams = old?.exams.orEmpty(),
+                slotGrid = old?.slotGrid ?: _state.value.snapshot?.slotGrid.orEmpty(),
                 grades = _state.value.snapshot?.grades,
                 assignments = old?.assignments.orEmpty(),
                 history = old?.history.orEmpty(),
@@ -647,6 +761,8 @@ class Repo(private val context: Context) {
                 faculty = old?.faculty.orEmpty(),
                 facultyAt = old?.facultyAt ?: 0,
                 feeds = _state.value.snapshot?.feeds ?: HomeFeeds(),
+                moodle = _state.value.snapshot?.moodle.orEmpty(),
+                moodleAt = _state.value.snapshot?.moodleAt ?: 0,
             )
             val timetableFresh = !everything && old != null && old.timetable.isNotEmpty() &&
                 System.currentTimeMillis() - partial.feeds.timetableAt < CoolFor
@@ -654,9 +770,9 @@ class Repo(private val context: Context) {
                 partial
             } else {
                 _state.update { it.copy(snapshot = partial, busy = "Fetching timetable") }
-                val timetable = withSession(creds) { client.timetable(semester.id) }
+                val (timetable, grid) = withSession(creds) { client.timetableWithGrid(semester.id) }
                 dump("timetable", creds.first)
-                partial.copy(timetable = timetable, feeds = partial.feeds.copy(timetableAt = System.currentTimeMillis()))
+                partial.copy(timetable = timetable, slotGrid = grid.ifBlank { partial.slotGrid }, feeds = partial.feeds.copy(timetableAt = System.currentTimeMillis()))
             }
             _state.update { it.copy(snapshot = full) }
 
@@ -745,6 +861,11 @@ class Repo(private val context: Context) {
                 feeds = feeds.withWatched(circulars, projects, windows, now)
             }
             full = full.copy(feeds = feeds)
+            // Moodle's deadlines, when you've signed in to it: its own sign-in, and a failure keeps the last list.
+            if (everything || now - full.moodleAt > 30 * 60_000L) {
+                runCatching { readMoodle() }.onSuccess { list -> if (list != null) full = full.copy(moodle = list, moodleAt = now) }
+                    .onFailure { Log.i(TAG, "moodle: ${it.javaClass.simpleName}") }
+            }
             scheduleRegistrationReminders(feeds)
 
             // The academic calendar from VTOP, for your class group (freshers' Saturdays differ),
@@ -814,7 +935,7 @@ class Repo(private val context: Context) {
             } catch (_: SessionExpired) {
             }
         }
-        client.login(creds.first, creds.second, onProgress = ::showLoginProgress)
+        relogin(creds)
         saveSession()
         return block()
     }
@@ -884,6 +1005,82 @@ class Repo(private val context: Context) {
         client.exportSession()?.let { prefs.edit().putString(K_SESSION, Vault.encrypt(it)).putLong(K_SESSION_AT, System.currentTimeMillis()).apply() }
     }
 
+    // ---- Moodle ------------------------------------------------------------------------
+
+    @Volatile private var moodle: me.larpvit.vtop.MoodleClient? = null
+
+    /** The campus Moodle's client, its session restored; null where larpVIT knows no Moodle. */
+    private fun moodleClient(): me.larpvit.vtop.MoodleClient? {
+        val base = _state.value.campus.moodle ?: return null
+        moodle?.let { return it }
+        return me.larpvit.vtop.MoodleClient(base).also { c ->
+            prefs.getString(K_MOODLE_SESSION, null)?.let(Vault::decrypt)?.let(c::restoreSession)
+            moodle = c
+        }
+    }
+
+    private fun moodleCredentials(): Pair<String, String>? {
+        val plain = prefs.getString(K_MOODLE_CREDS, null)?.let(Vault::decrypt) ?: return null
+        val i = plain.indexOf('\n')
+        return if (i <= 0) null else plain.substring(0, i) to plain.substring(i + 1)
+    }
+
+    /** Due from a week ago (overdue, still open) to two months on; signs in again once if Moodle dropped the session. Null when not signed in. Blocking. */
+    private fun readMoodle(): List<me.larpvit.vtop.MoodleDeadline>? {
+        val creds = moodleCredentials() ?: return null
+        val c = moodleClient() ?: return null
+        val now = System.currentTimeMillis() / 1000
+        fun read() = c.deadlines(now - 7 * 86_400, now + 60 * 86_400)
+        val list = try {
+            if (c.sesskey == null) c.login(creds.first, creds.second)
+            read()
+        } catch (e: me.larpvit.vtop.MoodleSignedOut) {
+            c.login(creds.first, creds.second)
+            read()
+        }
+        c.exportSession()?.let { prefs.edit().putString(K_MOODLE_SESSION, Vault.encrypt(it)).apply() }
+        return list
+    }
+
+    /** Signs in to the campus Moodle and reads what's due; the error to show, or null. */
+    suspend fun moodleSignIn(username: String, password: String): String? = withContext(Dispatchers.IO) {
+        val c = moodleClient() ?: return@withContext "larpVIT doesn't know your campus's Moodle."
+        try {
+            c.login(username, password)
+            prefs.edit().putString(K_MOODLE_CREDS, Vault.encrypt(username.trim() + "\n" + password)).apply()
+            _state.update { it.copy(moodleSignedIn = true) }
+            moodleRefresh()
+        } catch (e: me.larpvit.vtop.MoodleLoginFailed) {
+            e.message
+        } catch (e: Exception) {
+            Log.i(TAG, "moodle sign-in: ${e.javaClass.simpleName}")
+            "Couldn't reach Moodle. Check your connection and try again."
+        }
+    }
+
+    /** Reads Moodle's deadlines now; the error to show, or null. */
+    suspend fun moodleRefresh(): String? = withContext(Dispatchers.IO) {
+        try {
+            val list = readMoodle() ?: return@withContext null
+            updateSnapshot { it.copy(moodle = list, moodleAt = System.currentTimeMillis()) }
+            null
+        } catch (e: me.larpvit.vtop.MoodleLoginFailed) {
+            "Moodle no longer takes your saved password. Sign out of Moodle here and in again."
+        } catch (e: Exception) {
+            Log.i(TAG, "moodle: ${e.javaClass.simpleName}")
+            "Couldn't reach Moodle. Check your connection and try again."
+        }
+    }
+
+    /** Forgets the Moodle username, password, session and deadlines. */
+    fun moodleSignOut() {
+        moodle?.clear()
+        moodle = null
+        prefs.edit().remove(K_MOODLE_CREDS).remove(K_MOODLE_SESSION).apply()
+        _state.update { it.copy(moodleSignedIn = false) }
+        updateSnapshot { it.copy(moodle = emptyList(), moodleAt = 0) }
+    }
+
     private fun credentials(): Pair<String, String>? {
         val plain = prefs.getString(K_CREDS, null)?.let(Vault::decrypt) ?: return null
         val i = plain.indexOf('\n')
@@ -915,6 +1112,7 @@ class Repo(private val context: Context) {
 
     private fun message(e: Exception): String = when (e) {
         is BadCredentials -> "VTOP said the username or password is wrong."
+        is LoginOtpRequired -> "VTOP emailed you a code to finish signing in. Type it in here."
         is RecaptchaRequired -> "VTOP kept asking for Google's \"I'm not a robot\" check instead of its usual " +
             "letter captcha, even after several retries. Only a person can tick that box; try again in a few minutes."
         is CaptchaFailed -> "Couldn't read VTOP's captcha after several tries. Try again."
@@ -926,10 +1124,13 @@ class Repo(private val context: Context) {
     companion object {
         private const val TAG = "larpVIT"
         private const val K_CREDS = "creds"
+        private const val K_MOODLE_CREDS = "moodleCreds"
+        private const val K_MOODLE_SESSION = "moodleSession"
         private const val K_SESSION = "session"
         private const val K_CACHE = "cache"
         private const val K_SEMESTER = "semesterPin"
         private const val K_SESSION_AT = "sessionAt"
+        private const val K_OTP_WAIT = "otpWait"
         private const val CoolFor = 6 * 3_600_000L
         private const val K_LOOK = "look"
         private const val K_DUMP = "dump"

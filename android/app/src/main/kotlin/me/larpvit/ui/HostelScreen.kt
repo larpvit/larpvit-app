@@ -83,6 +83,7 @@ internal fun HostelScreen(route: Route) {
         Freshness(snap?.hostelAt ?: 0)
         error?.let { ErrorNote(it, null) }
         MessCard()
+        LaundryCard()
         LeaveApplication()
         GroupLabel("Leave")
         RequestList(req?.activeLeave.orEmpty(), req?.pastLeave.orEmpty(), "No leave requests.") { l -> LeaveCard(l) }
@@ -207,6 +208,40 @@ private fun MessCard() {
     if (m?.open == true) InkText("Changing your mess happens on VTOP.", style = RisoType.small.copy(color = LocalInks.current.rule), modifier = Modifier.padding(top = 6.dp))
     val nav = LocalNav.current
     if (repo.state.value.campus.hasMess) me.larpvit.design.InkButton("Mess menu", { nav.go(Route.MessMenu) }, quiet = true, fillWidth = true, modifier = Modifier.fillMaxWidth().padding(top = 10.dp))
+}
+
+/**
+ * Chennai's laundry day: the rota's day for your block and room, or the one you set when
+ * it has moved, and a reminder the evening before.
+ */
+@Composable
+private fun LaundryCard() {
+    val repo = LocalRepo.current
+    val state by repo.state.collectAsState()
+    if (!me.larpvit.data.Laundry.hasRota(state.campus)) return
+    val p = state.alertPrefs
+    val profile = state.snapshot?.profile
+    val rota = remember(profile, state.campus) { me.larpvit.data.Laundry.lookup(state.campus, profile?.hostel, profile?.gender.orEmpty()) }
+    val day = me.larpvit.data.Laundry.dayFor(p, state.campus, profile?.hostel, profile?.gender.orEmpty())
+    val names = listOf("Auto", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat")
+    GroupLabel("Laundry")
+    InkCard(Modifier.fillMaxWidth(), kind = me.larpvit.design.Kind.Vtop, plateOffset = 3.dp) {
+        InkText(
+            day?.let { "Your day: " + it.getDisplayName(java.time.format.TextStyle.FULL, java.util.Locale.ENGLISH) } ?: "Pick your day",
+            style = RisoType.body.copy(fontWeight = FontWeight.SemiBold),
+        )
+        InkText(
+            when {
+                p.laundryDay in 1..6 -> "Set by you."
+                rota != null -> "Rooms ${rota.second.first}${if (rota.second.last < 9999) "–" + rota.second.last else " on"} go on this day."
+                else -> "Your block or room isn't on the rota larpVIT has, so pick the day your block gave you."
+            },
+            style = RisoType.small,
+        )
+        Spacer(Modifier.height(10.dp))
+        ChoiceRow(names, p.laundryDay.coerceIn(0, 6)) { repo.setAlertPrefs(p.copy(laundryDay = it)) }
+    }
+    ToggleRow("Remind me the evening before", "At 8 PM, the day before your laundry day.", p.laundry) { repo.setAlertPrefs(p.copy(laundry = !p.laundry)) }
 }
 
 @Composable

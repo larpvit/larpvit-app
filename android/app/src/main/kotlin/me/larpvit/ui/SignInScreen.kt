@@ -88,10 +88,17 @@ internal fun SignInScreen(state: UiState, onSignIn: (String, String, Campus) -> 
         me.larpvit.design.Mono("On this phone · only VTOP · no tracking", maxLines = 2)
         Spacer(Modifier.height(26.dp))
 
+        if (state.otpWait) {
+            val repo = LocalRepo.current
+            OtpPrompt(onBack = { repo.cancelOtp() })
+            return@Column
+        }
+
         // Each campus runs its own VTOP; this picks whose.
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            me.larpvit.design.Mono("Campus")
-            Spacer(Modifier.width(4.dp))
+        me.larpvit.design.Mono("Campus")
+        Spacer(Modifier.height(8.dp))
+        @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+        androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Campus.entries.forEach { c ->
                 Box(Modifier.feltClickable(enabled = !busy, role = Role.Button) { campus = c }) { InkChip(c.label, solid = campus == c) }
             }

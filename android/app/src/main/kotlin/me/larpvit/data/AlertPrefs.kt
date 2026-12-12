@@ -37,6 +37,10 @@ data class AlertPrefs(
     val mess: String = "",
     /** Research areas whose new faculty projects you want to hear about. */
     val projectAreas: Set<String> = emptySet(),
+    /** Your laundry day, 1 = Monday to 6 = Saturday; 0 follows the hostel's rota. */
+    val laundryDay: Int = 0,
+    /** A reminder the evening before your laundry day. */
+    val laundry: Boolean = false,
 ) {
     fun toJson(): String = JSONObject()
         .put("attendance", attendance)
@@ -54,6 +58,8 @@ data class AlertPrefs(
         .put("beforeMeal", beforeMeal)
         .put("mess", mess)
         .put("projectAreas", JSONArray(projectAreas.sorted()))
+        .put("laundryDay", laundryDay)
+        .put("laundry", laundry)
         .toString()
 
     /** Is this row muted? */
@@ -92,6 +98,8 @@ data class AlertPrefs(
                     beforeMeal = o.optInt("beforeMeal", d.beforeMeal).coerceIn(0, 60),
                     mess = o.optString("mess", d.mess),
                     projectAreas = o.optJSONArray("projectAreas")?.let { a -> (0 until a.length()).map { a.getString(it) }.toSet() }.orEmpty(),
+                    laundryDay = o.optInt("laundryDay", d.laundryDay).coerceIn(0, 6),
+                    laundry = o.optBoolean("laundry", d.laundry),
                 )
             }.getOrDefault(AlertPrefs())
         }

@@ -219,7 +219,8 @@ const Reviews = {
 
 function screenReviews() {
   let q = "";
-  let campus = App.campus;
+  // The reviews are Vellore and Chennai faculty; other campuses start on Vellore.
+  let campus = App.campus === "chennai" ? "chennai" : "vellore";
   const list = h("div.grid2");
   const chips = h("div.chips", { style: { marginBottom: "12px" } });
   const head = h("h2", { style: { marginTop: 0 } });

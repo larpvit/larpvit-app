@@ -3,6 +3,8 @@ package me.larpvit.data
 import me.larpvit.vtop.AttendanceRow
 import java.time.LocalDate
 import java.time.LocalDateTime
+import java.time.format.DateTimeFormatterBuilder
+import java.util.Locale
 
 /** Where a course stands after a planned leave. */
 enum class LeaveVerdict {
@@ -33,7 +35,29 @@ data class LeaveImpact(
     val verdict: LeaveVerdict,
     /** False when the course has no slot in the timetable, so its classes can't be counted. */
     val inTimetable: Boolean,
+    /** The row the evening before each CAT still ahead ("CAT 1" to the row then), leave included. */
+    val beforeCats: List<Pair<String, AttendanceRow>> = emptyList(),
 )
+
+private val vtopDay = DateTimeFormatterBuilder().parseCaseInsensitive().appendPattern("dd-MMM-yyyy").toFormatter(Locale.ENGLISH)
+
+/**
+ * The first day of each CAT after [today]: from the academic calendar, or else from the
+ * exam schedule once VTOP has put one up. "CAT 1" and "CAT 2", in order.
+ */
+fun Snapshot.catStarts(today: LocalDate): List<Pair<String, LocalDate>> {
+    val fromCal = effectiveCalendar()?.examWindows().orEmpty()
+        .filter { it.first.startsWith("CAT", ignoreCase = true) }
+        .groupBy { if (it.first.endsWith("2")) "CAT 2" else "CAT 1" }
+        .mapValues { (_, w) -> w.minOf { it.second } }
+    val fromExams = exams.mapNotNull { e ->
+        val t = e.type.uppercase().replace(Regex("[^A-Z0-9]"), "")
+        val name = when (t) { "CAT1", "CATI" -> "CAT 1"; "CAT2", "CATII" -> "CAT 2"; else -> return@mapNotNull null }
+        runCatching { LocalDate.parse(e.date.trim(), vtopDay) }.getOrNull()?.let { name to it }
+    }.groupBy({ it.first }, { it.second }).mapValues { (_, d) -> d.min() }
+    return listOf("CAT 1", "CAT 2").mapNotNull { n -> (fromCal[n] ?: fromExams[n])?.let { n to it } }
+        .filter { it.second.isAfter(today) }
+}
 
 /**
  * Every course after missing [dates] (past ones are ignored: VTOP already has them),
@@ -47,6 +71,7 @@ fun Snapshot.afterLeave(dates: Set<LocalDate>, at: LocalDateTime): List<LeaveImp
     val today = at.toLocalDate()
     val chosen = dates.filter { !it.isBefore(today) }.toSet()
     val last = chosen.maxOrNull()
+    val cats = catStarts(today)
     return attendance.map { row ->
         val meetings = meetingsFor(row, week)
         val end = cal?.endFor(isLabType(row.classType))
@@ -68,6 +93,17 @@ fun Snapshot.afterLeave(dates: Set<LocalDate>, at: LocalDateTime): List<LeaveImp
             left == null || after.skipTillEnd(left) >= 0 -> LeaveVerdict.Recoverable
             else -> LeaveVerdict.OutOfReach
         }
-        LeaveImpact(row, missed, between, after, left, verdict, meetings.isNotEmpty())
+        // Up to the evening before each CAT: the picked days missed, every other class attended.
+        val beforeCats = cats.map { (name, start) ->
+            var went = 0
+            var gone = 0
+            var d = today
+            while (d.isBefore(start)) {
+                if (d in chosen) gone += counted(d) else went += counted(d)
+                d = d.plusDays(1)
+            }
+            name to row.copy(attended = row.attended + went, total = row.total + went + gone)
+        }
+        LeaveImpact(row, missed, between, after, left, verdict, meetings.isNotEmpty(), beforeCats)
     }.sortedWith(compareBy({ it.missed == 0 }, { it.verdict == LeaveVerdict.Safe }, { it.after.percent }))
 }

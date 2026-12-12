@@ -4,7 +4,8 @@ package me.larpvit.vtop
  * VIT's slot timetable: which weekday and time each slot code meets. Bundled in
  * `slot_times.txt`, which isn't in the repository (see README); without it the week is empty. Theory slots are single codes (A1, TA1);
  * labs are consecutive pairs (L31+L32), so a registered "L31+L32+L45+L46" is two pairs.
- * Each campus has its own table: lines above any `[campus]` header are Vellore's.
+ * Each campus has its own table: lines above any `[campus]` header are Vellore's. A campus
+ * the file doesn't cover reads its times from the grid on your timetable page ([learn]).
  */
 object SlotTimes {
     private val tables: Map<String, Map<String, List<Meeting>>> by lazy { load() }
@@ -12,9 +13,37 @@ object SlotTimes {
     /** Whose timetable [meetings] reads; the app sets it from your campus. */
     @Volatile
     var campus: Campus = Campus.Vellore
+        set(value) {
+            field = value
+            merged = null
+        }
+
+    /** The slots read from your own timetable page's grid ([SlotGrid]), under the bundled table. */
+    @Volatile
+    private var learned: Map<String, List<Meeting>> = emptyMap()
+
+    @Volatile
+    private var lastGrid = ""
+
+    /** Your campus's table: the bundled one where it has the slot, the grid VTOP showed you otherwise. */
+    @Volatile
+    private var merged: Map<String, List<Meeting>>? = null
+
+    /** Takes in [SlotGrid] lines from your timetable page; blank leaves the bundled table alone. */
+    fun learn(grid: String) {
+        if (grid == lastGrid) return
+        lastGrid = grid
+        learned = if (grid.isBlank()) emptyMap() else parse("[x]\n$grid")["x"].orEmpty()
+        merged = null
+    }
+
+    /** Whether any slot times are known for your campus, bundled or read from VTOP. */
+    val known: Boolean get() = table().isNotEmpty()
+
+    private fun table(): Map<String, List<Meeting>> = merged ?: (learned + tables[campus.id].orEmpty()).also { merged = it }
 
     /** Every weekly meeting for a registered slot string such as "A1+TA1". */
-    fun meetings(slot: String): List<Meeting> = meetings(slot, tables[campus.id].orEmpty())
+    fun meetings(slot: String): List<Meeting> = meetings(slot, table())
 
     internal fun meetings(slot: String, map: Map<String, List<Meeting>>): List<Meeting> =
         // A lab pair the table doesn't list as one (L17+L18 a break apart) falls back to its halves.

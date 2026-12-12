@@ -207,6 +207,7 @@ private fun AssignmentsSegment(snapshot: Snapshot) {
     // Photograph pages into one PDF, then pick which assignment it goes to.
     val repo = LocalRepo.current
     InkButton("Scan to PDF", { repo.scanner.open(me.larpvit.scan.ScanTarget()) }, quiet = true, fillWidth = true, modifier = Modifier.fillMaxWidth().padding(bottom = 14.dp))
+    MoodleLink(snapshot)
     if (courses.isEmpty()) {
         InkText("No assignments for ${snapshot.semester.name} yet.")
         return

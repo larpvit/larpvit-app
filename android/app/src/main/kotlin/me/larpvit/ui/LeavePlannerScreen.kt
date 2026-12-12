@@ -28,6 +28,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -35,6 +36,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import me.larpvit.data.LeaveVerdict
 import me.larpvit.data.afterLeave
+import me.larpvit.data.catStarts
+import me.larpvit.data.spoken
+import me.larpvit.data.atRisk
 import me.larpvit.data.effectiveCalendar
 import me.larpvit.data.isLabType
 import me.larpvit.data.mustAttend
@@ -72,6 +76,7 @@ internal fun LeavePlannerScreen(route: Route) {
     var picked by rememberSaveable { mutableStateOf(listOf<Long>()) }
     val dates = picked.map(LocalDate::ofEpochDay).toSet()
     val impacts = remember(snapshot, picked) { snapshot.afterLeave(dates, LocalDateTime.now()) }
+    val cats = remember(snapshot) { snapshot.catStarts(today) }
 
     RouteScreen(route, "Plan a leave", "Tap the days you'll be away. Every other class until then counts as attended.") {
         if (cal == null) InkText("No academic calendar yet, so holidays and the semester's end aren't known; each day runs its own weekday.", style = RisoType.small)
@@ -116,7 +121,9 @@ internal fun LeavePlannerScreen(route: Route) {
                                                 fontWeight = if (open) FontWeight.SemiBold else FontWeight.Normal,
                                             ),
                                         )
-                                        if (open && order != d.dayOfWeek.value) {
+                                        if (cal?.day(d)?.type?.startsWith("CAT", ignoreCase = true) == true || cats.any { it.second == d }) {
+                                            BasicText("CAT", style = RisoType.small.copy(color = inks.a, fontSize = 9.sp, fontWeight = FontWeight.SemiBold))
+                                        } else if (open && order != d.dayOfWeek.value) {
                                             BasicText(
                                                 DayOfWeek.of(order!!).getDisplayName(TextStyle.SHORT, Locale.ENGLISH),
                                                 style = RisoType.small.copy(color = if (on) inks.paper else inks.a, fontSize = 9.sp),
@@ -147,6 +154,13 @@ internal fun LeavePlannerScreen(route: Route) {
             InkButton("Clear", { picked = emptyList() }, quiet = true)
         }
         if (snapshot.attendanceExempt) InkText("Your CGPA is 9 or above, so the 75% rule doesn't apply to you.", style = RisoType.small)
+        if (cats.isNotEmpty()) {
+            InkText(
+                cats.joinToString(" · ") { (n, d) -> "$n starts " + d.format(DateTimeFormatter.ofPattern("d MMM", Locale.ENGLISH)) } +
+                    ". Each course shows where it stands the evening before.",
+                style = RisoType.small,
+            )
+        }
         Spacer(Modifier.height(12.dp))
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             impacts.filter { it.missed > 0 }.forEach { i ->
@@ -173,6 +187,18 @@ internal fun LeavePlannerScreen(route: Route) {
                         },
                         style = RisoType.small,
                     )
+                    if (i.beforeCats.isNotEmpty()) {
+                        Spacer(Modifier.height(6.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                            i.beforeCats.forEach { (n, r) ->
+                                InkText(
+                                    "Before $n  ${r.shown}",
+                                    style = RisoType.small.copy(fontWeight = FontWeight.SemiBold, color = if (r.atRisk && !snapshot.attendanceExempt) inks.a else inks.text),
+                                    modifier = Modifier.semantics { contentDescription = "Before $n, ${r.spoken}, ${r.attended} of ${r.total}" },
+                                )
+                            }
+                        }
+                    }
                 }
             }
             val untouched = impacts.filter { it.missed == 0 }

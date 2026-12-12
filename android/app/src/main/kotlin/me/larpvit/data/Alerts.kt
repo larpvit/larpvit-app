@@ -11,7 +11,7 @@ enum class AlertChannel(val id: String, val title: String) {
     Deadlines("deadlines", "Deadlines and exams"),
     Notices("notices", "Registration and VTOP notices"),
     Classes("classes", "Before class"),
-    Meals("meals", "Meals"),
+    Meals("meals", "Mess and laundry"),
     Points("points", "Your points"),
 }
 
@@ -177,6 +177,15 @@ fun alertsFor(
                 (if (days == 0L) "Due today · " else "Due tomorrow · ") + a.title,
                 c.courseName,
             )
+        }
+    }
+    // Moodle's, the same: due today or tomorrow, by the phone's clock.
+    for (m in new.moodle) {
+        if (!prefs.deadlines) break
+        val day = java.time.Instant.ofEpochSecond(m.due).atZone(java.time.ZoneId.systemDefault()).toLocalDate()
+        val days = day.toEpochDay() - today.toEpochDay()
+        if (days == 0L || days == 1L) {
+            out += Alert(AlertChannel.Deadlines, "moodle:${m.id}|${m.due}|$days", (if (days == 0L) "Due today · " else "Due tomorrow · ") + m.name, m.course.ifBlank { "Moodle" })
         }
     }
     for (e in new.exams) {

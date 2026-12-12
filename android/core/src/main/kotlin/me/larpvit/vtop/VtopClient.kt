@@ -76,8 +76,14 @@ class VtopClient(
 
     fun clearSession() {
         session = null
+        pendingOtp = null
         cookies.clear()
     }
+
+    /** The code page's token while VTOP waits for the emailed code; null otherwise. */
+    @Volatile
+    var pendingOtp: String? = null
+        private set
 
     // ---- login ---------------------------------------------------------------------
 
@@ -133,6 +139,11 @@ class VtopClient(
                     return@timed s
                 }
                 Parsers.LoginOutcome.BadCredentials -> throw BadCredentials()
+                Parsers.LoginOutcome.OtpRequired -> {
+                    // Stop here: another sign-in would mail a new code and void this one.
+                    pendingOtp = Parsers.csrfOf(org.jsoup.Jsoup.parse(html)) ?: page.csrf
+                    throw LoginOtpRequired()
+                }
                 Parsers.LoginOutcome.WrongCaptcha, Parsers.LoginOutcome.Unknown -> {
                     // VTOP re-renders the login page on a wrong captcha; reuse it if it parses.
                     page = runCatching { Parsers.loginPage(html) }.getOrElse { newPage() }
@@ -140,6 +151,48 @@ class VtopClient(
             }
         }
         throw CaptchaFailed(maxAttempts)
+    }
+
+    /**
+     * Finishes a sign-in VTOP stopped for its emailed code: `POST /validateSecurityOtp`
+     * answers in JSON (SUCCESS, INVALID, EXPIRED) with where to go next, and that page
+     * carries the session.
+     */
+    fun submitLoginOtp(code: String): VtopSession = timed("login code") {
+        val csrf = pendingOtp ?: throw LoginOtpExpired()
+        val body = okhttp3.MultipartBody.Builder().setType(okhttp3.MultipartBody.FORM)
+            .addFormDataPart("otpCode", code.filter(Char::isLetterOrDigit))
+            .addFormDataPart("_csrf", csrf)
+            .build()
+        val reply = otpCall("/validateSecurityOtp", body)
+        when (jsonField(reply, "status")?.uppercase()) {
+            "SUCCESS" -> Unit
+            "INVALID" -> throw LoginOtpWrong()
+            "EXPIRED" -> throw LoginOtpExpired()
+            else -> throw UnexpectedPage(jsonField(reply, "message") ?: "VTOP didn't take the code.")
+        }
+        val next = jsonField(reply, "redirectUrl")?.let { base.resolve(it) } ?: url("/content")
+        val html = call(Request.Builder().url(next).get().build()).use { it.body?.string().orEmpty() }
+        val s = Parsers.session(html) ?: throw UnexpectedPage("The code went through, but couldn't read the session.")
+        pendingOtp = null
+        session = s
+        s
+    }
+
+    /** Asks VTOP to email a new code for the sign-in it's waiting on. */
+    fun resendLoginOtp() = timed("new code") {
+        val csrf = pendingOtp ?: throw LoginOtpExpired()
+        val body = okhttp3.MultipartBody.Builder().setType(okhttp3.MultipartBody.FORM).addFormDataPart("_csrf", csrf).build()
+        val reply = otpCall("/resendSecurityOtp", body)
+        if (jsonField(reply, "status")?.uppercase() != "SUCCESS") throw UnexpectedPage(jsonField(reply, "message") ?: "VTOP didn't send a new code.")
+    }
+
+    private fun otpCall(path: String, body: RequestBody): String {
+        val req = Request.Builder().url(url(path)).post(body)
+            .header("Referer", url("/login").toString())
+            .header("X-Requested-With", "XMLHttpRequest")
+            .build()
+        return call(req).use { it.body?.string().orEmpty() }
     }
 
     /**
@@ -222,8 +275,12 @@ class VtopClient(
         )
     }
 
-    fun timetable(semesterId: String): List<TimetableCourse> = timed("timetable") {
-        Parsers.timetable(authed("/processViewTimeTable", mapOf("semesterSubId" to semesterId)))
+    fun timetable(semesterId: String): List<TimetableCourse> = timetableWithGrid(semesterId).first
+
+    /** The courses, and the slot grid under them as [SlotGrid] lines (empty when VTOP shows none). */
+    fun timetableWithGrid(semesterId: String): Pair<List<TimetableCourse>, String> = timed("timetable") {
+        val html = authed("/processViewTimeTable", mapOf("semesterSubId" to semesterId))
+        Parsers.timetable(html) to SlotGrid.parse(html)
     }
 
     /** What you've registered for in the semester after [currentId]; null if VTOP shows no such semester. */
@@ -1085,6 +1142,12 @@ private class ReadOnlyGuard(private val host: String) : Interceptor {
         )
     }
 }
+
+/** A top-level string field of VTOP's JSON reply, or null when it isn't JSON or has no such field. */
+internal fun jsonField(text: String, key: String): String? = runCatching {
+    (kotlinx.serialization.json.Json.parseToJsonElement(text) as? kotlinx.serialization.json.JsonObject)
+        ?.get(key)?.let { it as? kotlinx.serialization.json.JsonPrimitive }?.takeIf { it.isString }?.content
+}.getOrNull()
 
 /** `attachment; filename="a b.pdf"` (or unquoted, or RFC 5987 `filename*=`) → "a b.pdf". */
 internal fun fileNameOf(disposition: String?): String? {

@@ -1,3 +1,4 @@
+pub mod moodle;
 pub mod store;
 pub mod sync;
 pub mod vtop;
@@ -33,6 +34,12 @@ const SLOTS: &str = "";
 
 const SNAPSHOT: &str = "snapshot.enc";
 const SESSION: &str = "session.enc";
+/// "1" while VTOP waits on an emailed sign-in code.
+const OTP_WAIT: &str = "otp-wait";
+/// The campus Moodle: its own username and password, session and last list, all encrypted.
+const MOODLE_CREDS: &str = "moodle-creds.enc";
+const MOODLE_SESSION: &str = "moodle-session.enc";
+const MOODLE_LIST: &str = "moodle-list.enc";
 const COLD: &str = "cold.enc";
 const YOURS: &str = "yours.enc";
 
@@ -68,6 +75,7 @@ async fn status(app: State<'_, App>) -> Out<Value> {
         "snapshot": snapshot,
         "slots": SLOTS,
         "campus": campus(&app.store.campus()).0,
+        "otpWait": app.vtop.lock().await.otp_wait,
         "version": env!("CARGO_PKG_VERSION"),
     }))
 }
@@ -76,13 +84,79 @@ async fn status(app: State<'_, App>) -> Out<Value> {
 async fn sign_in(app: State<'_, App>, username: String, password: String, campus_id: Option<String>, captcha: Option<String>) -> Out<()> {
     let mut v = app.vtop.lock().await;
     point_at(&app, &mut v, campus_id);
-    match captcha.as_deref().map(str::trim).filter(|c| !c.is_empty()) {
-        Some(typed) if MODEL.is_none() => v.finish_typed_login(&username, &password, typed).await.map_err(err)?,
-        _ => v.login(&username, &password).await.map_err(err)?,
+    v.otp_wait = false;
+    let _ = app.store.write(OTP_WAIT, "0");
+    let done = match captcha.as_deref().map(str::trim).filter(|c| !c.is_empty()) {
+        Some(typed) if MODEL.is_none() => v.finish_typed_login(&username, &password, typed).await,
+        _ => v.login(&username, &password).await,
+    };
+    if let Err(VtopError::OtpRequired) = done {
+        // Held in memory only until the code is in: a closed app starts over.
+        v.set_credentials(username.trim().to_string(), password.clone());
+        let _ = app.store.write(OTP_WAIT, "1");
     }
+    done.map_err(err)?;
     v.set_credentials(username.trim().to_string(), password.clone());
     app.store.save_credentials(username.trim(), &password)?;
     keep_session(&app, &v).await;
+    Ok(())
+}
+
+/// The code VTOP emailed: finishes the sign-in it's waiting on. A first sign-in keeps its
+/// username and password only now.
+#[tauri::command]
+async fn login_code(app: State<'_, App>, code: String) -> Out<()> {
+    let mut v = app.vtop.lock().await;
+    v.submit_login_otp(&code).await.map_err(err)?;
+    let _ = app.store.write(OTP_WAIT, "0");
+    if app.store.credentials().is_none() {
+        if let Some((u, p)) = v.credentials() {
+            app.store.save_credentials(&u, &p)?;
+        }
+    }
+    keep_session(&app, &v).await;
+    Ok(())
+}
+
+/// Another code: VTOP's resend while its sign-in is still open here, else a fresh sign-in
+/// (which is what makes VTOP send one). "sent", or "in" when VTOP let you straight in.
+#[tauri::command]
+async fn login_code_again(app: State<'_, App>) -> Out<String> {
+    let mut v = app.vtop.lock().await;
+    if v.has_pending_code() {
+        v.resend_login_otp().await.map_err(err)?;
+        return Ok("sent".into());
+    }
+    v.otp_wait = false;
+    match v.login_saved().await {
+        Ok(()) => {
+            let _ = app.store.write(OTP_WAIT, "0");
+            if app.store.credentials().is_none() {
+                if let Some((u, p)) = v.credentials() {
+                    app.store.save_credentials(&u, &p)?;
+                }
+            }
+            keep_session(&app, &v).await;
+            Ok("in".into())
+        }
+        Err(VtopError::OtpRequired) => {
+            let _ = app.store.write(OTP_WAIT, "1");
+            Ok("sent".into())
+        }
+        Err(e) => {
+            v.otp_wait = true;
+            Err(err(e))
+        }
+    }
+}
+
+/// Leaves the code screen of a first sign-in, back to the username and password.
+#[tauri::command]
+async fn login_code_cancel(app: State<'_, App>) -> Out<()> {
+    let mut v = app.vtop.lock().await;
+    v.clear();
+    v.otp_wait = false;
+    let _ = app.store.write(OTP_WAIT, "0");
     Ok(())
 }
 
@@ -127,7 +201,15 @@ async fn sync_now(window: tauri::Window, app: State<'_, App>, everything: bool, 
     let progress = |what: &str| {
         let _ = window.emit("sync-progress", what);
     };
-    let new = sync::sync(&mut v, old.as_ref(), everything, idle > 3600, &choices.unwrap_or_default(), &progress).await.map_err(err)?;
+    let new = match sync::sync(&mut v, old.as_ref(), everything, idle > 3600, &choices.unwrap_or_default(), &progress).await {
+        Ok(n) => n,
+        Err(e) => {
+            if v.otp_wait {
+                let _ = app.store.write(OTP_WAIT, "1");
+            }
+            return Err(err(e));
+        }
+    };
     keep_session(&app, &v).await;
     let _ = app.store.write(SNAPSHOT, &serde_json::to_string(&new).unwrap_or_default());
     *app.snapshot.lock().await = Some(new.clone());
@@ -600,7 +682,9 @@ async fn open_file(app: State<'_, App>, path: String) -> Out<()> {
 
 #[tauri::command]
 fn open_link(url: String) -> Out<()> {
-    if !url.starts_with("https://") && !url.starts_with("http://") && !url.starts_with("mailto:") {
+    // A phone number to dial (the emergency numbers, on a phone): digits only.
+    let dial = url.strip_prefix("tel:").map(|n| !n.is_empty() && n.chars().all(|c| c.is_ascii_digit())).unwrap_or(false);
+    if !url.starts_with("https://") && !url.starts_with("http://") && !url.starts_with("mailto:") && !dial {
         return Err("That isn't a web link.".into());
     }
     open::that_detached(url).map_err(|e| e.to_string())
@@ -650,6 +734,76 @@ async fn library_page(app: State<'_, App>, query: String, offset: u32) -> Out<Va
     Ok(json!({ "html": html, "url": url, "base": base }))
 }
 
+// ---- Moodle ------------------------------------------------------------------------------
+
+/// Signed in or not, the last list read and when. `available` is false where larpVIT knows no Moodle.
+fn moodle_state(app: &App) -> Value {
+    let base = moodle::base_for(&app.store.campus());
+    let saved: Value = app.store.read(MOODLE_LIST).and_then(|t| serde_json::from_str(&t).ok()).unwrap_or(json!({ "list": [], "at": 0 }));
+    json!({ "available": base.is_some(), "host": base.map(|b| b.trim_start_matches("https://")), "signedIn": app.store.read(MOODLE_CREDS).is_some(), "list": saved["list"], "at": saved["at"] })
+}
+
+/// Due from a week ago (overdue, still open) to two months on; signs in again once if Moodle dropped the session.
+async fn moodle_read(app: &App) -> Out<()> {
+    let base = moodle::base_for(&app.store.campus()).ok_or("larpVIT doesn't know your campus's Moodle.")?;
+    let creds: Value = app.store.read(MOODLE_CREDS).and_then(|t| serde_json::from_str(&t).ok()).ok_or("Sign in to Moodle first.")?;
+    let (user, pass) = (creds["u"].as_str().unwrap_or_default(), creds["p"].as_str().unwrap_or_default());
+    let mut m = moodle::Moodle::new(base);
+    if let Some(s) = app.store.read(MOODLE_SESSION) {
+        m.restore_session(&s);
+    }
+    let now = chrono::Utc::now().timestamp();
+    let (from, to) = (now - 7 * 86_400, now + 60 * 86_400);
+    let list = match if m.sesskey.is_some() { m.deadlines(from, to).await } else { Err(moodle::MoodleError::SignedOut) } {
+        Err(moodle::MoodleError::SignedOut) => {
+            m.login(user, pass).await.map_err(|e| match e {
+                moodle::MoodleError::Login(_) => "Moodle no longer takes your saved password. Sign out of Moodle here and in again.".to_string(),
+                e => e.to_string(),
+            })?;
+            m.deadlines(from, to).await.map_err(|e| e.to_string())?
+        }
+        r => r.map_err(|e| e.to_string())?,
+    };
+    if let Some(s) = m.export_session() {
+        let _ = app.store.write(MOODLE_SESSION, &s);
+    }
+    app.store.write(MOODLE_LIST, &json!({ "list": list, "at": now * 1000 }).to_string())
+}
+
+#[tauri::command]
+async fn moodle_status(app: State<'_, App>) -> Out<Value> {
+    Ok(moodle_state(&app))
+}
+
+/// Signs in to the campus Moodle (only its sign-in form) and reads what's due.
+#[tauri::command]
+async fn moodle_sign_in(app: State<'_, App>, username: String, password: String) -> Out<Value> {
+    let base = moodle::base_for(&app.store.campus()).ok_or("larpVIT doesn't know your campus's Moodle.")?;
+    let mut m = moodle::Moodle::new(base);
+    m.login(&username, &password).await.map_err(|e| e.to_string())?;
+    if let Some(s) = m.export_session() {
+        let _ = app.store.write(MOODLE_SESSION, &s);
+    }
+    app.store.write(MOODLE_CREDS, &json!({ "u": username.trim(), "p": password }).to_string())?;
+    moodle_read(&app).await?;
+    Ok(moodle_state(&app))
+}
+
+#[tauri::command]
+async fn moodle_refresh(app: State<'_, App>) -> Out<Value> {
+    moodle_read(&app).await?;
+    Ok(moodle_state(&app))
+}
+
+/// Forgets the Moodle username, password, session and list.
+#[tauri::command]
+async fn moodle_sign_out(app: State<'_, App>) -> Out<Value> {
+    for f in [MOODLE_CREDS, MOODLE_SESSION, MOODLE_LIST] {
+        app.store.remove(f);
+    }
+    Ok(moodle_state(&app))
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let builder = tauri::Builder::default().plugin(tauri_plugin_notification::init());
@@ -666,6 +820,7 @@ pub fn run() {
             let cache = tauri_app.path().app_cache_dir()?;
             let store = Store::new(dir, cache);
             let mut v = Vtop::new(MODEL.and_then(Solver::parse), campus(&store.campus()).1);
+            v.otp_wait = store.read(OTP_WAIT).as_deref() == Some("1");
             if let Some((u, p)) = store.credentials() {
                 v.set_credentials(u, p);
                 if let Some(s) = store.read(SESSION) {
@@ -695,7 +850,7 @@ pub fn run() {
             }
         })
         .invoke_handler(tauri::generate_handler![
-            status, sign_in, typed_captcha, sign_out, sync_now, section, form_read, vtop_send, yours_load, yours_save, notify, files_list, file_delete, save_made, qr_encode, qr_decode,
+            status, sign_in, typed_captcha, login_code, login_code_again, login_code_cancel, moodle_status, moodle_sign_in, moodle_refresh, moodle_sign_out, sign_out, sync_now, section, form_read, vtop_send, yours_load, yours_save, notify, files_list, file_delete, save_made, qr_encode, qr_decode,
             set_background, set_autostart, autostart_on, tray_text, save_pages, fetch_file, open_file, open_link, latest_version, latest_release, library_page
         ])
         .run(tauri::generate_context!())

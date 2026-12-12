@@ -61,6 +61,8 @@ pub struct Snapshot {
     pub faculty: Vec<FacultyInfo>,
     pub feeds: Feeds,
     pub synced_at: i64,
+    /// The slot grid from your timetable page, as slot_times lines: the class times of a campus without a bundled table.
+    pub slot_grid: String,
 }
 
 fn key(r: &AttendanceRow) -> String {
@@ -200,13 +202,18 @@ pub async fn sync(v: &mut Vtop, old: Option<&Snapshot>, everything: bool, idle: 
         faculty: same.map(|o| o.faculty.clone()).unwrap_or_default(),
         feeds: old.map(|o| o.feeds.clone()).unwrap_or_default(),
         synced_at: now,
+        slot_grid: old.map(|o| o.slot_grid.clone()).unwrap_or_default(),
     };
     s.feeds.current_id = semester.id.clone();
     s.feeds.current_at = current_at;
 
     if everything || same.is_none() || s.timetable.is_empty() || now - s.feeds.timetable_at >= COOL {
         progress("Fetching timetable");
-        s.timetable = v.timetable(&semester.id).await?;
+        let (timetable, grid) = v.timetable_with_grid(&semester.id).await?;
+        s.timetable = timetable;
+        if !grid.is_empty() {
+            s.slot_grid = grid;
+        }
         s.feeds.timetable_at = now;
     }
 

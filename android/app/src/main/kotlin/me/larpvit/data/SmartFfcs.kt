@@ -28,9 +28,54 @@ data class SmartRules(
     val fewGaps: Boolean = true,
     /** Take a course's theory and lab with the same faculty where the slots allow. */
     val sameFaculty: Boolean = true,
+    /** What the ranking cares about most, on top of the rules above. */
+    val rank: Rank = Rank.Balanced,
 )
 
-data class SmartSetup(val subjects: List<SmartSubject> = emptyList(), val rules: SmartRules = SmartRules())
+/** The ways to rank timetables, each a preset a tap away. */
+enum class Rank(val id: String, val label: String, val about: String) {
+    Balanced("balanced", "Balanced", "Days off, little waiting, few 8:00 starts."),
+    HalfDays("half", "Half days", "Mornings or afternoons, not both, on as many days as it can."),
+    FewestGaps("gaps", "Fewest gaps", "Classes back to back, the least waiting between them."),
+    EarlyFinish("early", "Early finish", "Done as early in the day as it can."),
+    LateStart("late", "Late start", "Starting as late in the day as it can."),
+    ;
+
+    companion object {
+        fun of(id: String?) = entries.firstOrNull { it.id == id } ?: Balanced
+    }
+}
+
+/** Your subjects, your rules, and the friends (by id) whose weeks yours should line up with. */
+data class SmartSetup(val subjects: List<SmartSubject> = emptyList(), val rules: SmartRules = SmartRules(), val friends: Set<Long> = emptySet())
+
+/**
+ * Course codes in a pasted list (VTOP's curriculum or registration page, a senior's message, a
+ * spreadsheet): each code once, with the title after it on the line when there is one. Codes
+ * already in [have] are left out.
+ */
+fun pastedSubjects(text: String, have: List<SmartSubject> = emptyList()): List<SmartSubject> {
+    val code = Regex("""\b([A-Za-z]{3,5}\d{3,4}[A-Za-z]?)\b""")
+    val out = LinkedHashMap<String, SmartSubject>()
+    text.lines().forEach { line ->
+        val found = code.findAll(line).toList()
+        found.forEachIndexed { i, m ->
+            val c = m.groupValues[1].uppercase()
+            // Words alone ("CSE1001" yes, "Room2024" no): a code has its letters in capitals somewhere it's written.
+            if (!m.groupValues[1].take(3).all { it.isUpperCase() }) return@forEachIndexed
+            if (have.any { it.code == c } || c in out) return@forEachIndexed
+            val rest = line.substring(m.range.last + 1, found.getOrNull(i + 1)?.range?.first ?: line.length)
+            val title = if (found.size > 1) "" else rest
+                .split('\t', '|', ';').firstOrNull { it.isNotBlank() }.orEmpty()
+                .trim().trimStart('-', '–', ':', ',', '.', ' ')
+                .replace(Regex("""(\s+\d+(\.\d+)?)+\s*$"""), "")
+                .replace(Regex("""\s+(ETH|ELA|TH|LO|EPJ|PJT|SS|ECA)\s*$""", RegexOption.IGNORE_CASE), "")
+                .trim().take(60)
+            out[c] = SmartSubject(c, title)
+        }
+    }
+    return out.values.toList()
+}
 
 /** One timetable found, and what it's like. */
 data class SmartTimetable(
@@ -43,6 +88,16 @@ data class SmartTimetable(
     val splitFaculty: Int,
     /** The last class of the week's latest day ends at this time. */
     val latestEnd: Int,
+    /** Days with classes both before and after lunch. */
+    val fullDays: Int = 0,
+    /** Each class day's end past noon, added up (minutes). */
+    val lateMinutes: Int = 0,
+    /** Each class day's start before noon, added up (minutes). */
+    val earlyMinutes: Int = 0,
+    /** Minutes you're in class while a friend you picked is free, added up over them. */
+    val apart: Int = 0,
+    /** Minutes in the week (8:00 to 19:30, Monday to Friday) when you and every friend you picked are all free. */
+    val together: Int = 0,
 )
 
 sealed class SmartResult {
@@ -57,6 +112,10 @@ sealed class SmartResult {
 private val Weekdays = 1..5
 private const val EIGHT = 8 * 60
 private const val AFTERNOON = 14 * 60
+private const val NOON = 12 * 60
+/** The hours free time with friends is counted in. */
+private const val DAY_FROM = 8 * 60
+private const val DAY_TO = 19 * 60 + 30
 
 /** One part of a subject (theory, lab) and the slots it can go in, each with its classes. */
 private class Part(val code: String, val title: String, val type: String, val slots: List<Pair<String, List<PlanPick>>>)
@@ -75,6 +134,8 @@ fun findTimetables(
     millis: Long = 3_000,
     /** Work out which rules to relax when nothing fits (off for the relaxed tries themselves). */
     explain: Boolean = true,
+    /** Friends' weeks (each their classes' meetings): timetables free when they are rank higher. */
+    friends: List<List<me.larpvit.vtop.Meeting>> = emptyList(),
 ): SmartResult {
     val parts = mutableListOf<Part>()
     val missing = mutableListOf<String>()
@@ -94,12 +155,12 @@ fun findTimetables(
     }
     if (missing.isNotEmpty()) return SmartResult.None(missing, emptyList())
 
-    val found = search(parts, rules, limit, millis)
+    val found = search(parts, rules, limit, millis, friends)
     if (found.timetables.isNotEmpty()) return found
 
     if (!explain) return SmartResult.None(emptyList(), emptyList())
     // Nothing keeps every rule: find which ones, dropped alone, would let some through.
-    fun works(s: List<SmartSubject>, r: SmartRules) = findTimetables(s, options, r, 1, millis = 800, explain = false) is SmartResult.Found
+    fun works(s: List<SmartSubject>, r: SmartRules) = findTimetables(s, options, r, 1, millis = 800, explain = false, friends = friends) is SmartResult.Found
     val relax = listOfNotNull(
         "8:00 starts".takeIf { rules.eightAmDays != null && works(subjects, rules.copy(eightAmDays = null)) },
         "Short lunches".takeIf { rules.shortLunchDays != null && works(subjects, rules.copy(shortLunchDays = null)) },
@@ -146,7 +207,7 @@ private class Choice(val slot: Pair<String, List<PlanPick>>) {
  * keep days free and avoid 8:00 are tried first, so good timetables turn up early. A week
  * already reached at the same step (courses' slots swapped) isn't searched twice.
  */
-private fun search(parts: List<Part>, rules: SmartRules, limit: Int, millis: Long): SmartResult.Found {
+private fun search(parts: List<Part>, rules: SmartRules, limit: Int, millis: Long, friends: List<List<me.larpvit.vtop.Meeting>>): SmartResult.Found {
     // Fewest choices first: dead ends show up early (theory before labs, which have many slots).
     val order = parts.sortedBy { it.slots.size }
     val choices = order.map { p -> p.slots.map(::Choice) }
@@ -180,7 +241,7 @@ private fun search(parts: List<Part>, rules: SmartRules, limit: Int, millis: Lon
         if (nodes and 1023 == 0 && System.currentTimeMillis() > deadline) { timedOut = true; return }
         if (i == order.size) {
             tried++
-            val t = assess(order, chosen.map { it!!.slot }, rules) ?: return
+            val t = assess(order, chosen.map { it!!.slot }, rules, friends) ?: return
             best += t
             best.sortBy { score(it, rules) }
             if (best.size > limit) best.removeAt(best.lastIndex)
@@ -215,7 +276,7 @@ private fun search(parts: List<Part>, rules: SmartRules, limit: Int, millis: Lon
 }
 
 /** A complete choice of slots as a timetable: faculty picked, the week measured; null if it breaks a rule. */
-private fun assess(parts: List<Part>, slots: List<Pair<String, List<PlanPick>>>, rules: SmartRules): SmartTimetable? {
+private fun assess(parts: List<Part>, slots: List<Pair<String, List<PlanPick>>>, rules: SmartRules, friends: List<List<me.larpvit.vtop.Meeting>> = emptyList()): SmartTimetable? {
     // Faculty: one teaching every part of a course if the chosen slots have one in common.
     val picks = mutableListOf<PlanPick>()
     var split = 0
@@ -232,6 +293,18 @@ private fun assess(parts: List<Part>, slots: List<Pair<String, List<PlanPick>>>,
     if (rules.shortLunchDays != null && short > rules.shortLunchDays) return null
     if (rules.eightAmDays != null && eight > rules.eightAmDays) return null
     val gaps = days.values.sumOf { ms -> ms.zipWithNext().sumOf { (a, b) -> maxOf(0, b.start - a.end).let { if (it <= 15) 0 else it } } }
+    val classDays = days.values.filter { it.isNotEmpty() }
+    // Your class minutes that fall where a friend is free, over each friend.
+    val apart = friends.sumOf { theirs ->
+        Weekdays.sumOf { d -> days.getValue(d).sumOf { m -> (m.end - m.start) - theirs.filter { it.day == d }.sumOf { o -> maxOf(0, minOf(m.end, o.end) - maxOf(m.start, o.start)) } } }
+    }
+    val together = if (friends.isEmpty()) 0 else Weekdays.sumOf { d ->
+        val busy = (days.getValue(d) + friends.flatten().filter { it.day == d }).map { maxOf(it.start, DAY_FROM) to minOf(it.end, DAY_TO) }.filter { it.first < it.second }.sortedBy { it.first }
+        var free = DAY_FROM
+        var sum = 0
+        busy.forEach { (s, e) -> if (s > free) sum += s - free; free = maxOf(free, e) }
+        sum + maxOf(0, DAY_TO - free)
+    }
     return SmartTimetable(
         picks = picks,
         daysOff = days.filter { it.value.isEmpty() }.keys.toList(),
@@ -240,6 +313,11 @@ private fun assess(parts: List<Part>, slots: List<Pair<String, List<PlanPick>>>,
         gapMinutes = gaps,
         splitFaculty = split,
         latestEnd = days.values.flatten().maxOfOrNull { it.end } ?: 0,
+        fullDays = classDays.count { ms -> ms.any { it.end <= AFTERNOON } && ms.any { it.start >= AFTERNOON } },
+        lateMinutes = classDays.sumOf { ms -> maxOf(0, ms.maxOf { it.end } - NOON) },
+        earlyMinutes = classDays.sumOf { ms -> maxOf(0, NOON - ms.minOf { it.start }) },
+        apart = apart,
+        together = together,
     )
 }
 
@@ -253,12 +331,24 @@ fun shortLunch(classes: List<Pair<Int, Int>>): Boolean {
     return morningEnd >= 12 * 60 + 50 && afternoonStart == AFTERNOON
 }
 
-/** Lower is better: days off first, then less waiting, fewer 8:00 starts and short lunches, one faculty per course. */
+/**
+ * Lower is better: days off first, then less waiting, fewer 8:00 starts and short lunches, one
+ * faculty per course; then what the preset cares about, and lining up with friends. Every term
+ * past the days only grows as classes are added, so the search's bound still holds.
+ */
 private fun score(t: SmartTimetable, rules: SmartRules): Int =
     (if (rules.daysOff) -t.daysOff.size * 400 else 0) +
         (if (rules.fewGaps) t.gapMinutes / 5 else 0) +
         t.eightAmDays * 20 + t.shortLunchDays * 15 +
-        (if (rules.sameFaculty) t.splitFaculty * 120 else 0)
+        (if (rules.sameFaculty) t.splitFaculty * 120 else 0) +
+        when (rules.rank) {
+            Rank.Balanced -> 0
+            Rank.HalfDays -> t.fullDays * 250
+            Rank.FewestGaps -> t.gapMinutes
+            Rank.EarlyFinish -> t.lateMinutes / 2
+            Rank.LateStart -> t.earlyMinutes / 2
+        } +
+        t.apart / 3
 
 internal fun smartToJson(s: SmartSetup): String = JSONObject()
     .put("subjects", JSONArray(s.subjects.map { JSONObject().put("code", it.code).put("title", it.title).put("faculty", JSONArray(it.faculty.toList())) }))
@@ -267,8 +357,10 @@ internal fun smartToJson(s: SmartSetup): String = JSONObject()
         put("earliest", s.rules.earliest)
         s.rules.latest?.let { put("latest", it) }
         s.rules.shortLunchDays?.let { put("lunch", it) }
-        put("off", s.rules.daysOff).put("gaps", s.rules.fewGaps).put("same", s.rules.sameFaculty)
-    }).toString()
+        put("off", s.rules.daysOff).put("gaps", s.rules.fewGaps).put("same", s.rules.sameFaculty).put("rank", s.rules.rank.id)
+    })
+    .put("friends", JSONArray(s.friends.toList()))
+    .toString()
 
 internal fun smartFromJson(text: String?): SmartSetup = runCatching {
     val o = JSONObject(text ?: return SmartSetup())
@@ -287,6 +379,8 @@ internal fun smartFromJson(text: String?): SmartSetup = runCatching {
             daysOff = r.optBoolean("off", true),
             fewGaps = r.optBoolean("gaps", true),
             sameFaculty = r.optBoolean("same", true),
+            rank = Rank.of(r.optString("rank")),
         ),
+        o.optJSONArray("friends")?.let { a -> (0 until a.length()).map { a.getLong(it) }.toSet() }.orEmpty(),
     )
 }.getOrDefault(SmartSetup())

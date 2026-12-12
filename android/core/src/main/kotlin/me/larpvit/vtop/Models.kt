@@ -57,7 +57,20 @@ data class Meeting(val day: Int, val start: Int, val end: Int, val slot: String)
 sealed class VtopException(message: String) : Exception(message)
 
 /** VTOP rejected the reg number or password. Don't retry: that risks a lockout. */
-class BadCredentials : VtopException("VTOP rejected the registration number or password.")
+class BadCredentials : VtopException("VTOP rejected the username or password.")
+
+/**
+ * VTOP took the password but wants the code it has just emailed before it lets you in
+ * (VIT-AP asks after a quiet spell or from a network it hasn't seen). Finish with
+ * [VtopClient.submitLoginOtp]; signing in again instead sends another code.
+ */
+class LoginOtpRequired : VtopException("VTOP emailed you a code to finish signing in.")
+
+/** VTOP said the code typed isn't the one it sent. */
+class LoginOtpWrong : VtopException("That isn't the code VTOP sent. Check the latest email and try again.")
+
+/** The emailed code has run out, or the sign-in it belonged to is gone. */
+class LoginOtpExpired : VtopException("That code has expired. Ask VTOP for a new one.")
 
 /** VTOP is showing Google reCAPTCHA; only a person can get past it. */
 class RecaptchaRequired : VtopException("VTOP is asking for a Google reCAPTCHA right now.")

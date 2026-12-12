@@ -31,7 +31,7 @@ const Choices = {
 
 /** The lines "Warn me below" offers: VTOP's own, then higher ones that warn while there's room. */
 const WARN_LINES = [75, 80, 85, 90, 95];
-const ALERT_DEFAULTS = { on: true, attendance: true, warnBelow: 75, skipsLeft: 0, muted: [], beforeClass: 0, beforeClassNearLine: true, remarks: true, marks: true, deadlines: true, exams: true, notices: true, meals: [], beforeMeal: 15, projectAreas: [] };
+const ALERT_DEFAULTS = { on: true, attendance: true, warnBelow: 75, skipsLeft: 0, muted: [], beforeClass: 0, beforeClassNearLine: true, remarks: true, marks: true, deadlines: true, exams: true, notices: true, meals: [], beforeMeal: 15, projectAreas: [], laundryDay: 0, laundry: false };
 
 const AlertPrefs = {
   get() {
@@ -188,6 +188,8 @@ const Alerts = {
     }
     if (s && p.beforeClass > 0) out.push(...Alerts.beforeClass(s, p, now));
     if (p.meals.length) out.push(...Alerts.meals(p, now));
+    if (p.laundry) out.push(...Laundry.reminders(p, s, now));
+    if (p.deadlines) out.push(...Moodle.alerts(now));
     return out;
   },
 
@@ -545,7 +547,10 @@ function screenFriends(s) {
   let note = "";
   let pasting = false;
   let scanner = null;
-  const mine = sharedWeek(s);
+  let sharePlan = false;
+  const thisTerm = sharedWeek(s);
+  // Your FFCS plan travels the same way, for friends lining up next semester.
+  const planned = [...new Map(Plan.get().picks.map((p) => { const slot = (p.slot || "").replace(/ /g, "").toUpperCase(); const block = blockOf(p.venue); return [`${slot}@${block}`, { slot, block }]; })).values()];
   const defaultName = s?.profile?.name ? titleCase(s.profile.name.split(" ")[0]) : "";
   const addFriend = async (text) => {
     const w = WeekCode.decode(text);
@@ -592,14 +597,15 @@ function screenFriends(s) {
   };
   const draw = () => {
     const name = localStore.get("shareName", "") || defaultName;
+    const mine = sharePlan && planned.length ? planned : thisTerm;
     const friends = Yours.data.friends.map((f) => ({ ...f, classes: WeekCode.decode(f.week)?.classes || [] }));
     const withWhom = friends.filter((f) => !chosen || chosen.includes(f.id));
-    const people = { You: mine };
+    const people = { You: thisTerm };
     for (const f of withWhom) people[f.name] = f.classes;
     const days = [...new Set([1, 2, 3, 4, 5, ...Object.values(people).flat().flatMap((c) => splitSlots(c.slot).flatMap((p) => (App.slots.get(p) || []).map((m) => m.day)))])].filter((d) => d >= 1 && d <= 6).sort();
     const cal = s ? calendarOf(s.calendar) : null;
     const todayOrder = cal?.timetableDay(new Date()) ?? Dates.weekday(new Date());
-    const code = WeekCode.encode(name || "Friend", mine);
+    const code = WeekCode.encode(mine === planned ? `${name || "Friend"} · plan` : name || "Friend", mine);
     const qr = h("div.qr", { role: "img", "aria-label": "Your week as a QR code, for a friend to scan" });
     if (mine.length) api("qr_encode", { text: code }).then((m) => qr.replaceChildren(qrSvg(m)))
       .catch((e) => qr.replaceChildren(h("div.small", { style: { padding: "12px", lineHeight: 1.4, maxWidth: "340px" } }, `The QR code couldn't be drawn: ${e?.message || e}. Copy it as a message below instead.`)));
@@ -624,6 +630,8 @@ function screenFriends(s) {
       h("div.row.wrap", { style: { marginTop: "10px" } }, scanner ? null : button("Scan with the camera", scan, "solid"), button("From a picture", () => picture.click()), button("Paste a code they sent", () => { pasting = !pasting; draw(); })),
       pasting ? h("div.row", { style: { marginTop: "8px" } }, pasted, button("Add", async () => { if (await addFriend(pasted.value)) pasting = false; else note = "No larpVIT week in that. It starts with LARPVIT1:"; draw(); }, "solid")) : null,
       h("h2", null, "Your code"),
+      planned.length ? [choiceRow(["This semester", "FFCS plan"], sharePlan ? 1 : 0, (i) => { sharePlan = i === 1; draw(); }),
+        sharePlan ? small(`Your FFCS plan's slots, for friends planning next semester with you. It shows to them as "${name || "Friend"} · plan".`) : null] : null,
       !mine.length ? small("Your code shows here once your timetable has synced.") : [
         h("label", null, label("Shown to friends as"), h("input.field", { value: name, maxlength: 30, style: { maxWidth: "340px" }, onchange: (e) => { localStore.set("shareName", e.target.value.slice(0, 30)); draw(); } })),
         qr,
@@ -1101,9 +1109,10 @@ function hubGroups(s) {
     ["Plan", [["examboard", "Exam board", "Every paper, room and seat", "exams"], ["ffcs", "FFCS", "Next semester's timetable, smart or by hand", "classes"], ["ffcsresult", "FFCS result", "What you registered for", "classes"], ["friends", "Free with friends", "Swap weeks by QR code", "people"], ["corrections", "Attendance corrections", "Absent by mistake? Keep track", "attendance"], ["leave", "Plan a leave", "What days away cost", "attendance"]]],
     ["Every day", [here().mess ? ["mess", "Mess menu", "Today's meals, with reminders", "events"] : null, here().library ? ["library", "Library", "Books, the shelf, call numbers", "classes"] : null].filter(Boolean)],
     ["News and people", [["messages", "Messages", "Class and proctor", "people"], ["circulars", "Circulars", "Every official PDF, searchable", "people"], ["windows", "What's open", "Registrations open right now", "people"], ["spotlight", "Spot-light", "VTOP's notices and files", "people"], ["events", "Club events", "Register, certificates", "events"], ["clubs", "All clubs", "Every club and yours", "events"], ["sports", "Sports and gym", "Fees and seats left", "events"], ["projects", "Faculty projects", "Research open to students", "people"], ["reviews", "Faculty reviews", "Ratings and reviews, offline", "people"], ["people", "Proctor, HOD, dean", "Who to ask", "people"]]],
+    ["Help", [["emergency", "Emergency numbers", "Health centre, ambulance, helplines", "people"]]],
     ["Requests", [s?.profile?.hostel || !s ? ["hostel", "Hostel", "Leave, night slips, mess", "vtop"] : null, ["bonafide", "Bonafide", "Apply for a certificate", "vtop"], ["feedback", "Course feedback", "To your teachers, any time", "vtop"], ["paperseeing", "Paper seeing", "Or re-evaluation, after results", "vtop"]].filter(Boolean)],
     ["Records", [["grades", "Semester GPA", "Each term's results", "exams"], ["curriculum", "Curriculum", "Credits and syllabus PDFs", "classes"], ["allocation", "Course allocation", "Next semester's classes", "classes"], ["activities", "Activities and QCM", "Co-curricular, class meetings", "events"], ["money", "Receipts and dues", "Fees letters, library", "vtop"], ["gate", "Gate log", "Biometric in and out", "vtop"], ["certificates", "Certificates", "graVITas and University Day", "events"], ["rules", "Rules and FAQ", "Regulations, malpractice, answers", "vtop"], ["signins", "Sign-in activity", "Every login, with its IP", "vtop"]]],
-    ["Files", [["search", "Search materials", "Across every course", "assignments"], ["scanner", "Scan", "Pictures of pages into a PDF", "assignments"], ["downloads", "Downloads", `Saved on this ${App.device}`, "assignments"]]],
+    ["Files", [Moodle.state?.available ? ["moodle", "Moodle", "What's due on Moodle", "assignments"] : null, ["search", "Search materials", "Across every course", "assignments"], ["scanner", "Scan", "Pictures of pages into a PDF", "assignments"], ["downloads", "Downloads", `Saved on this ${App.device}`, "assignments"]].filter(Boolean)],
   ];
 }
 
@@ -1111,7 +1120,7 @@ function hubGroups(s) {
 const HUB = [
   ["Study", [["Marks", "academics", { tab: 0 }], ["Assignments", "academics", { tab: 1 }], ["Exam board", "examboard"], ["Grades & CGPA", "academics", { tab: 3 }], ["Materials", "academics", { tab: 4 }], ["Faculty", "academics", { tab: 5 }]]],
   ["Time", [["Week", "week"], ["Curriculum", "curriculum"], ["FFCS", "ffcs"], ["FFCS result", "ffcsresult"], ["Free with friends", "friends"], ["Allocation", "allocation"]]],
-  ["Campus", [["Hostel", "hostel"], ["Mess menu", "mess"], ["Map", "map"], ["Club events", "events"], ["Messages", "messages"], ["Spot-light", "spotlight"], ["Circulars", "circulars"], ["What's open", "windows"], ["Faculty projects", "projects"], ["All clubs", "clubs"], ["Sports and gym", "sports"], ["Faculty reviews", "reviews"], ["Proctor & HOD", "people"]]],
+  ["Campus", [["Hostel", "hostel"], ["Mess menu", "mess"], ["Map", "map"], ["Club events", "events"], ["Messages", "messages"], ["Spot-light", "spotlight"], ["Circulars", "circulars"], ["What's open", "windows"], ["Faculty projects", "projects"], ["All clubs", "clubs"], ["Sports and gym", "sports"], ["Faculty reviews", "reviews"], ["Proctor & HOD", "people"], ["Emergency numbers", "emergency"]]],
   ["Requests & records", [["Bonafide", "bonafide"], ["Course feedback", "feedback"], ["Paper seeing", "paperseeing"], ["Receipts", "money"], ["Gate log", "gate"], ["Certificates", "certificates"], ["Rules and FAQ", "rules"], ["Sign-in activity", "signins"], ["Activities", "activities"], ["Corrections", "corrections"]]],
   ["Yours", [["Course names", "coursenames"], ["Downloads", "downloads"], ["Display card", "displaycard"], ["Settings", "settings"]]],
 ];

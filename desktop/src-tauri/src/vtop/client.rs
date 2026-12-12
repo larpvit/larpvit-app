@@ -19,6 +19,8 @@ use tokio::io::AsyncWriteExt;
 pub const CAMPUSES: &[(&str, &str, Option<&str>)] = &[
     ("vellore", "https://vtop.vit.ac.in/vtop", None),
     ("chennai", "https://vtopcc.vit.ac.in/vtop", Some("https://webopaccc.vit.ac.in")),
+    ("ap", "https://vtop.vitap.ac.in/vtop", None),
+    ("bhopal", "https://vtop.vitbhopal.ac.in/vtop", None),
 ];
 
 /// The campus for [id]; anything unknown is Vellore.
@@ -60,6 +62,13 @@ pub enum VtopError {
     ModelMissing,
     #[error("Couldn't reach VTOP. Check your connection.")]
     Offline,
+    /// VTOP took the password but wants the code it emailed (VIT-AP, now and then).
+    #[error("VTOP emailed you a code to finish signing in.")]
+    OtpRequired,
+    #[error("That isn't the code VTOP sent. Check the latest email and try again.")]
+    OtpWrong,
+    #[error("That code has expired. Ask VTOP for a new one.")]
+    OtpExpired,
     #[error("larpVIT never opens this VTOP page.")]
     Blocked,
 }
@@ -133,6 +142,10 @@ pub struct Vtop {
     pages: Option<std::path::PathBuf>,
     /// The login form's token while a typed-captcha sign-in waits for its answer.
     pending: Option<String>,
+    /// The code page's token while VTOP waits for its emailed code.
+    pending_otp: Option<String>,
+    /// VTOP is waiting on an emailed code: nothing signs in again meanwhile, as that would void it.
+    pub otp_wait: bool,
 }
 
 impl Vtop {
@@ -147,7 +160,7 @@ impl Vtop {
             .read_timeout(std::time::Duration::from_secs(25))
             .build()
             .expect("the HTTP client");
-        Vtop { http, jar, session: None, solver, creds: None, base: base.trim_end_matches('/').to_string(), pages: None, pending: None }
+        Vtop { http, jar, session: None, solver, creds: None, base: base.trim_end_matches('/').to_string(), pages: None, pending: None, pending_otp: None, otp_wait: false }
     }
 
     pub fn set_page_folder(&mut self, folder: Option<std::path::PathBuf>) {
@@ -169,6 +182,10 @@ impl Vtop {
 
     pub fn set_credentials(&mut self, username: String, password: String) {
         self.creds = Some((username, password));
+    }
+
+    pub fn credentials(&self) -> Option<(String, String)> {
+        self.creds.clone()
     }
 
     pub fn has_session(&self) -> bool {
@@ -198,6 +215,7 @@ impl Vtop {
     pub fn clear(&mut self) {
         self.session = None;
         self.pending = None;
+        self.pending_otp = None;
         if let Ok(mut jar) = self.jar.lock() {
             jar.clear();
         }
@@ -266,6 +284,7 @@ impl Vtop {
                     return Ok(());
                 }
                 p::LoginOutcome::BadCredentials => return Err(VtopError::BadCredentials),
+                p::LoginOutcome::OtpRequired => return Err(self.wait_for_code(&html, &page.csrf)),
                 _ => {
                     page = match p::login_page(&html) {
                         Ok(again) => again,
@@ -315,6 +334,10 @@ impl Vtop {
                 Ok(())
             }
             p::LoginOutcome::BadCredentials => Err(VtopError::BadCredentials),
+            p::LoginOutcome::OtpRequired => {
+                let csrf = self.pending.clone().unwrap_or_default();
+                Err(self.wait_for_code(&html, &csrf))
+            }
             _ => {
                 self.pending = p::login_page(&html).ok().map(|again| again.csrf);
                 Err(VtopError::WrongCaptcha)
@@ -322,10 +345,72 @@ impl Vtop {
         }
     }
 
-    /// Signs in with the saved credentials.
+    /// Signs in with the saved credentials, but never while VTOP waits on an emailed code.
     pub async fn login_saved(&mut self) -> Res<()> {
+        if self.otp_wait {
+            return Err(VtopError::OtpRequired);
+        }
         let (u, pw) = self.creds.clone().ok_or(VtopError::SessionExpired)?;
         self.login(&u, &pw).await
+    }
+
+    /// Stops a sign-in at VTOP's code form: another sign-in would mail a new code and void this one.
+    fn wait_for_code(&mut self, html: &str, fallback: &str) -> VtopError {
+        self.pending_otp = Some(p::csrf_of(html).unwrap_or_else(|| fallback.to_string()));
+        self.otp_wait = true;
+        VtopError::OtpRequired
+    }
+
+    pub fn has_pending_code(&self) -> bool {
+        self.pending_otp.is_some()
+    }
+
+    /// Finishes the sign-in VTOP stopped for its emailed code. `POST /validateSecurityOtp` answers
+    /// in JSON (SUCCESS, INVALID, EXPIRED) with where to go next, and that page carries the session.
+    pub async fn submit_login_otp(&mut self, code: &str) -> Res<()> {
+        let csrf = self.pending_otp.clone().ok_or(VtopError::OtpExpired)?;
+        let code: String = code.chars().filter(|c| c.is_ascii_alphanumeric()).collect();
+        let form = reqwest::multipart::Form::new().text("otpCode", code).text("_csrf", csrf);
+        let reply: serde_json::Value = self.code_call("/validateSecurityOtp", form).await?;
+        match reply["status"].as_str().unwrap_or("").to_uppercase().as_str() {
+            "SUCCESS" => {}
+            "INVALID" => return Err(VtopError::OtpWrong),
+            "EXPIRED" => return Err(VtopError::OtpExpired),
+            _ => return Err(VtopError::Unexpected(reply["message"].as_str().unwrap_or("VTOP didn't take the code.").to_string())),
+        }
+        let next = match reply["redirectUrl"].as_str() {
+            Some(u) if u.starts_with("http") => u.to_string(),
+            Some(u) if u.starts_with('/') => {
+                let origin: String = self.base.splitn(4, '/').take(3).collect::<Vec<_>>().join("/");
+                format!("{origin}{u}")
+            }
+            _ => self.url("/content"),
+        };
+        if !next.starts_with(&self.base.splitn(4, '/').take(3).collect::<Vec<_>>().join("/")) {
+            return Err(VtopError::Blocked);
+        }
+        let html = self.http.get(&next).send().await?.text().await?;
+        self.session = Some(p::session(&html).ok_or_else(|| VtopError::Unexpected("The code went through, but couldn't read the session.".into()))?);
+        self.pending_otp = None;
+        self.otp_wait = false;
+        Ok(())
+    }
+
+    /// Asks VTOP to email a new code for the sign-in it's waiting on.
+    pub async fn resend_login_otp(&mut self) -> Res<()> {
+        let csrf = self.pending_otp.clone().ok_or(VtopError::OtpExpired)?;
+        let reply = self.code_call("/resendSecurityOtp", reqwest::multipart::Form::new().text("_csrf", csrf)).await?;
+        if reply["status"].as_str().unwrap_or("").eq_ignore_ascii_case("SUCCESS") {
+            Ok(())
+        } else {
+            Err(VtopError::Unexpected(reply["message"].as_str().unwrap_or("VTOP didn't send a new code.").to_string()))
+        }
+    }
+
+    async fn code_call(&self, path: &str, form: reqwest::multipart::Form) -> Res<serde_json::Value> {
+        check(path)?;
+        let text = self.http.post(self.url(path)).multipart(form).header(REFERER, self.url("/login")).header("X-Requested-With", "XMLHttpRequest").send().await?.text().await?;
+        Ok(serde_json::from_str(&text).unwrap_or(serde_json::Value::Null))
     }
 
     pub async fn logout(&mut self) {
@@ -490,7 +575,13 @@ impl Vtop {
     }
 
     pub async fn timetable(&mut self, sem: &str) -> Res<Vec<TimetableCourse>> {
-        Ok(p::timetable(&self.authed("/processViewTimeTable", &[("semesterSubId", sem)]).await?))
+        Ok(self.timetable_with_grid(sem).await?.0)
+    }
+
+    /// The courses, and the slot grid under them as [p::slot_grid] lines (empty without one).
+    pub async fn timetable_with_grid(&mut self, sem: &str) -> Res<(Vec<TimetableCourse>, String)> {
+        let html = self.authed("/processViewTimeTable", &[("semesterSubId", sem)]).await?;
+        Ok((p::timetable(&html), p::slot_grid(&html)))
     }
 
     pub async fn marks(&mut self, sem: &str) -> Res<Vec<CourseMarks>> {
@@ -1096,5 +1187,75 @@ impl Vtop {
         let body = reqwest::multipart::Form::new().text("authorizedID", s.authorized_id.clone()).text("complaintData", words.to_string()).part("complaintFile", part).text("_csrf", s.csrf.clone());
         let (html, _, _) = self.multipart("/hostels/messComplaint/save", body, Some(consent)).await?;
         Ok(forms::reply(&html))
+    }
+}
+
+#[cfg(test)]
+mod code_tests {
+    //! VIT-AP's emailed sign-in code against a scripted VTOP on localhost only; never the real one.
+    use super::*;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    static LOGIN_POSTS: AtomicUsize = AtomicUsize::new(0);
+
+    async fn serve() -> String {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            loop {
+                let Ok((mut sock, _)) = listener.accept().await else { return };
+                tokio::spawn(async move {
+                    let mut buf = vec![0u8; 65536];
+                    let mut got = 0;
+                    // Read the head, then as much body as Content-Length says.
+                    loop {
+                        let n = sock.read(&mut buf[got..]).await.unwrap_or(0);
+                        if n == 0 { break; }
+                        got += n;
+                        let text = String::from_utf8_lossy(&buf[..got]).to_string();
+                        if let Some(end) = text.find("\r\n\r\n") {
+                            let len = text.lines().find_map(|l| l.to_lowercase().strip_prefix("content-length:").map(|v| v.trim().parse::<usize>().unwrap_or(0))).unwrap_or(0);
+                            if got >= end + 4 + len { break; }
+                        }
+                    }
+                    let req = String::from_utf8_lossy(&buf[..got]).to_string();
+                    let path = req.split_whitespace().nth(1).unwrap_or("/").to_string();
+                    let (kind, body) = match path.as_str() {
+                        "/vtop/open/page" => ("text/html", r#"<form id="stdForm"><input name="_csrf" value="open-csrf"></form>"#.to_string()),
+                        "/vtop/prelogin/setup" => ("text/html", r#"<form id="vtopLoginForm"><input type="hidden" name="_csrf" value="login-csrf"><div id="captchaBlock"><img src="data:image/png;base64,AAAA"></div></form>"#.to_string()),
+                        "/vtop/login" => {
+                            LOGIN_POSTS.fetch_add(1, Ordering::SeqCst);
+                            ("text/html", r#"<form id="securityOtpForm"><input type="hidden" name="_csrf" value="otp-csrf"></form>"#.to_string())
+                        }
+                        "/vtop/validateSecurityOtp" if req.contains("123456") && req.contains("otp-csrf") => ("application/json", r#"{"status":"SUCCESS","redirectUrl":"/vtop/content"}"#.to_string()),
+                        "/vtop/validateSecurityOtp" => ("application/json", r#"{"status":"INVALID"}"#.to_string()),
+                        "/vtop/resendSecurityOtp" => ("application/json", r#"{"status":"SUCCESS"}"#.to_string()),
+                        "/vtop/content" => ("text/html", r#"<input type="hidden" id="authorizedIDX" value="REGNO"><input name="_csrf" value="content-csrf">"#.to_string()),
+                        _ => ("text/plain", String::new()),
+                    };
+                    let head = format!("HTTP/1.1 200 OK\r\nContent-Type: {kind}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len());
+                    let _ = sock.write_all(head.as_bytes()).await;
+                    let _ = sock.write_all(body.as_bytes()).await;
+                });
+            }
+        });
+        format!("http://{addr}/vtop")
+    }
+
+    #[tokio::test]
+    async fn the_code_finishes_the_sign_in_and_nothing_signs_in_again_meanwhile() {
+        let mut v = Vtop::new(None, &serve().await);
+        v.begin_typed_login().await.unwrap();
+        assert!(matches!(v.finish_typed_login("REGNO", "pw", "ABCDEF").await, Err(VtopError::OtpRequired)));
+        assert!(v.otp_wait && v.has_pending_code());
+        let posts = LOGIN_POSTS.load(Ordering::SeqCst);
+        v.set_credentials("REGNO".into(), "pw".into());
+        assert!(matches!(v.login_saved().await, Err(VtopError::OtpRequired)));
+        assert_eq!(LOGIN_POSTS.load(Ordering::SeqCst), posts, "no sign-in while the code is out");
+        assert!(matches!(v.submit_login_otp("111111").await, Err(VtopError::OtpWrong)));
+        v.resend_login_otp().await.unwrap();
+        v.submit_login_otp(" 123 456 ").await.unwrap();
+        assert!(v.has_session() && !v.otp_wait && !v.has_pending_code());
     }
 }

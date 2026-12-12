@@ -119,6 +119,7 @@ internal fun TodayScreen(state: UiState, snapshot: Snapshot) {
         }
         Spacer(Modifier.height(8.dp))
         Mono(today.format(Day) + " · " + shortSemester(snapshot.semester.name).uppercase() + (state.busy?.let { " · Syncing" } ?: ""))
+        if (state.otpWait) OtpPrompt(Modifier.padding(top = 12.dp))
 
         val rows = snapshot.attendance
         val exempt = snapshot.attendanceExempt

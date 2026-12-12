@@ -71,7 +71,8 @@ internal fun FacultyReviewsScreen(route: Route) {
     val book = rememberFacultyBook()
     var query by rememberSaveable { mutableStateOf("") }
     val repo = LocalRepo.current
-    var campus by rememberSaveable { mutableStateOf(repo.state.value.campus.id) }
+    // The reviews are Vellore and Chennai faculty; other campuses start on Vellore.
+    var campus by rememberSaveable { mutableStateOf(repo.state.value.campus.id.takeIf { it == "chennai" } ?: "vellore") }
     RouteScreen(route, "Faculty reviews", "Student ratings from No8AM. Works offline.") {
         SearchField(query, { query = it }, {}, autoFocus = false)
         Spacer(Modifier.height(10.dp))

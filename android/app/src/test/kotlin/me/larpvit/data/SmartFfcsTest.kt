@@ -97,7 +97,35 @@ class SmartFfcsTest {
 
     @Test
     fun theSetupSurvivesSaving() {
-        val s = SmartSetup(listOf(SmartSubject("X", "Data Structures", setOf("ASHA"))), SmartRules(eightAmDays = 1, earliest = 9 * 60, latest = 17 * 60 + 30, shortLunchDays = 2, daysOff = false))
+        val s = SmartSetup(listOf(SmartSubject("X", "Data Structures", setOf("ASHA"))), SmartRules(eightAmDays = 1, earliest = 9 * 60, latest = 17 * 60 + 30, shortLunchDays = 2, daysOff = false, rank = Rank.HalfDays), setOf(7L, 9L))
         assertEquals(s, smartFromJson(smartToJson(s)))
+    }
+
+    @Test
+    fun aPastedListGivesEachCodeOnceWithItsTitle() {
+        val text = "BCSE301L - Software Engineering\t3 0 0 0 3\nBMAT201L, BPHY101P\nRoom2024 is booked\nBCSE301L Software Engineering ETH\nCSE1001 Problem Solving 4"
+        val got = pastedSubjects(text, listOf(SmartSubject("BPHY101P", "Physics Lab")))
+        assertEquals(listOf("BCSE301L" to "Software Engineering", "BMAT201L" to "", "CSE1001" to "Problem Solving"), got.map { it.code to it.title })
+    }
+
+    @Test
+    fun thePresetsRankByWhatTheySay() {
+        // A1 is Monday 8:00 and Wednesday 9:00; A2 is Monday 14:00 and Wednesday 15:00.
+        val options = mapOf("X" to listOf(pick("X", "A1", "ASHA"), pick("X", "A2", "ASHA")))
+        fun first(rank: Rank) = found(findTimetables(listOf(SmartSubject("X", "X")), options, SmartRules(rank = rank))).first().picks.single().slot
+        assertEquals("A1", first(Rank.EarlyFinish))
+        assertEquals("A2", first(Rank.LateStart))
+    }
+
+    @Test
+    fun friendsPullYourClassesToWhenTheyAreBusy() {
+        val options = mapOf("X" to listOf(pick("X", "A1", "ASHA"), pick("X", "A2", "ASHA")))
+        val alone = found(findTimetables(listOf(SmartSubject("X", "X")), options, SmartRules())).first()
+        assertEquals("A2", alone.picks.single().slot)
+        val friend = me.larpvit.vtop.SlotTimes.meetings("A1")
+        val together = found(findTimetables(listOf(SmartSubject("X", "X")), options, SmartRules(), friends = listOf(friend))).first()
+        assertEquals("A1", together.picks.single().slot)
+        assertEquals(0, together.apart)
+        assertTrue(together.together > 0)
     }
 }

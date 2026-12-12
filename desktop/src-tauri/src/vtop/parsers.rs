@@ -82,10 +82,15 @@ pub enum LoginOutcome {
     Success,
     WrongCaptcha,
     BadCredentials,
+    /// VIT-AP's emailed code: the password went through, the sign-in waits on the code.
+    OtpRequired,
     Unknown,
 }
 
 pub fn login_outcome(html: &str, final_url: &str) -> LoginOutcome {
+    if html.to_lowercase().contains("securityotpform") {
+        return LoginOutcome::OtpRequired;
+    }
     if final_url.contains("/vtop/content") || html.to_lowercase().contains("authorizedidx") {
         return LoginOutcome::Success;
     }
@@ -1601,5 +1606,149 @@ pub fn file_name_of(disposition: Option<&str>) -> Option<String> {
         None
     } else {
         Some(base)
+    }
+}
+
+// ---- the slot grid under the timetable ----------------------------------------------------------
+
+/// "08:00", "8.00", "2:00 PM" to minutes; a bare hour before 8 is afternoon.
+pub fn grid_minutes(t: &str) -> Option<u32> {
+    let c = re(r"(?i)^(\d{1,2})[:.](\d{2})\s*([AP]M)?$").captures(t.trim())?;
+    let mut h: u32 = c[1].parse().ok()?;
+    let m: u32 = c[2].parse().ok()?;
+    match c.get(3).map(|x| x.as_str().to_uppercase()) {
+        Some(ap) if ap == "PM" && h < 12 => h += 12,
+        Some(ap) if ap == "AM" && h == 12 => h = 0,
+        None if (1..=7).contains(&h) => h += 12,
+        _ => {}
+    }
+    Some(h * 60 + m)
+}
+
+/// The grid VTOP draws under your timetable (THEORY and LAB rows of start and end times, then
+/// each weekday's slots in the same columns) as `slot_times.txt` lines, lab pairs as `L1+L2`.
+/// Empty without one. It times the classes of a campus with no bundled table (VIT-AP, Bhopal).
+pub fn slot_grid(html: &str) -> String {
+    let d = parse(html);
+    let Some(t) = dall(&d, "table#timeTableStyle").into_iter().next().or_else(|| {
+        dall(&d, "table").into_iter().find(|t| all(*t, "tr").first().map(|r| cells(*r).iter().take(2).map(|c| c.to_uppercase()).collect::<Vec<_>>() == ["THEORY", "START"]).unwrap_or(false))
+    }) else {
+        return String::new();
+    };
+    let rows: Vec<Vec<String>> = all(t, "tr").into_iter().map(cells).collect();
+    grid_lines(&rows)
+}
+
+pub fn grid_lines(rows: &[Vec<String>]) -> String {
+    let start_end = |kind: &str| -> Option<(Vec<String>, Vec<String>)> {
+        let i = rows.iter().position(|r| r.len() > 2 && r[0].eq_ignore_ascii_case(kind) && r[1].eq_ignore_ascii_case("Start"))?;
+        let next = rows.get(i + 1)?;
+        if !next.first().map(|c| c.eq_ignore_ascii_case("End")).unwrap_or(false) {
+            return None;
+        }
+        Some((rows[i][2..].to_vec(), next[1..].to_vec()))
+    };
+    let Some(theory) = start_end("THEORY") else { return String::new() };
+    let lab = start_end("LAB");
+    let days = ["MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN"];
+    let code = re(r"^[A-Z]{1,4}\d{0,3}$");
+    // slot -> [(day, start, end)], in the order first seen.
+    let mut order: Vec<String> = vec![];
+    let mut out: BTreeMap<String, Vec<(u32, u32, u32)>> = BTreeMap::new();
+    let mut labs: BTreeMap<u32, Vec<(String, u32, u32)>> = BTreeMap::new();
+    let add = |cells: &[String], times: &(Vec<String>, Vec<String>), day: u32, is_lab: bool, order: &mut Vec<String>, out: &mut BTreeMap<String, Vec<(u32, u32, u32)>>, labs: &mut BTreeMap<u32, Vec<(String, u32, u32)>>| {
+        for (j, cell) in cells.iter().enumerate() {
+            let slot = cell.split('-').next().unwrap_or("").trim().to_uppercase();
+            if !code.is_match(&slot) || slot == "LUNCH" {
+                continue;
+            }
+            let (Some(a), Some(b)) = (times.0.get(j).and_then(|t| grid_minutes(t)), times.1.get(j).and_then(|t| grid_minutes(t))) else { continue };
+            if b <= a {
+                continue;
+            }
+            let list = out.entry(slot.clone()).or_insert_with(|| {
+                order.push(slot.clone());
+                vec![]
+            });
+            if !list.iter().any(|m| m.0 == day && m.1 == a) {
+                list.push((day, a, b));
+            }
+            if is_lab {
+                labs.entry(day).or_default().push((slot, a, b));
+            }
+        }
+    };
+    for (i, row) in rows.iter().enumerate() {
+        let Some(day) = row.first().and_then(|c| days.iter().position(|d| d.eq_ignore_ascii_case(c))) else { continue };
+        if !row.get(1).map(|c| c.eq_ignore_ascii_case("THEORY")).unwrap_or(false) {
+            continue;
+        }
+        let day = day as u32 + 1;
+        add(&row[2..], &theory, day, false, &mut order, &mut out, &mut labs);
+        if let (Some(lab), Some(next)) = (&lab, rows.get(i + 1)) {
+            if next.first().map(|c| c.eq_ignore_ascii_case("LAB")).unwrap_or(false) {
+                add(&next[1..], lab, day, true, &mut order, &mut out, &mut labs);
+            }
+        }
+    }
+    // A lab is booked in pairs (L1+L2): one meeting from the first's start to the second's end.
+    for (day, list) in &labs {
+        for (slot, a, b) in list {
+            let Some(n) = slot[1..].parse::<u32>().ok().filter(|n| n % 2 == 1) else { continue };
+            let second = format!("L{}", n + 1);
+            if let Some((_, _, end)) = list.iter().find(|(s, start, _)| *s == second && start >= b) {
+                let pair = format!("{slot}+{second}");
+                let e = out.entry(pair.clone()).or_insert_with(|| {
+                    order.push(pair.clone());
+                    vec![]
+                });
+                e.push((*day, *a, *end));
+            }
+        }
+    }
+    order
+        .iter()
+        .map(|slot| {
+            let mut ms = out[slot].clone();
+            ms.sort();
+            format!("{slot} {}", ms.iter().map(|(d, a, b)| format!("{d}:{:02}{:02}-{:02}{:02}", a / 60, a % 60, b / 60, b % 60)).collect::<Vec<_>>().join(" "))
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+#[cfg(test)]
+mod grid_tests {
+    use super::*;
+
+    const GRID: &str = r#"<table id="timeTableStyle">
+        <tr><td>THEORY</td><td>Start</td><td>08:00</td><td>09:00</td><td>09:01</td><td>Lunch</td><td>14:00</td></tr>
+        <tr><td>End</td><td>08:50</td><td>09:50</td><td>09:51</td><td>Lunch</td><td>14:50</td></tr>
+        <tr><td>LAB</td><td>Start</td><td>08:00</td><td>08:50</td><td>08:51</td><td>Lunch</td><td>14:00</td></tr>
+        <tr><td>End</td><td>08:50</td><td>09:40</td><td>09:41</td><td>Lunch</td><td>14:50</td></tr>
+        <tr><td>TUE</td><td>THEORY</td><td>TFF1</td><td>A1-CSE3009-ETH-105-AB-ALL</td><td>-</td><td>Lunch</td><td>F2</td></tr>
+        <tr><td>LAB</td><td>L1-CSE3009-ELA-409-CB-ALL</td><td>L2-CSE3009-ELA-409-CB-ALL</td><td>--</td><td>Lunch</td><td>L31</td></tr>
+        <tr><td>WED</td><td>THEORY</td><td>TGG1</td><td>A1</td><td>-</td><td>Lunch</td><td>D2</td></tr>
+        <tr><td>LAB</td><td>L7</td><td>L8</td><td>--</td><td>Lunch</td><td>L37</td></tr>
+        </table>"#;
+
+    #[test]
+    fn the_grid_gives_each_slot_its_days_and_times() {
+        let out = slot_grid(GRID);
+        let line = |s: &str| out.lines().find(|l| l.split(' ').next() == Some(s)).map(|l| l.splitn(2, ' ').nth(1).unwrap_or("").to_string());
+        assert_eq!(line("A1").as_deref(), Some("2:0900-0950 3:0900-0950"));
+        assert_eq!(line("F2").as_deref(), Some("2:1400-1450"));
+        assert_eq!(line("L1+L2").as_deref(), Some("2:0800-0940"));
+        assert_eq!(line("L7+L8").as_deref(), Some("3:0800-0940"));
+        assert!(!out.contains("LUNCH"));
+        assert_eq!(slot_grid("<table><tr><td>Class Group</td></tr></table>"), "");
+    }
+
+    #[test]
+    fn the_code_form_is_its_own_outcome() {
+        let page = r#"<form id="securityOtpForm"><input name="_csrf" value="otp-csrf"></form>"#;
+        assert_eq!(login_outcome(page, "https://vtop.vitap.ac.in/vtop/login"), LoginOutcome::OtpRequired);
+        assert_eq!(grid_minutes("02:00"), Some(14 * 60));
+        assert_eq!(grid_minutes("08:30"), Some(8 * 60 + 30));
     }
 }

@@ -30,6 +30,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
 import me.larpvit.data.SharedClass
+import me.larpvit.data.blockOf
 import me.larpvit.data.WeekCode
 import me.larpvit.data.clock
 import me.larpvit.data.effectiveCalendar
@@ -76,7 +77,11 @@ internal fun FriendsScreen(route: Route) {
     val mine = s?.timetable.orEmpty().shared()
     val defaultName = s?.profile?.name?.substringBefore(' ')?.lowercase()?.replaceFirstChar { it.uppercase() }.orEmpty()
     val name = state.shareName.ifBlank { defaultName }
-    val code = WeekCode.encode(name.ifBlank { "Friend" }, mine)
+    // Your FFCS plan travels the same way, for friends lining up next semester.
+    val planned = state.plan.second.map { SharedClass(it.slot.replace(" ", "").uppercase(), blockOf(it.venue)) }.distinct()
+    var sharePlan by rememberSaveable { mutableStateOf(false) }
+    val showing = if (sharePlan && planned.isNotEmpty()) planned else mine
+    val code = WeekCode.encode(name.ifBlank { "Friend" }.let { if (showing === planned) "$it · plan" else it }, showing)
 
     RouteScreen(route, "Free time with friends", "Swap weeks by QR code and see when you're all out of class. Only your class slots and blocks are shared, phone to phone.") {
         // Free together first: it's what you come back for.
@@ -151,7 +156,12 @@ internal fun FriendsScreen(route: Route) {
 
         Spacer(Modifier.height(22.dp))
         GroupLabel("Your code")
-        if (mine.isEmpty()) {
+        if (planned.isNotEmpty()) {
+            ChoiceRow(listOf("This semester", "FFCS plan"), if (sharePlan) 1 else 0) { sharePlan = it == 1 }
+            if (sharePlan) InkText("Your FFCS plan's slots, for friends planning next semester with you. It shows to them as \"${name.ifBlank { "Friend" }} · plan\".", style = RisoType.small, modifier = Modifier.padding(top = 6.dp))
+            Spacer(Modifier.height(10.dp))
+        }
+        if (showing.isEmpty()) {
             InkText("Your code shows here once your timetable has synced.", style = RisoType.small)
             return@RouteScreen
         }
@@ -162,7 +172,7 @@ internal fun FriendsScreen(route: Route) {
             QrImage(code, 220.dp, description = "Your week as a QR code, for a friend to scan")
         }
         Spacer(Modifier.height(10.dp))
-        InkText("${mine.size} classes: their slots and blocks, and the name above. Nothing else.", style = RisoType.small)
+        InkText("${showing.size} classes: their slots and blocks, and the name above. Nothing else.", style = RisoType.small)
         Spacer(Modifier.height(10.dp))
         InkButton("Send it as a message", { shareText(context, "My week on larpVIT", "My week on larpVIT, for free time together. Paste this into larpVIT → Free time with friends:\n\n$code") }, quiet = true, fillWidth = true, modifier = Modifier.fillMaxWidth())
     }

@@ -117,10 +117,12 @@ internal fun CampusTab(state: UiState, snapshot: Snapshot) {
         }
         if (snapshot.profile?.hostel != null) {
             Spacer(Modifier.height(8.dp))
-            Tile(Modifier.fillMaxWidth(), onClick = { nav.go(Route.Hostel) }, description = "Hostel: leave, night slip, mess change") {
+            val laundry = me.larpvit.data.Laundry.dayFor(state.alertPrefs, state.campus, snapshot.profile?.hostel, snapshot.profile?.gender.orEmpty())
+                ?.getDisplayName(java.time.format.TextStyle.FULL, java.util.Locale.ENGLISH)
+            Tile(Modifier.fillMaxWidth(), onClick = { nav.go(Route.Hostel) }, description = "Hostel: leave, night slip, mess change" + (laundry?.let { ", laundry on $it" } ?: "")) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Mono("Hostel", color = inks.a)
-                    Words("Leave · night slip · mess change", Modifier.weight(1f), size = 14.sp, medium = true, maxLines = 1)
+                    Words(laundry?.let { "Laundry $it · leave · night slip" } ?: "Leave · night slip · mess change", Modifier.weight(1f), size = 14.sp, medium = true, maxLines = 1)
                     Mono("→")
                 }
             }
@@ -144,6 +146,9 @@ internal fun CampusTab(state: UiState, snapshot: Snapshot) {
         LinkRow("Proctor, HOD, dean", campus.proctor?.name?.let(::titleCase)) { nav.go(Route.People) }
         LinkRow("Faculty projects", snapshot.feeds.projects.size.takeIf { it > 0 }?.let { "$it open" }) { nav.go(Route.Projects) }
         LinkRow("Free with friends", null) { nav.go(Route.Friends) }
+
+        ListHead("04", "Help")
+        LinkRow("Emergency numbers", state.campus.label) { nav.go(Route.Emergency) }
     }
 }
 

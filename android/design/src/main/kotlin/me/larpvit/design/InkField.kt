@@ -45,6 +45,8 @@ fun InkField(
     enabled: Boolean = true,
     keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
     keyboardActions: KeyboardActions = KeyboardActions.Default,
+    /** False for a box that takes pasted lines (up to 8 shown). */
+    singleLine: Boolean = true,
 ) {
     val inks = LocalInks.current
     var focused by remember { mutableStateOf(false) }
@@ -66,7 +68,8 @@ fun InkField(
                 value = value,
                 onValueChange = onValueChange,
                 enabled = enabled,
-                singleLine = true,
+                singleLine = singleLine,
+                maxLines = if (singleLine) 1 else 8,
                 textStyle = RisoType.body.copy(fontSize = 16.sp, color = inks.text),
                 cursorBrush = SolidColor(inks.a),
                 visualTransformation = if (secret && !reveal) PasswordVisualTransformation() else VisualTransformation.None,

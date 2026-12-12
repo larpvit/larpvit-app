@@ -334,7 +334,7 @@ function marksTab(s) {
 function assignmentsTab(s) {
   if (!s.assignments.length) return empty(`No assignments for ${s.semester.name} yet.`);
   const today = Dates.addDays(new Date(), 0);
-  return h("div.stack", null, h("div", null, button("Scan to PDF", () => go("scanner"))), h("div.grid2", null, s.assignments.filter((c) => c.items.length).map((c) => h("div.card.assignments", null,
+  return h("div.stack", null, h("div.row.wrap", null, button("Scan to PDF", () => go("scanner")), moodleLink()), h("div.grid2", null, s.assignments.filter((c) => c.items.length).map((c) => h("div.card.assignments", null,
     h("div.strong", null, c.courseName), small(`${c.courseCode} · ${c.courseType}`),
     c.items.map((a) => {
       const d = Dates.vtop(a.due);

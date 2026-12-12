@@ -447,3 +447,50 @@ internal fun SignInsScreen(route: Route) {
         if (campus.signIns.size > listed.size) InkText("Latest ${listed.size} of ${campus.signIns.size}.", style = RisoType.small, modifier = Modifier.padding(top = 8.dp))
     }
 }
+
+// ---- emergency numbers -----------------------------------------------------------------
+
+/** Who to ring, for your campus and anywhere in India; bundled, so it works with no signal for VTOP. */
+@Composable
+internal fun EmergencyScreen(route: Route) {
+    val state by LocalRepo.current.state.collectAsState()
+    val context = androidx.compose.ui.platform.LocalContext.current
+    RouteScreen(route, "Emergency numbers", "Tap one to dial. They work without larpVIT reaching VTOP.") {
+        @Composable
+        fun Group(label: String, lines: List<me.larpvit.data.Helpline>) {
+            GroupLabel(label)
+            InkCard(Modifier.fillMaxWidth(), kind = Kind.Events, plateOffset = 3.dp) {
+                lines.forEachIndexed { i, h ->
+                    if (i > 0) Rule()
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .then(
+                                if (h.dial == null) Modifier else Modifier.feltClickable(role = androidx.compose.ui.semantics.Role.Button) {
+                                    runCatching {
+                                        context.startActivity(
+                                            android.content.Intent(android.content.Intent.ACTION_DIAL, android.net.Uri.parse("tel:" + h.dial))
+                                                .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK),
+                                        )
+                                    }
+                                },
+                            )
+                            .padding(vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            InkText(h.name, style = RisoType.body.copy(fontWeight = FontWeight.SemiBold))
+                            InkText(h.note, style = RisoType.small)
+                        }
+                        Spacer(Modifier.width(10.dp))
+                        InkChip(h.shown, solid = h.dial != null)
+                    }
+                }
+            }
+        }
+        Group(state.campus.label, me.larpvit.data.Emergency.campus(state.campus))
+        Spacer(Modifier.height(6.dp))
+        Group("Anywhere in India", me.larpvit.data.Emergency.national)
+        InkText("Campus numbers from each campus's website, December 2026. Your warden's number is on your hostel's notice board.", style = RisoType.small, modifier = Modifier.padding(top = 12.dp))
+    }
+}

@@ -82,6 +82,11 @@ impl Store {
         Some((v["u"].as_str()?.to_string(), v["p"].as_str()?.to_string()))
     }
 
+    /// Deletes one stored file (nothing if it isn't there).
+    pub fn remove(&self, name: &str) {
+        let _ = std::fs::remove_file(self.dir.join(name));
+    }
+
     /// Your campus id ("vellore", "chennai"). Plain text: it says which VTOP to use, nothing about you.
     pub fn campus(&self) -> String {
         std::fs::read_to_string(self.dir.join("campus")).map(|s| s.trim().to_string()).unwrap_or_default()

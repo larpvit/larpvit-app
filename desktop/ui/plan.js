@@ -6,6 +6,37 @@
 
 const EIGHT = 8 * 60;
 const AFTERNOON = 14 * 60;
+const NOON = 12 * 60;
+/** The hours free time with friends is counted in. */
+const DAY_FROM = 8 * 60;
+const DAY_TO = 19 * 60 + 30;
+
+/** The ways to rank timetables, as on Android: [id, label, what it means]. */
+const RANKS = [
+  ["balanced", "Balanced", "Days off, little waiting, few 8:00 starts."],
+  ["half", "Half days", "Mornings or afternoons, not both, on as many days as it can."],
+  ["gaps", "Fewest gaps", "Classes back to back, the least waiting between them."],
+  ["early", "Early finish", "Done as early in the day as it can."],
+  ["late", "Late start", "Starting as late in the day as it can."],
+];
+
+/** Course codes in a pasted list, each once, with the title after it on the line when there is one. */
+function pastedSubjects(text, have = []) {
+  const out = new Map();
+  for (const line of (text || "").split(/\r?\n/)) {
+    const found = [...line.matchAll(/\b([A-Za-z]{3,5}\d{3,4}[A-Za-z]?)\b/g)];
+    found.forEach((m, i) => {
+      if (!/^[A-Z]{3}/.test(m[1])) return;
+      const code = m[1].toUpperCase();
+      if (have.some((s) => s.code === code) || out.has(code)) return;
+      const rest = line.slice(m.index + m[0].length, found[i + 1]?.index ?? line.length);
+      const title = found.length > 1 ? "" : (rest.split(/[\t|;]/).find((x) => x.trim()) || "").trim().replace(/^[-–:,.\s]+/, "")
+        .replace(/(\s+\d+(\.\d+)?)+\s*$/, "").replace(/\s+(ETH|ELA|TH|LO|EPJ|PJT|SS|ECA)\s*$/i, "").trim().slice(0, 60);
+      out.set(code, { code, title, faculty: [] });
+    });
+  }
+  return [...out.values()];
+}
 
 function shortLunch(classes) {
   const morning = classes.filter((c) => c[1] <= AFTERNOON).map((c) => c[1]);
@@ -28,11 +59,13 @@ function allocationOptions(table, code, title, slots) {
   }).filter(Boolean);
 }
 
+/** Lower is better. Every term past the days only grows as classes are added, so the search's bound holds. */
 function score(t, rules) {
-  return (rules.daysOff ? -t.daysOff.length * 400 : 0) + (rules.fewGaps ? t.gapMinutes / 5 : 0) + t.eightAmDays * 20 + t.shortLunchDays * 15 + (rules.sameFaculty ? t.splitFaculty * 120 : 0);
+  const rank = { half: t.fullDays * 250, gaps: t.gapMinutes, early: t.lateMinutes / 2, late: t.earlyMinutes / 2 }[rules.rank] || 0;
+  return (rules.daysOff ? -t.daysOff.length * 400 : 0) + (rules.fewGaps ? t.gapMinutes / 5 : 0) + t.eightAmDays * 20 + t.shortLunchDays * 15 + (rules.sameFaculty ? t.splitFaculty * 120 : 0) + rank + t.apart / 3;
 }
 
-function assess(order, picked, rules) {
+function assess(order, picked, rules, friends = []) {
   const picks = [];
   let split = 0;
   const byCode = {};
@@ -54,11 +87,30 @@ function assess(order, picked, rules) {
   if (rules.eightAmDays != null && eight > rules.eightAmDays) return null;
   let gaps = 0;
   for (const ms of Object.values(days)) for (let i = 1; i < ms.length; i++) { const g = Math.max(0, ms[i].start - ms[i - 1].end); if (g > 15) gaps += g; }
-  return { picks, daysOff: Object.keys(days).filter((d) => !days[d].length).map(Number), eightAmDays: eight, shortLunchDays: short, gapMinutes: gaps, splitFaculty: split };
+  const classDays = Object.values(days).filter((ms) => ms.length);
+  // Your class minutes that fall where a friend is free, over each friend.
+  let apart = 0;
+  for (const theirs of friends) for (const [d, ms] of Object.entries(days)) for (const m of ms) {
+    apart += m.end - m.start - theirs.filter((o) => o.day === Number(d)).reduce((a, o) => a + Math.max(0, Math.min(m.end, o.end) - Math.max(m.start, o.start)), 0);
+  }
+  let together = 0;
+  if (friends.length) for (const [d, ms] of Object.entries(days)) {
+    const busy = [...ms, ...friends.flat().filter((o) => o.day === Number(d))].map((x) => [Math.max(x.start, DAY_FROM), Math.min(x.end, DAY_TO)]).filter(([a, b]) => a < b).sort((a, b) => a[0] - b[0]);
+    let free = DAY_FROM;
+    for (const [a, b] of busy) { if (a > free) together += a - free; free = Math.max(free, b); }
+    together += Math.max(0, DAY_TO - free);
+  }
+  return {
+    picks, daysOff: Object.keys(days).filter((d) => !days[d].length).map(Number), eightAmDays: eight, shortLunchDays: short, gapMinutes: gaps, splitFaculty: split,
+    fullDays: classDays.filter((ms) => ms.some((m) => m.end <= AFTERNOON) && ms.some((m) => m.start >= AFTERNOON)).length,
+    lateMinutes: classDays.reduce((a, ms) => a + Math.max(0, Math.max(...ms.map((m) => m.end)) - NOON), 0),
+    earlyMinutes: classDays.reduce((a, ms) => a + Math.max(0, NOON - Math.min(...ms.map((m) => m.start))), 0),
+    apart, together,
+  };
 }
 
 /** Tries every clash-free mix of slots, best first; {found, complete} or {missing, relax} when nothing fits. */
-function findTimetables(subjects, options, rules, limit = 10, millis = 3000, explain = true) {
+function findTimetables(subjects, options, rules, limit = 10, millis = 3000, explain = true, friends = []) {
   const parts = [];
   const missing = [];
   for (const s of subjects) {
@@ -96,7 +148,7 @@ function findTimetables(subjects, options, rules, limit = 10, millis = 3000, exp
     if (timedOut) return;
     if ((++nodes & 1023) === 0 && Date.now() > deadline) { timedOut = true; return; }
     if (i === order.length) {
-      const t = assess(order, picked, rules);
+      const t = assess(order, picked, rules, friends);
       if (!t) return;
       best.push(t);
       best.sort((a, b) => score(a, rules) - score(b, rules));
@@ -123,7 +175,7 @@ function findTimetables(subjects, options, rules, limit = 10, millis = 3000, exp
   go(0);
   if (best.length) return { found: best, complete: !timedOut };
   if (!explain) return { missing: [], relax: [] };
-  const works = (s, r) => !!findTimetables(s, options, r, 1, 800, false).found;
+  const works = (s, r) => !!findTimetables(s, options, r, 1, 800, false, friends).found;
   const relax = [
     rules.eightAmDays != null && works(subjects, { ...rules, eightAmDays: null }) && "8:00 starts",
     rules.shortLunchDays != null && works(subjects, { ...rules, shortLunchDays: null }) && "Short lunches",
@@ -152,7 +204,10 @@ function planGrid(picks) {
 
 function screenFfcs() {
   const saved = () => JSON.parse(localStore.get("ffcs", "[]"));
-  const rules = { earliest: EIGHT, latest: null, eightAmDays: null, shortLunchDays: null, daysOff: true, fewGaps: true, sameFaculty: true };
+  const rules = { earliest: EIGHT, latest: null, eightAmDays: null, shortLunchDays: null, daysOff: true, fewGaps: true, sameFaculty: true, rank: "balanced" };
+  // Friends (by id) whose weeks yours should line up with.
+  const withFriends = new Set();
+  const friendWeeks = () => Yours.data.friends.filter((f) => withFriends.has(f.id)).map((f) => (WeekCode.decode(f.week)?.classes || []).flatMap((c) => meetingsOf(c.slot, App.slots)));
   const subjects = [];
   const options = {};
   const chosen = h("div.stack");
@@ -180,7 +235,7 @@ function screenFfcs() {
 
   const search_ = () => {
     if (!subjects.length) { results.replaceChildren(empty("Add a subject first.")); return; }
-    const r = findTimetables(subjects, options, rules);
+    const r = findTimetables(subjects, options, rules, 10, 3000, true, friendWeeks());
     if (!r.found) {
       results.replaceChildren(h("h2", null, "Nothing fits"), ...r.missing.map((m) => small(m)), r.relax.length ? small(`Dropping one of these would give timetables: ${r.relax.join(", ")}.`) : "");
       return;
@@ -196,7 +251,7 @@ function screenFfcs() {
         e.target.textContent = "Saved";
         drawSaved();
       })),
-      small([t.daysOff.length ? `${t.daysOff.length} day${t.daysOff.length > 1 ? "s" : ""} off` : "No day off", `${t.eightAmDays} 8:00 start${t.eightAmDays === 1 ? "" : "s"}`, `${t.shortLunchDays} short lunch${t.shortLunchDays === 1 ? "" : "es"}`, `${Math.round(t.gapMinutes / 60)} h between classes`, t.splitFaculty ? `${t.splitFaculty} split faculty` : null].filter(Boolean).join(" · ")),
+      small([t.daysOff.length ? `${t.daysOff.length} day${t.daysOff.length > 1 ? "s" : ""} off` : "No day off", `${t.eightAmDays} 8:00 start${t.eightAmDays === 1 ? "" : "s"}`, `${t.shortLunchDays} short lunch${t.shortLunchDays === 1 ? "" : "es"}`, `${Math.round(t.gapMinutes / 60)} h between classes`, t.splitFaculty ? `${t.splitFaculty} split faculty` : null, t.together ? `${howLong(t.together)} a week free with friends` : null].filter(Boolean).join(" · ")),
       h("div", { style: { margin: "8px 0" } }, planGrid(t.picks)),
       plainTable({ headers: ["Code", "Slot", "Room", "Faculty"], rows: t.picks.map((p) => [p.code, p.slot, p.venue, titleCase(p.faculty)]) })))));
   };
@@ -211,6 +266,19 @@ function screenFfcs() {
   };
   drawSaved();
 
+  const rankBox = h("div");
+  const drawRank = () => {
+    const i = RANKS.findIndex(([id]) => id === rules.rank);
+    rankBox.replaceChildren(label("Rank by"), h("div", { style: { marginTop: "6px" } }, choiceRow(RANKS.map((r) => r[1]), i, (n) => { rules.rank = RANKS[n][0]; drawRank(); })), small(RANKS[i][2]));
+  };
+  const friendsBox = h("div");
+  const drawFriends = () => {
+    const list = Yours.data.friends;
+    friendsBox.replaceChildren(label("Line up with friends"), list.length
+      ? [h("div.chips", { style: { marginTop: "6px" } }, list.map((f) => h("button.chip", { type: "button", class: withFriends.has(f.id) ? "on" : "", "aria-pressed": withFriends.has(f.id), onclick: () => { if (withFriends.has(f.id)) withFriends.delete(f.id); else withFriends.add(f.id); drawFriends(); } }, f.name))),
+        small("Timetables free when they are rank higher. Use their FFCS plan's code for next semester.")]
+      : small("Add a friend's code under Free time with friends, and timetables free when they are rank higher."));
+  };
   const top = h("div");
   page.append(top, h("div.grid2", { style: { marginTop: "12px" } },
     h("div", null, label("Subjects"), chosen),
@@ -220,8 +288,33 @@ function screenFfcs() {
       rule("8:00 starts, at most", pick([[null, "Don't mind"], [0, "None"], [1, "1 day"], [2, "2 days"], [3, "3 days"]], rules.eightAmDays, (v) => { rules.eightAmDays = v; })),
       rule("Short lunches, at most", pick([[null, "Don't mind"], [0, "None"], [1, "1 day"], [2, "2 days"]], rules.shortLunchDays, (v) => { rules.shortLunchDays = v; })),
       check("daysOff", "Prefer days off"), check("fewGaps", "Prefer less waiting"), check("sameFaculty", "Same faculty for theory and lab"),
+      rankBox,
+      friendsBox,
       button("Find timetables", search_, "solid")))), results, savedBox);
+  drawRank();
+  drawFriends();
 
+  // A pasted list (curriculum, a senior's message): every course code in it, added with its classes.
+  const pasteBox = (note) => {
+    const box = h("textarea.field", { rows: 4, placeholder: "Paste a course list: codes one per line, or any text with them in", "aria-label": "Course list", style: { marginTop: "8px", width: "100%" } });
+    return h("div", null, box, h("div", { style: { marginTop: "6px" } }, button("Add the codes in it", async (e) => {
+      const found = pastedSubjects(box.value, subjects);
+      if (!found.length) { note.textContent = "No course codes in that."; return; }
+      e.target.disabled = true;
+      const failed = [];
+      for (const s of found) {
+        try {
+          const r = await api("section", { name: "allocationClasses", arg: s.code, force: null });
+          options[s.code] = allocationOptions(r.data, s.code, s.title || s.code, App.slots);
+          subjects.push({ ...s, title: s.title || s.code });
+          drawChosen();
+        } catch { failed.push(s.code); }
+      }
+      e.target.disabled = false;
+      box.value = "";
+      note.textContent = failed.length ? `VTOP had no classes for ${failed.join(", ")}.` : `Added ${found.length}.`;
+    })));
+  };
   sectionInto(top, "allocation", (a) => {
     App.allocationSemester = a.semester;
     if (!a.categories.length) return empty("VTOP's course allocation isn't open right now.");
@@ -242,12 +335,27 @@ function screenFfcs() {
         subjects.push({ code, title, faculty: [] });
         drawChosen();
       } catch (e) { note.textContent = e; }
-    }, "solid")), note];
+    }, "solid")), pasteBox(note), note];
   });
   return page;
 }
 
 // ---- plan a leave ------------------------------------------------------------------------------------
+
+/** The first day of each CAT after today, from the calendar or else the exam schedule: [["CAT 1", date], ...]. */
+function catStarts(s, cal, today) {
+  const first = {};
+  const add = (n, d) => { if (d && (!first[n] || d < first[n])) first[n] = d; };
+  for (const d of cal?.days || []) if (/^CAT/i.test(d.type)) add(d.type.endsWith("2") ? "CAT 2" : "CAT 1", d.date);
+  // The exam schedule fills in a CAT the calendar doesn't name, as on Android.
+  const fromCal = { ...first };
+  for (const e of s.exams || []) {
+    const t = (e.type || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+    const n = t === "CAT1" || t === "CATI" ? "CAT 1" : t === "CAT2" || t === "CATII" ? "CAT 2" : null;
+    if (n && !fromCal[n]) add(n, Dates.vtop(e.date));
+  }
+  return ["CAT 1", "CAT 2"].filter((n) => first[n] && first[n] > today).map((n) => [n, first[n]]);
+}
 
 function afterLeave(s, dates, week, cal, at) {
   const today = Dates.addDays(at, 0);
@@ -255,6 +363,7 @@ function afterLeave(s, dates, week, cal, at) {
   const set = new Set(chosen.map(Dates.iso));
   const last = chosen.length ? new Date(Math.max(...chosen)) : null;
   const minute = at.getHours() * 60 + at.getMinutes();
+  const cats = catStarts(s, cal, today);
   return s.attendance.map((row) => {
     const meetings = Object.values(week).flat().filter((x) => x.attendance && Rules.key(x.attendance) === Rules.key(row)).map((x) => x.meeting);
     const end = cal && (Rules.isLab(row.classType) ? cal.lastLab : cal.lastTheory);
@@ -272,7 +381,13 @@ function afterLeave(s, dates, week, cal, at) {
     const remaining = remainingFor(row, week, cal, at);
     const left = remaining == null ? null : Math.max(0, remaining - missed - between);
     const verdict = Rules.exempt(s) ? "Exempt" : !Rules.atRisk(after) ? "Safe" : left == null || Rules.skipTillEnd(after, left) >= 0 ? "Recoverable" : "Out of reach";
-    return { row, missed, between, after, left, verdict };
+    // Up to the evening before each CAT: the picked days missed, every other class attended.
+    const beforeCats = cats.map(([name, start]) => {
+      let went = 0, gone = 0;
+      for (let d = today; d < start; d = Dates.addDays(d, 1)) if (set.has(Dates.iso(d))) gone += counted(d); else went += counted(d);
+      return [name, { ...row, attended: row.attended + went, total: row.total + went + gone }];
+    });
+    return { row, missed, between, after, left, verdict, beforeCats };
   }).sort((a, b) => (a.missed === 0) - (b.missed === 0) || (a.verdict === "Safe") - (b.verdict === "Safe") || Rules.percent(a.after) - Rules.percent(b.after));
 }
 
@@ -283,6 +398,8 @@ function screenLeave(s) {
   const dates = new Set();
   const list = h("div.grid2");
   const picked = h("div.chips", { style: { margin: "8px 0" } });
+  const cats = catStarts(s, cal, Dates.addDays(now, 0));
+  const catsNote = small("");
   const draw = () => {
     picked.replaceChildren(...[...dates].sort().map((d) => h("button.chip.on", { type: "button", title: "Remove", onclick: () => { dates.delete(d); draw(); } }, `${Dates.short(Dates.parse(d))} ×`)));
     const out = dates.size ? afterLeave(s, [...dates], week, cal, now) : [];
@@ -290,8 +407,11 @@ function screenLeave(s) {
       h("div.row", null, h("div.grow", null, h("div.strong", null, x.row.courseName), small(`${Rules.isLab(x.row.classType) ? "Lab" : "Theory"} · misses ${x.missed} · ${x.between} attended before`)),
         h("span.badge", { class: x.verdict === "Out of reach" ? "on" : "" }, x.verdict)),
       h("div.row", { style: { marginTop: "4px" } }, small(`${Rules.shown(x.row)} now`), h("span", null, "→"), h("span.big", { class: Rules.atRisk(x.after) ? "bad" : "" }, `${Rules.shown(x.after)}`), small(`${x.after.attended}/${x.after.total}`)),
-      x.left != null ? small(Rules.hint(x.after, x.left)) : null)));
+      x.left != null ? small(Rules.hint(x.after, x.left)) : null,
+      x.beforeCats.length ? h("div.row", { style: { marginTop: "6px", gap: "14px" } }, x.beforeCats.map(([n, r]) =>
+        h("span.strong.small", { class: Rules.atRisk(r) && !Rules.exempt(s) ? "bad" : "", title: `${r.attended}/${r.total}` }, `Before ${n}  ${Rules.shown(r)}`))) : null)));
     if (!dates.size) list.replaceChildren(empty("Add the days you'd be away."));
+    catsNote.textContent = cats.length ? cats.map(([n, d]) => `${n} starts ${Dates.short(d)}`).join(" · ") + ". Each course shows where it stands the evening before." : "";
   };
   draw();
   const from = h("input.field", { type: "date", min: Dates.iso(now), "aria-label": "From", style: { width: "170px" } });
@@ -303,7 +423,7 @@ function screenLeave(s) {
       if (!a) return;
       for (let d = a; d <= b; d = Dates.addDays(d, 1)) dates.add(Dates.iso(d));
       draw();
-    }, "solid")), picked, list);
+    }, "solid")), picked, catsNote, list);
 }
 
 // ---- CGPA, this semester ----------------------------------------------------------------------------

@@ -50,6 +50,11 @@ data class Snapshot(
     val facultyAt: Long = 0,
     /** Remarks, feedback, events, the proctor's note and registration, from VTOP's home page. */
     val feeds: HomeFeeds = HomeFeeds(),
+    /** The slot grid from your timetable page, as SlotGrid lines: the class times of a campus without a bundled table. */
+    val slotGrid: String = "",
+    /** What's due on your campus Moodle, when you've signed in to it (Chennai's). */
+    val moodle: List<me.larpvit.vtop.MoodleDeadline> = emptyList(),
+    val moodleAt: Long = 0,
 ) {
     /** CGPA ≥ 9 is exempt from the 75% attendance rule. Unknown CGPA (first semester) isn't. */
     val attendanceExempt: Boolean get() = (grades?.cgpa ?: 0.0) >= 9.0
@@ -99,6 +104,12 @@ data class Snapshot(
                 }))
         }))
         put("feeds", feeds.toJson())
+        put("slotGrid", slotGrid)
+        put("moodle", JSONArray(moodle.map {
+            JSONObject().put("id", it.id).put("name", it.name).put("course", it.course).put("due", it.due)
+                .put("url", it.url).put("kind", it.kind).put("action", it.action)
+        }))
+        put("moodleAt", moodleAt)
         profile?.let { p ->
             put("profile", JSONObject().put("name", p.name).put("gender", p.gender).put("photo", p.photo ?: JSONObject.NULL)
                 .put("hostel", p.hostel?.let { h -> JSONObject().put("block", h.block).put("room", h.room).put("bed", h.bed).put("mess", h.mess) } ?: JSONObject.NULL))
@@ -226,6 +237,12 @@ data class Snapshot(
                     )
                 }.orEmpty(),
                 feeds = o.optString("feeds").takeIf { it.isNotEmpty() }?.let(HomeFeeds::fromJson) ?: HomeFeeds(),
+                slotGrid = o.optString("slotGrid"),
+                moodle = o.optJSONArray("moodle")?.objects()?.map {
+                    me.larpvit.vtop.MoodleDeadline(it.getLong("id"), it.getString("name"), it.optString("course"), it.getLong("due"),
+                        it.optString("url"), it.optString("kind"), it.optString("action"))
+                }.orEmpty(),
+                moodleAt = o.optLong("moodleAt"),
                 grades = o.optJSONObject("grades")?.let { g ->
                     GradeHistory(
                         g.num("cgpa"), g.num("earned"),

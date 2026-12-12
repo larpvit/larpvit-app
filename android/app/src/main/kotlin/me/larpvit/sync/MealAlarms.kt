@@ -9,12 +9,13 @@ import android.os.Build
 import me.larpvit.LarpApp
 import me.larpvit.data.Alert
 import me.larpvit.data.AlertChannel
+import me.larpvit.data.Laundry
 import me.larpvit.data.mealReminders
 import java.time.LocalDateTime
 import java.time.ZoneId
 
 /**
- * Meal reminders, the same way as [ClassAlarms]: the next few meals as alarms, set again
+ * Meal and laundry reminders, the same way as [ClassAlarms]: the next few meals as alarms, set again
  * after each one fires, when the bell's choices change and after a reboot. Nothing is
  * fetched; the alarm only posts what the mess's sheet says.
  */
@@ -29,7 +30,13 @@ object MealAlarms {
         val am = context.getSystemService(AlarmManager::class.java) ?: return
         val store = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         repeat(store.getInt("count", 0)) { am.cancel(pending(context, it, null)) }
-        val due = if (st.signedIn && st.alerts) mealReminders(st.alertPrefs, LocalDateTime.now()).take(MAX) else emptyList()
+        val now = LocalDateTime.now()
+        val laundry = if (st.alertPrefs.laundry) {
+            Laundry.reminders(Laundry.dayFor(st.alertPrefs, st.campus, st.snapshot?.profile?.hostel, st.snapshot?.profile?.gender.orEmpty()), now)
+        } else {
+            emptyList()
+        }
+        val due = if (st.signedIn && st.alerts) (mealReminders(st.alertPrefs, now) + laundry).sortedBy { it.at }.take(MAX) else emptyList()
         val exact = Build.VERSION.SDK_INT < 31 || am.canScheduleExactAlarms()
         due.forEachIndexed { i, r ->
             val at = r.at.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()

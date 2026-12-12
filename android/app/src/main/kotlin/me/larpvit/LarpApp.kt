@@ -39,10 +39,10 @@ class LarpApp : Application() {
                 .distinctUntilChanged()
                 .collect { LauncherIcon.apply(this@LarpApp, it) }
         }
-        // Meal reminders follow the bell on the mess menu.
+        // Meal reminders follow the bell on the mess menu, laundry ones the hostel screen.
         repo.scope.launch {
             repo.state
-                .map { s -> listOf(s.signedIn && s.alerts, s.alertPrefs.meals, s.alertPrefs.beforeMeal, s.alertPrefs.mess) }
+                .map { s -> listOf(s.signedIn && s.alerts, s.alertPrefs.meals, s.alertPrefs.beforeMeal, s.alertPrefs.mess, s.alertPrefs.laundry, s.alertPrefs.laundryDay, s.snapshot?.profile?.hostel) }
                 .distinctUntilChanged()
                 .collect { MealAlarms.reschedule(this@LarpApp) }
         }
