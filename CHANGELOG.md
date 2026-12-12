@@ -2,6 +2,14 @@
 
 Downloads are on the [releases page](https://github.com/larpvit/larpvit-app/releases). larpVIT updates itself after the first install.
 
+## 0.6.0 — 2026-12-12
+
+- **Google Play**: a Play build of the Android app, for the closed test. Play does its updates, and its sign-in screen can show made-up sample data without an account. The APK here still updates itself.
+- **AP and Bhopal sign-in** (Android): the screen for VTOP's emailed code no longer closes the app.
+- **Reminders on the minute**: when Android hasn't allowed exact alarms, Notifications says so and opens the switch.
+- **Privacy**: a privacy policy at app.larpvit.me/privacy, linked from About, which also says larpVIT isn't affiliated with VIT.
+- **Android 16**: built for it.
+
 ## 0.5.0 — 2026-12-12
 
 - **VIT-AP and Bhopal**: pick them at sign-in. Class times come from your own timetable page, and VTOP's emailed sign-in code is typed into larpVIT.

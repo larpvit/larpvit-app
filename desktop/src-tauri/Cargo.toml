@@ -1,6 +1,6 @@
 [package]
 name = "larpvit"
-version = "0.5.0"
+version = "0.6.0"
 description = "VTOP, without the waiting"
 edition = "2021"
 license = "Apache-2.0"
