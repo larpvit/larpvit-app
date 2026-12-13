@@ -4,7 +4,7 @@ Keep the paper background, black type, cut corners and halftone illustrations. U
 
 ## Today, Study, Week and Look
 
-- [x] **Today** — Give the next class the full width of a timetable ticket. Put the start time on the left, course and room on the right, and make the room open the map. On a free day, lead with “Tomorrow” or the weekday. Keep attendance visible immediately below.
+- [x] **Today** — Keep the next class beside deadlines and exams below attendance. Tap the room to open the map.
 - [x] **Study → Notes** — When there are no notes, replace the Weeks, Filter and Select controls with a card for the current or next class. Offer “Add a point” and “Scan a page” plus a link to pick another class. Bring the controls back once there's something to organise.
 - [x] **Week → Day** — Connect the times with a thin vertical line. Use a solid dot for the current class and an outlined dot for the next one. Turn long gaps into useful rows like “3h 10 free · Find a friend” that open Free with friends for that interval.
 - [x] **Study → Tasks** — Add a due-date view across courses. Lead with the assignment title, show the course underneath and tuck submitted work under a collapsed heading. Keep the course grouping as an option. Open the due-date view from Today’s due count.

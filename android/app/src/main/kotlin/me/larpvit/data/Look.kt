@@ -8,11 +8,10 @@ import kotlinx.serialization.json.Json
 
 /** The blocks Home is made of, in the order they print by default. Each can move or hide. */
 enum class HomeBlock(val id: String, val title: String) {
-    Tiles("tiles", "Class ticket"),
     Attendance("attendance", "Picture and attendance"),
     Courses("courses", "Courses"),
-    Deadlines("deadlines", "Due dates and exams"),
-    Next("next", "Following class"),
+    Tiles("tiles", "Now, due, exams"),
+    Next("next", "Next class"),
     Pinned("pinned", "Pinned"),
     ;
 
@@ -75,16 +74,11 @@ data class Look(
 
         fun fromJson(s: String?): Look {
             val saved = s?.let { runCatching { LookJson.decodeFromString(serializer(), it) }.getOrNull() } ?: return Look()
-            // Older customised layouts kept the ticket and deadlines together.
-            val ticket = HomeBlock.Tiles.id
-            val due = HomeBlock.Deadlines.id
-            if (due in saved.home) {
-                // Old default layouts omitted the home key even when the combined tile was hidden.
-                return if (ticket in saved.hidden && s?.contains("\"home\"") == false) saved.copy(hidden = saved.hidden + due) else saved
-            }
-            val order = saved.home.toMutableList()
-            order.add(order.indexOf(ticket) + 1, due)
-            return saved.copy(home = order, hidden = if (ticket in saved.hidden) saved.hidden + due else saved.hidden)
+            // 0.7.0 split the class and deadline tiles and moved the class above attendance.
+            if ("deadlines" !in saved.home) return saved
+            val splitDefault = listOf("tiles", "attendance", "courses", "deadlines", "next", "pinned")
+            val order = if (saved.home == splitDefault) Look().home else saved.home - "deadlines"
+            return saved.copy(home = order, hidden = saved.hidden - "deadlines")
         }
     }
 }

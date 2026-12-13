@@ -1,6 +1,5 @@
 package me.larpvit.ui
 
-import androidx.compose.foundation.layout.width
 import me.larpvit.ui.map.showOnMap
 import me.larpvit.data.hint
 import me.larpvit.data.remainingFor
@@ -143,11 +142,7 @@ internal fun TodayScreen(state: UiState, snapshot: Snapshot) {
                 }
                 HomeBlock.Tiles -> {
                     Spacer(Modifier.height(if (first) 14.dp else 10.dp))
-                    ClassTicket(plan, today, accentNow = risk == null || HomeBlock.Attendance.id in look.hidden, hold = hold)
-                }
-                HomeBlock.Deadlines -> {
-                    Spacer(Modifier.height(12.dp))
-                    DeadlineTiles(snapshot, today, hold)
+                    DayTiles(snapshot, plan, today, accentNow = risk == null || HomeBlock.Attendance.id in look.hidden, hold = hold)
                 }
                 HomeBlock.Next -> NextRow(plan, today, hold)
                 HomeBlock.Pinned -> {
@@ -258,52 +253,9 @@ private fun CourseChips(state: UiState, snapshot: Snapshot, exempt: Boolean, hol
     }
 }
 
-/** The current or next class, with separate links to its notes and room. */
+/** The class that's on (or next), what's due this week, and days to the next exam. */
 @Composable
-private fun ClassTicket(plan: me.larpvit.data.TodayPlan, today: LocalDate, accentNow: Boolean, hold: () -> Unit) {
-    val repo = LocalRepo.current
-    val nav = LocalNav.current
-    val inks = LocalInks.current
-    val slot = plan.now ?: plan.next
-    val on = plan.now != null
-    val label = when {
-        on -> "Now"
-        slot == null -> "Free"
-        plan.nextInDays == 0 -> "Next"
-        plan.nextInDays == 1 -> "Tomorrow"
-        else -> plan.nextDate?.format(DateTimeFormatter.ofPattern("EEE", Locale.ENGLISH)) ?: "Next"
-    }
-    val date = if (on || plan.nextInDays == 0) today else plan.nextDate ?: today
-    Tile(
-        Modifier.fillMaxWidth(),
-        fill = if (accentNow) inks.a else inks.raised,
-        onClick = { slot?.let { nav.go(Route.ClassPage(it.course.courseCode, date.toString(), it.meeting.start)) } ?: nav.tab(Tab.Week) },
-        onLongClick = hold,
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-            Column {
-                Mono(label, color = if (accentNow) inks.on else inks.a)
-                Figure(slot?.let { clock(it.meeting.start) } ?: "—", 32.sp)
-                if (slot != null) Caption("Ends " + clock(slot.meeting.end))
-            }
-            Box(Modifier.width(1.dp).height(68.dp).background(if (accentNow) inks.on else inks.rule))
-            Column(Modifier.weight(1f)) {
-                Words(slot?.course?.courseName ?: "No upcoming classes",
-                    size = 18.sp, bold = true, maxLines = 3)
-                if (slot != null && slot.course.venue.isNotBlank()) {
-                    val map = repo.state.value.campus.hasMap
-                    Words(slot.course.venue + if (map) " ↗" else "",
-                        Modifier.then(if (map) Modifier.feltClickable(role = androidx.compose.ui.semantics.Role.Button) {
-                            nav.showOnMap(repo, slot.course.venue)
-                        } else Modifier).padding(vertical = 8.dp), size = 14.sp, medium = true)
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun DeadlineTiles(snapshot: Snapshot, today: LocalDate, hold: () -> Unit) {
+private fun DayTiles(snapshot: Snapshot, plan: me.larpvit.data.TodayPlan, today: LocalDate, accentNow: Boolean, hold: () -> Unit) {
     val repo = LocalRepo.current
     val nav = LocalNav.current
     val inks = LocalInks.current
@@ -317,34 +269,68 @@ private fun DeadlineTiles(snapshot: Snapshot, today: LocalDate, hold: () -> Unit
     }
     val stack = isLargeText()
     Split(stack) {
-        Tile(
-            Modifier.share(1f),
-            onClick = {
-                repo.academicsFocus.value = StudyTab.Tasks
-                nav.tab(Tab.Study)
-            },
-            onLongClick = hold,
-            description = "$due due this week. Opens tasks.",
-            contentPadding = androidx.compose.foundation.layout.PaddingValues(10.dp),
-        ) {
-            Figure(due.toString(), 28.sp, color = if (due == 0) inks.muted else inks.text)
-            Spacer(Modifier.height(4.dp))
-            Mono("Due this week")
+        val slot = plan.now ?: plan.next
+        val on = plan.now != null
+        val label = when {
+            on -> "Now"
+            slot == null -> "Free"
+            plan.nextInDays == 0 -> "Next"
+            plan.nextInDays == 1 -> "Tomorrow"
+            else -> plan.nextDate?.format(DateTimeFormatter.ofPattern("EEE", Locale.ENGLISH)) ?: "Next"
         }
-        val days = exam?.let { ChronoUnit.DAYS.between(today, it.second) }
+        val date = if (on || plan.nextInDays == 0) today else plan.nextDate ?: today
         Tile(
-            Modifier.share(1f), dots = inks.second, dotsAlpha = 0.7f,
-            onClick = {
-                repo.academicsFocus.value = StudyTab.Exams
-                nav.tab(Tab.Study)
-            },
+            Modifier.share(1.3f).defaultMinSize(minHeight = 118.dp),
+            fill = if (accentNow) inks.a else inks.raised,
+            onClick = { slot?.let { nav.go(Route.ClassPage(it.course.courseCode, date.toString(), it.meeting.start)) } ?: nav.tab(Tab.Week) },
             onLongClick = hold,
-            description = exam?.let { "${it.first.type.ifBlank { "Exam" }} in $days days. Opens exams." } ?: "No exams scheduled.",
-            contentPadding = androidx.compose.foundation.layout.PaddingValues(10.dp),
+            description = slot?.let { "$label: ${it.course.courseName} at ${clock(it.meeting.start)} in ${it.course.venue}. Opens the class." } ?: "No classes coming up.",
         ) {
-            Figure(if (days != null) "${days}d" else "—", 28.sp, color = if (days == null) inks.muted else inks.text)
+            val venue = slot?.course?.venue.orEmpty()
+            val map = venue.isNotBlank() && repo.state.value.campus.hasMap
+            Mono(label + if (venue.isBlank()) "" else " · $venue" + if (map) " ↗" else "",
+                Modifier.then(if (map) Modifier.feltClickable(role = androidx.compose.ui.semantics.Role.Button, onClickLabel = "Show room on map") {
+                    nav.showOnMap(repo, venue)
+                } else Modifier), color = if (accentNow) inks.on else inks.a, maxLines = 2)
+            Spacer(Modifier.height(10.dp))
+            Figure(slot?.let { clock(it.meeting.start) } ?: "—", 34.sp)
             Spacer(Modifier.height(4.dp))
-            Mono(exam?.let { "To ${it.first.type.ifBlank { "exam" }}" } ?: "No exams")
+            Words(slot?.course?.courseName ?: "Nothing on", size = 15.sp, bold = true, maxLines = 2)
+            if (slot != null) {
+                Spacer(Modifier.height(2.dp))
+                Caption((if (slot.isLab) "Lab" else "Theory") + " · ends " + clock(slot.meeting.end), maxLines = 1)
+            }
+        }
+        Column(Modifier.share(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Tile(
+                Modifier.fillMaxWidth().then(if (stack) Modifier else Modifier.weight(1f)),
+                onClick = {
+                    repo.academicsFocus.value = StudyTab.Tasks
+                    nav.tab(Tab.Study)
+                },
+                onLongClick = hold,
+                description = "$due due this week. Opens tasks.",
+                contentPadding = androidx.compose.foundation.layout.PaddingValues(10.dp),
+            ) {
+                Figure(due.toString(), 28.sp, color = if (due == 0) inks.muted else inks.text)
+                Spacer(Modifier.height(4.dp))
+                Mono("Due this week")
+            }
+            val days = exam?.let { ChronoUnit.DAYS.between(today, it.second) }
+            Tile(
+                Modifier.fillMaxWidth().then(if (stack) Modifier else Modifier.weight(1f)), dots = inks.second, dotsAlpha = 0.7f,
+                onClick = {
+                    repo.academicsFocus.value = StudyTab.Exams
+                    nav.tab(Tab.Study)
+                },
+                onLongClick = hold,
+                description = exam?.let { "${it.first.type.ifBlank { "Exam" }} in $days days. Opens exams." } ?: "No exams scheduled.",
+                contentPadding = androidx.compose.foundation.layout.PaddingValues(10.dp),
+            ) {
+                Figure(if (days != null) "${days}d" else "—", 28.sp, color = if (days == null) inks.muted else inks.text)
+                Spacer(Modifier.height(4.dp))
+                Mono(exam?.let { "To ${it.first.type.ifBlank { "exam" }}" } ?: "No exams")
+            }
         }
     }
 }

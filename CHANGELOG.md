@@ -2,6 +2,10 @@
 
 Downloads are on the [releases page](https://github.com/larpvit/larpvit-app/releases). larpVIT updates itself after the first install.
 
+## 0.7.1 — 2026-12-13
+
+- **Today** on Android restores the compact layout. Attendance and course percentages come first by default. The current or next class sits beside deadlines and exams again. Tap the room to open the map.
+
 ## 0.7.0 — 2026-12-13
 
 - **Today and Week** on Android put the next class, room map, free periods and attendance warnings within reach. Tap a timetable block for details or a gap to check when friends are free.

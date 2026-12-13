@@ -25,13 +25,13 @@ class PlanningTest {
     )
 
     @Test
-    fun classTicketAndDeadlinesPreserveOldCustomLayouts() {
-        val old = Look.fromJson("""{"home":["attendance","pinned","tiles","courses","next"]}""")
-        org.junit.Assert.assertEquals(listOf("attendance", "pinned", "tiles", "deadlines", "courses", "next"), old.blocks.map { it.id })
-        val hidden = Look.fromJson("""{"hidden":["tiles"]}""")
-        org.junit.Assert.assertFalse(HomeBlock.Deadlines in hidden.blocks)
-        val independent = Look(hidden = setOf("tiles"))
-        org.junit.Assert.assertEquals(independent, Look.fromJson(independent.toJson()))
+    fun compactHomeRestoresTheDefaultAndKeepsCustomOrder() {
+        val split = Look.fromJson("""{"home":["tiles","attendance","courses","deadlines","next","pinned"]}""")
+        org.junit.Assert.assertEquals(listOf("attendance", "courses", "tiles", "next", "pinned"), split.home)
+        val custom = Look.fromJson("""{"home":["attendance","pinned","tiles","deadlines","courses","next"],"hidden":["tiles","deadlines"]}""")
+        org.junit.Assert.assertEquals(listOf("attendance", "pinned", "tiles", "courses", "next"), custom.home)
+        org.junit.Assert.assertEquals(setOf("tiles"), custom.hidden)
+        org.junit.Assert.assertEquals(custom, Look.fromJson(custom.toJson()))
     }
 
     @Test
