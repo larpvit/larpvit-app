@@ -2,6 +2,12 @@
 
 Downloads are on the [releases page](https://github.com/larpvit/larpvit-app/releases). larpVIT updates itself after the first install.
 
+## 0.6.2 — 2026-12-13
+
+- **Campus map** (Android) now skips outdated frames while you move. Dragging stops automatic camera moves, and zooming in flat view keeps the point under your fingers in place.
+- **Map details** stay in place as you zoom and rotate on Android. The campus boundary is now a solid line on Android and desktop.
+- **Credits** in Settings now holds the link to Jeman, who created the original campus map.
+
 ## 0.6.1 — 2026-12-12
 
 - **Assignments**: question papers and your submissions download again; VTOP was sending empty files.
