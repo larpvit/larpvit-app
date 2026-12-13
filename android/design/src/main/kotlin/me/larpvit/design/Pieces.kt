@@ -467,47 +467,6 @@ fun AttendanceStrip(present: List<Boolean>, modifier: Modifier = Modifier) {
     }
 }
 
-/** A bottom-tab entry. */
-data class NavItem(val label: String, val icon: RisoIcon)
-
-/**
- * The five tabs: icon over label, equal widths, a hairline on top. The open tab's label is
- * in the text ink and its icon in the accent; the rest are muted.
- */
-@Composable
-fun RisoNavBar(items: List<NavItem>, selected: Int, onSelect: (Int) -> Unit, modifier: Modifier = Modifier) {
-    val inks = LocalInks.current
-    val haptics = rememberHaptics()
-    Row(
-        modifier
-            .fillMaxWidth()
-            .background(inks.paper)
-            .drawBehind { drawRect(inks.rule, size = Size(size.width, 1.dp.toPx())) }
-            .padding(start = 6.dp, end = 6.dp, bottom = 10.dp),
-    ) {
-        items.forEachIndexed { i, item ->
-            val on = i == selected
-            val label by animateColorAsState(if (on) inks.text else inks.muted, label = "tabText")
-            val icon by animateColorAsState(if (on) inks.a else inks.muted, label = "tabIcon")
-            Column(
-                Modifier
-                    .weight(1f)
-                    .selectable(on, interactionSource = remember { MutableInteractionSource() }, indication = null, role = Role.Tab) { haptics.tick(); onSelect(i) }
-                    .padding(top = 8.dp, bottom = 4.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(3.dp),
-            ) {
-                IconGlyph(item.icon, icon)
-                // Five labels share the width: past 130 % they stop growing, so they never run together.
-                val d = androidx.compose.ui.platform.LocalDensity.current
-                CompositionLocalProvider(androidx.compose.ui.platform.LocalDensity provides Density(d.density, minOf(d.fontScale, 1.3f))) {
-                    BasicText(item.label, style = RisoType.tab.copy(color = label, textAlign = TextAlign.Center), maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
-                }
-            }
-        }
-    }
-}
-
 /** A switch in the Riso grid: a square track, the knob a solid block; on is the accent. */
 @Composable
 fun Toggle(on: Boolean, modifier: Modifier = Modifier) {

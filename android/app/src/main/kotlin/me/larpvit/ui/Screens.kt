@@ -94,7 +94,7 @@ internal fun RouteScreen(
                     .fillMaxSize()
                     .verticalScroll(rememberScrollState())
                     .padding(horizontal = Gutter)
-                    .padding(top = 4.dp, bottom = 28.dp),
+                    .padding(top = 4.dp, bottom = 28.dp + me.larpvit.design.LocalNavBarSpace.current),
             ) {
                 RouteHead(title, subtitle, actions)
                 content()
@@ -120,7 +120,7 @@ internal fun RouteLazyScreen(
         PullBox(refreshing, onRefresh, Modifier.fillMaxSize()) {
             androidx.compose.foundation.lazy.LazyColumn(
                 Modifier.fillMaxSize(),
-                contentPadding = androidx.compose.foundation.layout.PaddingValues(start = Gutter, end = Gutter, top = 4.dp, bottom = 28.dp),
+                contentPadding = androidx.compose.foundation.layout.PaddingValues(start = Gutter, end = Gutter, top = 4.dp, bottom = 28.dp + me.larpvit.design.LocalNavBarSpace.current),
             ) {
                 item(key = "head") { RouteHead(title, subtitle, actions) }
                 content()

@@ -117,6 +117,10 @@ internal fun LookScreen(route: Route) {
         Mono("Opens on")
         Spacer(Modifier.height(8.dp))
         Segments(listOf("Today", "Week"), if (look.start == Tab.Week) 1 else 0, { repo.updateLook { l -> l.copy(start = if (it == 1) Tab.Week else Tab.Today) } })
+        Spacer(Modifier.height(16.dp))
+        Mono("Tab bar")
+        Spacer(Modifier.height(8.dp))
+        Segments(listOf("Cut", "Inked"), if (look.inkedBar) 1 else 0, { repo.updateLook { l -> l.copy(inkedBar = it == 1) } })
 
         ListHead(null, "Ease")
         Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {

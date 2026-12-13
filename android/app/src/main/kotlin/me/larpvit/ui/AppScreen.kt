@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.width
@@ -160,7 +161,6 @@ private fun Main(state: UiState, repo: Repo, tabState: MutableIntState, stack: S
     var tab by tabState
     val nav = remember(stack) { Nav(stack) { tab = it } }
     val motion = rememberMotionEnabled()
-    val haptics = rememberHaptics()
     // Each tab keeps its scroll and segment state while a screen is on top of it.
     val holder = rememberSaveableStateHolder()
     // Once, after the first data is on screen: notifications, background sync, course names.
@@ -179,7 +179,10 @@ private fun Main(state: UiState, repo: Repo, tabState: MutableIntState, stack: S
         if (stack.isNotEmpty()) nav.back() else tab = state.look.start
     }
 
-    CompositionLocalProvider(LocalNav provides nav, LocalRepo provides repo) {
+    // The tab bar floats over the screens; they scroll their last rows clear of it.
+    val barSpace = me.larpvit.design.NavBarHeight + me.larpvit.design.NavBarGap +
+        androidx.compose.foundation.layout.WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    CompositionLocalProvider(LocalNav provides nav, LocalRepo provides repo, me.larpvit.design.LocalNavBarSpace provides barSpace) {
         Box(Modifier.fillMaxSize()) {
             Column(Modifier.fillMaxSize()) {
                 AnimatedVisibility(state.error != null) {
@@ -188,7 +191,7 @@ private fun Main(state: UiState, repo: Repo, tabState: MutableIntState, stack: S
                 Box(Modifier.weight(1f)) {
                     val snapshot = state.snapshot
                     if (snapshot == null) {
-                        FirstSync(state.busy)
+                        Box(Modifier.padding(bottom = barSpace)) { FirstSync(state.busy) }
                     } else {
                         SharedTransitionLayout {
                             AnimatedContent(
@@ -205,20 +208,27 @@ private fun Main(state: UiState, repo: Repo, tabState: MutableIntState, stack: S
                                         holder.SaveableStateProvider("tabs") { TabHost(tab, state, snapshot, repo, motion, holder) }
                                     } else {
                                         holder.SaveableStateProvider(route.id) {
-                                            Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.statusBars)) { RouteHost(route) }
+                                            // The few screens with their own layout (no shared scroll) stop above the bar.
+                                            val own = route is Route.ClassPage || route is Route.Floor || route is Route.PdfView || route == Route.Map
+                                            Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.statusBars).padding(bottom = if (own) barSpace else 0.dp)) { RouteHost(route) }
                                         }
                                     }
                                 }
                             }
                         }
                     }
-                    if (stack.isEmpty()) UpdateCard(Modifier.align(Alignment.BottomCenter))
+                    if (stack.isEmpty()) UpdateCard(Modifier.align(Alignment.BottomCenter).padding(bottom = barSpace))
                 }
-                RisoNavBar(Tabs, tab, {
-                    if (it != tab || stack.isNotEmpty()) haptics.tick()
-                    nav.tab(it)
-                }, Modifier.windowInsetsPadding(WindowInsets.navigationBars))
             }
+            // The bar ticks on its own taps.
+            RisoNavBar(
+                Tabs, tab, { nav.tab(it) },
+                Modifier
+                    .align(Alignment.BottomCenter)
+                    .windowInsetsPadding(WindowInsets.navigationBars)
+                    .padding(start = 12.dp, end = 12.dp, bottom = me.larpvit.design.NavBarGap),
+                inked = state.look.inkedBar,
+            )
             // The scanner covers everything, bars included, while it's open.
             ScannerHost()
             if (setup && state.snapshot != null) {
@@ -477,7 +487,7 @@ internal fun TabColumn(content: @Composable ColumnScope.() -> Unit) {
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
             .padding(horizontal = Gutter)
-            .padding(top = 12.dp, bottom = 24.dp),
+            .padding(top = 12.dp, bottom = 24.dp + me.larpvit.design.LocalNavBarSpace.current),
         content = content,
     )
 }

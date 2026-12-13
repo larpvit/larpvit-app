@@ -548,7 +548,8 @@ private fun FilterSheet(
                     )
                     // Taps on the sheet's own gaps mustn't reach the scrim under it.
                     .pointerInput(Unit) { detectTapGestures { } }
-                    .padding(start = Gutter, end = Gutter, top = 16.dp, bottom = 14.dp),
+                    // The tab bar floats over the sheet's foot.
+                    .padding(start = Gutter, end = Gutter, top = 16.dp, bottom = 14.dp + me.larpvit.design.LocalNavBarSpace.current),
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.weight(1f)) { Heading("Filter", 24.sp) }
