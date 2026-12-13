@@ -84,6 +84,10 @@ internal fun FriendsScreen(route: Route) {
     val code = WeekCode.encode(name.ifBlank { "Friend" }.let { if (showing === planned) "$it · plan" else it }, showing)
 
     RouteScreen(route, "Free time with friends", "Swap weeks by QR code and see when you're all out of class. Only your class slots and blocks are shared, phone to phone.") {
+        val gap = route as? Route.FreeGap
+        val date = gap?.let { LocalDate.ofEpochDay(it.date) }
+        val order = date?.let { s?.effectiveCalendar()?.timetableDay(it) ?: it.dayOfWeek.value }
+        if (gap != null) GroupLabel("$date · ${clock(gap.start)} – ${clock(gap.end)}")
         // Free together first: it's what you come back for.
         val friends = state.friends
         var chosen by rememberSaveable { mutableStateOf<List<Long>?>(null) }
@@ -105,14 +109,17 @@ internal fun FriendsScreen(route: Route) {
             val people = linkedMapOf<String, List<SharedClass>>("You" to mine).apply { with.forEach { put(it.name, it.classes) } }
             val today = remember { LocalDate.now() }
             val todayOrder = s?.effectiveCalendar()?.timetableDay(today) ?: today.dayOfWeek.value
-            teachingDays(people.values).forEachIndexed { i, day ->
-                val windows = freeTogether(people, day)
+            (order?.let { listOf(it) } ?: teachingDays(people.values)).forEachIndexed { i, day ->
+                val windows = freeTogether(people, day).mapNotNull { w ->
+                    if (gap == null) w else w.copy(start = maxOf(w.start, gap.start), end = minOf(w.end, gap.end))
+                        .takeIf { it.end - it.start >= 30 }
+                }
                 InkCard(Modifier.fillMaxWidth().padding(bottom = 10.dp).printIn(i), kind = Kind.People, plateOffset = 3.dp) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         InkText(DayOfWeek.of(day).getDisplayName(TextStyle.FULL, Locale.ENGLISH), style = RisoType.title, modifier = Modifier.weight(1f))
-                        if (day == todayOrder) InkChip("Today", solid = true)
+                        if (date?.equals(today) ?: (day == todayOrder)) InkChip("Today", solid = true)
                     }
-                    if (windows.isEmpty()) InkText("No time free together between 08:00 and 19:30.", style = RisoType.small, modifier = Modifier.padding(top = 4.dp))
+                    if (windows.isEmpty()) InkText(if (gap != null) "No shared half hour in this gap." else "No time free together between 08:00 and 19:30.", style = RisoType.small, modifier = Modifier.padding(top = 4.dp))
                     windows.forEach { w ->
                         Column(Modifier.padding(top = 8.dp)) {
                             InkText("${clock(w.start)} – ${clock(w.end)} · ${length(w.end - w.start)}", style = RisoType.body.copy(fontWeight = FontWeight.SemiBold))

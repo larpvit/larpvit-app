@@ -2,6 +2,14 @@
 
 Downloads are on the [releases page](https://github.com/larpvit/larpvit-app/releases). larpVIT updates itself after the first install.
 
+## 0.7.0 — 2026-12-13
+
+- **Today and Week** on Android put the next class, room map, free periods and attendance warnings within reach. Tap a timetable block for details or a gap to check when friends are free.
+- **Study** adds shortcuts for your first note or scan, a deadline view for tasks, weighted mark labels, exam seat details and a live CGPA estimate with reset.
+- **Attendance** accounts for the classes left this semester on Today. The leave planner keeps a running summary and compares courses before and after leave.
+- **Personalisation** brings a floating tab bar, Cut and Inked styles, a live preview in Look, and quicker access to your picture and course names. Find shows pinned shortcuts and recent destinations.
+- **Campus** previews messages and upcoming events. The men's hostel Veg and Non-Veg menus for December 2026 are available alongside Special Mess on Android and desktop.
+
 ## 0.6.2 — 2026-12-13
 
 - **Campus map** (Android) now skips outdated frames while you move. Dragging stops automatic camera moves, and zooming in flat view keeps the point under your fingers in place.

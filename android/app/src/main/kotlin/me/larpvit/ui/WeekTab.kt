@@ -86,7 +86,7 @@ internal fun WeekTab(snapshot: Snapshot) {
     val nav = LocalNav.current
     val week = remember(snapshot) { weekOf(snapshot) }
     val calendar = remember(snapshot) { snapshot.effectiveCalendar() }
-    val now = LocalDateTime.now()
+    val now = currentMinute()
     val todayDate = now.toLocalDate()
     val dates = remember(snapshot, todayDate) { weekDates(todayDate) }
     var picked by rememberSaveable { mutableStateOf(todayDate.toString()) }
@@ -190,20 +190,21 @@ internal fun WeekTab(snapshot: Snapshot) {
             Mono(if (snapshot.timetable.isEmpty()) "No timetable yet" else "No classes", Modifier.fillMaxWidth(), align = androidx.compose.ui.text.style.TextAlign.Center)
         }
         val minute = now.hour * 60 + now.minute
+        val upcoming = classes.indexOfFirst { date > todayDate || (date == todayDate && it.meeting.start > minute) }
         classes.forEachIndexed { i, slot ->
             val m = slot.meeting
             val live = date == todayDate && minute >= m.start && minute < m.end
             val done = date.isBefore(todayDate) || (date == todayDate && minute >= m.end)
             val notes = book.count(slot.course.courseCode, date.toString(), m.start)
             ClassRow(
-                slot, live, done, notes, snapshot.attendanceExempt, if (live) m.end - minute else 0,
+                slot, live, done, i == upcoming, notes, snapshot.attendanceExempt, if (live) m.end - minute else 0,
                 onOpen = { nav.go(Route.ClassPage(slot.course.courseCode, date.toString(), m.start)) },
                 onHold = { renaming = slot.course.courseCode },
             )
             // A gap of half an hour or more before the next class.
             classes.getOrNull(i + 1)?.let { next ->
                 val gap = next.meeting.start - m.end
-                if (gap >= 30) FreeRow(m.end, gap)
+                if (gap >= 30) FreeRow(m.end, gap) { nav.go(Route.FreeGap(date.toEpochDay(), m.end, next.meeting.start)) }
             }
         }
     }
@@ -213,15 +214,25 @@ internal fun WeekTab(snapshot: Snapshot) {
 /** One class in the day: struck through when it's over, the accent block while it's on. */
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
-private fun ClassRow(slot: ClassSlot, live: Boolean, done: Boolean, notes: Int, exempt: Boolean, minutesLeft: Int, onOpen: () -> Unit, onHold: () -> Unit) {
+private fun ClassRow(slot: ClassSlot, live: Boolean, done: Boolean, upcoming: Boolean, notes: Int, exempt: Boolean, minutesLeft: Int, onOpen: () -> Unit, onHold: () -> Unit) {
     val inks = LocalInks.current
     val m = slot.meeting
     val type = if (slot.isLab) "Lab" else "Theory"
     val att = slot.attendance
+    val timeWidth = with(androidx.compose.ui.platform.LocalDensity.current) { 17.sp.toDp() * 3.1f }
     val risk = !exempt && att != null && att.atRisk
     Row(
         Modifier
             .fillMaxWidth()
+            .drawBehind {
+                val x = (timeWidth + 9.dp).toPx()
+                drawLine(inks.rule, Offset(x, 0f), Offset(x, size.height), 1.dp.toPx())
+                if (live || upcoming) {
+                    val center = Offset(x, 21.dp.toPx())
+                    drawCircle(inks.a, 5.dp.toPx(), center)
+                    if (!live) drawCircle(inks.paper, 3.dp.toPx(), center)
+                }
+            }
             .feltCombinedClickable(remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null, role = Role.Button, onLongClick = onHold, onClick = onOpen)
             .drawBehind { drawRect(inks.rule, Offset(0f, size.height - 1.dp.toPx()), androidx.compose.ui.geometry.Size(size.width, 1.dp.toPx())) }
             .semantics(mergeDescendants = true) {
@@ -230,9 +241,9 @@ private fun ClassRow(slot: ClassSlot, live: Boolean, done: Boolean, notes: Int, 
                     (att?.let { ", ${it.spoken}" } ?: "") + (if (notes > 0) ", $notes kept" else "")
             }
             .padding(vertical = 12.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        horizontalArrangement = Arrangement.spacedBy(19.dp),
     ) {
-        Column(Modifier.width(48.dp)) {
+        Column(Modifier.width(timeWidth)) {
             Figure(clock(m.start), 17.sp, color = if (live) inks.a else if (done) inks.muted else inks.text)
             Mono(clock(m.end), Modifier.padding(top = 3.dp))
         }
@@ -280,26 +291,31 @@ private fun ClassRow(slot: ClassSlot, live: Boolean, done: Boolean, notes: Int, 
 
 /** A free stretch between classes, on a dashed rule. */
 @Composable
-private fun FreeRow(from: Int, minutes: Int) {
+private fun FreeRow(from: Int, minutes: Int, onFind: () -> Unit) {
+    val timeWidth = with(androidx.compose.ui.platform.LocalDensity.current) { 17.sp.toDp() * 3.1f }
     val inks = LocalInks.current
     Row(
         Modifier
             .fillMaxWidth()
             .drawBehind {
+                val x = (timeWidth + 9.dp).toPx()
+                drawLine(inks.rule, Offset(x, 0f), Offset(x, size.height), 1.dp.toPx())
                 drawLine(inks.rule, Offset(0f, size.height), Offset(size.width, size.height), 1.dp.toPx(), pathEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(8f, 6f)))
             }
-            .padding(vertical = 12.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+            .feltClickable(role = Role.Button, onClick = onFind)
+            .padding(vertical = 14.dp),
+        horizontalArrangement = Arrangement.spacedBy(19.dp),
     ) {
-        Mono(clock(from), Modifier.width(48.dp).padding(top = 1.dp))
-        Mono("Free · " + if (minutes >= 60) "${minutes / 60} h${if (minutes % 60 > 0) " ${minutes % 60}" else ""}" else "$minutes min")
+        Mono(clock(from), Modifier.width(timeWidth).padding(top = 1.dp))
+        val length = if (minutes >= 60) "${minutes / 60}h" + if (minutes % 60 > 0) " ${minutes % 60}m" else "" else "$minutes min"
+        Mono("$length free · Find a friend →", color = inks.a, maxLines = 2)
     }
 }
 
 /**
  * This week's dates side by side, each class a block at its real time; at-risk courses
  * print in ink A. A day on another weekday's order says so under its name ("as Wed").
- * A line marks now in today's column. Tapping a block opens that day.
+ * A line marks now in today's column. Tapping a block shows its room, course and time.
  */
 @Composable
 private fun WeekGrid(
@@ -318,6 +334,16 @@ private fun WeekGrid(
         InkText("No classes this week.")
         return
     }
+    var detail by remember { mutableStateOf<Pair<LocalDate, ClassSlot>?>(null) }
+    detail?.let { (day, slot) ->
+        PaperSheet({ detail = null }) {
+            Figure(slot.course.courseName, 23.sp, maxLines = 3)
+            InkText("$day · ${clock(slot.meeting.start)} – ${clock(slot.meeting.end)}")
+            InkText(slot.course.venue)
+            me.larpvit.design.InkButton("View day", { detail = null; onDay(day.dayOfWeek.value) })
+        }
+    }
+    if (!exempt && all.any { it.attendance?.atRisk == true }) Mono("!  Attendance below 75%", color = inks.a)
     val startH = all.minOf { it.meeting.start } / 60
     val endH = (all.maxOf { it.meeting.end } + 59) / 60
     val hour = 54.dp
@@ -332,7 +358,6 @@ private fun WeekGrid(
             for (h in startH until endH) Box(Modifier.height(hour)) { InkText("%02d".format(h), style = RisoType.small) }
         }
         dates.forEach { date ->
-            val d = date.dayOfWeek.value
             val today = date == todayDate
             Column(Modifier.weight(1f)) {
                 Column(Modifier.fillMaxWidth().height(head), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
@@ -369,11 +394,11 @@ private fun WeekGrid(
                                 .height(hour * ((m.end - m.start) / 60f))
                                 .clip(RoundedCornerShape(4.dp))
                                 .background(if (risk) inks.a else inks.b)
-                                .feltClickable(role = Role.Button) { onDay(d) }
+                                .feltClickable(role = Role.Button) { detail = date to slot }
                                 .padding(3.dp),
                         ) {
                             Column {
-                                BasicText(courseInitials(slot.course.courseName), style = RisoType.small.copy(color = inks.paper, fontSize = 11.sp, fontWeight = FontWeight.SemiBold), maxLines = 1)
+                                BasicText((if (risk) "!" else "") + courseInitials(slot.course.courseName), style = RisoType.small.copy(color = inks.paper, fontSize = 11.sp, fontWeight = FontWeight.SemiBold), maxLines = 1)
                                 BasicText(slot.course.venue, style = RisoType.small.copy(color = inks.paper, fontSize = 9.sp), maxLines = 1)
                             }
                         }

@@ -229,6 +229,9 @@ internal fun ClassPageScreen(route: Route.ClassPage) {
     var arrived by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(Unit) {
         if (!arrived && route.then == "snap") snap()
+        if (!arrived && route.then == "scan") {
+            repo.scanner.open(ScanTarget(spot = ClassSpot(route.code, date, start, "$name ${day.format(DayLong)}")))
+        }
         arrived = true
     }
 

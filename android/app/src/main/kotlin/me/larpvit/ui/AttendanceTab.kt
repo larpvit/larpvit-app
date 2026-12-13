@@ -1,5 +1,6 @@
 package me.larpvit.ui
 
+import me.larpvit.data.summary
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.layout.Arrangement
@@ -58,10 +59,9 @@ import me.larpvit.design.Words
 import me.larpvit.design.rememberHaptics
 import me.larpvit.vtop.AttendanceDay
 import me.larpvit.vtop.AttendanceRow
-import java.time.LocalDateTime
 
 /**
- * Attendance as a numbered index, worst first. Tap a course to open it: the bar against
+ * Attendance by course, worst first. Tap a course to open it: the bar against
  * the 75 line, what to do, the last twelve classes (a missed one is a hollow square), and
  * what missing the next few would leave you on.
  */
@@ -88,7 +88,7 @@ internal fun AttendanceTab(snapshot: Snapshot) {
         }
     }
     val under = all.count { it.atRisk }
-    val now = remember(snapshot.syncedAt) { LocalDateTime.now() }
+    val now = currentMinute()
     val ui by repo.state.collectAsState()
     // Classes you marked as attended or on duty that VTOP hasn't fixed yet: already counted in.
     val marked = remember(ui.corrections, snapshot) { ui.corrections.filter { it.stateIn(snapshot) == me.larpvit.data.CorrectionState.Waiting } }
@@ -113,11 +113,11 @@ internal fun AttendanceTab(snapshot: Snapshot) {
             Spacer(Modifier.height(16.dp))
             Words(if (all.isEmpty()) "Nothing from VTOP for ${snapshot.semester.name} yet." else "None here.", color = inks.muted)
         }
-        rows.forEachIndexed { i, row ->
+        rows.forEach { row ->
             val isOpen = open == row.key
             CourseIndexRow(
-                i + 1, row, isOpen, risky = row.atRisk && !exempt,
-                remaining = if (isOpen) snapshot.remainingFor(row, now) else null,
+                row, isOpen, exempt,
+                remaining = remember(snapshot, row, now) { snapshot.remainingFor(row, now) },
                 history = snapshot.history[row.key].orEmpty(),
                 remark = snapshot.feeds.remarkFor(row)?.takeIf { it.remark.isNotBlank() }?.let { it.remark to it.serious },
                 marked = marked.filter { it.course == row.key }.map { it.date + "|" + it.slot }.toSet(),
@@ -131,10 +131,9 @@ internal fun AttendanceTab(snapshot: Snapshot) {
 
 @Composable
 private fun CourseIndexRow(
-    number: Int,
     row: AttendanceRow,
     open: Boolean,
-    risky: Boolean,
+    exempt: Boolean,
     remaining: Int?,
     history: List<AttendanceDay>,
     remark: Pair<String, Boolean>?,
@@ -143,6 +142,8 @@ private fun CourseIndexRow(
 ) {
     val inks = LocalInks.current
     val nav = LocalNav.current
+    val risky = row.atRisk && !exempt
+    val advice = if (exempt) "Exempt from the 75% rule" else row.hint(remaining)
     val kind = if (isLabType(row.classType)) "Lab" else "Theory"
     var renaming by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
     if (renaming) RenameSheet(row.courseCode) { renaming = false }
@@ -150,31 +151,33 @@ private fun CourseIndexRow(
         RuledRow(
             onClick = onToggle,
             onLongClick = { renaming = true },
-            description = "${row.courseName}, $kind, ${row.spoken}, ${row.attended} of ${row.total}" + (if (marked.isNotEmpty()) ", counting ${marked.size} you marked" else "") + ". ${row.hint()}. ${if (open) "Close" else "Open"}.",
+            description = "${row.courseName}, $kind, ${row.spoken}, ${row.attended} of ${row.total}" + (if (marked.isNotEmpty()) ", counting ${marked.size} you marked" else "") + ". $advice. ${if (open) "Close" else "Open"}.",
         ) {
-            // A gauge in place of a row number: it fills to the percentage, in the accent when at risk.
-            Box(Modifier.padding(end = 14.dp).size(6.dp, 34.dp).background(inks.raised), contentAlignment = Alignment.BottomCenter) {
-                Box(Modifier.fillMaxWidth().fillMaxHeight(row.percent.coerceIn(0, 100) / 100f).background(if (risky) inks.a else inks.text))
-            }
             Column(Modifier.weight(1f)) {
                 Words(row.courseName, size = 16.sp, bold = true, maxLines = 2)
                 Spacer(Modifier.height(2.dp))
                 Caption(
                     "$kind · " + when {
-                        open || risky -> "${row.attended} of ${row.total}"
-                        else -> "can skip ${row.canSkipNow}"
+                        open -> "${row.attended} of ${row.total}"
+                        exempt -> "Exempt"
+                        else -> row.summary(remaining)
                     } + if (marked.isNotEmpty()) " · +${marked.size} marked" else "",
-                    maxLines = 1,
+                    maxLines = 2,
                 )
+                if (!open) {
+                    Spacer(Modifier.height(6.dp))
+                    HalftoneBar(if (row.total == 0) 0f else row.attended.toFloat() / row.total,
+                        Modifier.fillMaxWidth(0.85f), height = 5.dp, threshold = THRESHOLD.toFloat(), atRisk = risky)
+                }
             }
             Figure("${row.shown}", if (open) 36.sp else 30.sp, color = if (risky) inks.a else inks.text)
         }
         if (open) {
-            Column(Modifier.padding(start = 32.dp, top = 12.dp, bottom = 14.dp)) {
+            Column(Modifier.padding(start = 0.dp, top = 12.dp, bottom = 14.dp)) {
                 HalftoneBar(if (row.total == 0) 0f else row.attended.toFloat() / row.total, threshold = THRESHOLD.toFloat(), atRisk = risky)
                 Mono("75 line", Modifier.fillMaxWidth().padding(top = 2.dp), align = TextAlign.End)
                 Spacer(Modifier.height(10.dp))
-                Words(row.hint(remaining).replaceFirstChar { it.uppercase() } + ".", size = 15.sp, bold = true)
+                Words(advice.replaceFirstChar { it.uppercase() } + ".", size = 15.sp, bold = true)
                 if (remark != null && !(marked.isNotEmpty() && !risky)) {
                     Spacer(Modifier.height(6.dp))
                     Words("VTOP: ${remark.first}", size = 13.sp, bold = remark.second, color = if (remark.second) inks.a else inks.muted)

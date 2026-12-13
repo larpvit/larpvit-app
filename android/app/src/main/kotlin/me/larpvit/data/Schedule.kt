@@ -253,6 +253,15 @@ fun countOn(meetings: List<Meeting>, cal: AcademicCalendar?, d: LocalDate, at: L
 fun AttendanceRow.skipTillEnd(remaining: Int): Int =
     if (total + remaining == 0) 0 else Math.floorDiv(100 * attended + 26 * remaining - 74 * total - 1, 100)
 
+/** Short form for the home card and collapsed rows, using the same rule as the full hint. */
+fun AttendanceRow.summary(remaining: Int?): String = when {
+    remaining == 0 -> "No classes left"
+    atRisk && remaining != null && skipTillEnd(remaining) < 0 -> "75% out of reach · $remaining left"
+    atRisk -> "Attend next $mustAttend"
+    canSkipNow == 0 -> "At the limit"
+    else -> "Can miss ${minOf(canSkipNow, remaining ?: canSkipNow)}"
+}
+
 /** The hint under a course: a semester budget when [remaining] is known, else the next-classes version. */
 fun AttendanceRow.hint(remaining: Int?): String {
     if (remaining == null) return hint()

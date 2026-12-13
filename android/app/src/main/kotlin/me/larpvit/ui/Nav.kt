@@ -51,6 +51,7 @@ sealed class Route(val id: String) {
     data object CourseNames : Route("coursenames")
     data object Corrections : Route("corrections")
     data object ExamBoard : Route("examboard")
+    data class FreeGap(val date: Long, val start: Int, val end: Int) : Route("gap|$date|$start|$end")
     data object Friends : Route("friends")
     data object Planner : Route("planner")
     data object MessMenu : Route("messmenu")
@@ -108,6 +109,7 @@ sealed class Route(val id: String) {
                 "a" -> if (p.size >= 3) Assignment(p[1], p[2]) else null
                 "c" -> if (p.size >= 2) Course(id.removePrefix("c|")) else null
                 "set" -> if (p.size >= 2) SettingsPage(p[1]) else null
+                "gap" -> runCatching { FreeGap(p[1].toLong(), p[2].toInt(), p[3].toInt()) }.getOrNull()
                 "fr" -> if (p.size >= 2) FacultyReview(p[1]) else null
                 "floor" -> if (p.size == 4) Floor(p[1], p[2], p[3]) else null
                 "rev" -> if (p.size == 5) Revision(p[1], p[2], p[3], p[4]) else null
@@ -126,6 +128,14 @@ sealed class Route(val id: String) {
 
 /** Opening and closing screens. */
 class Nav(private val stack: SnapshotStateList<Route>, private val onTab: (Int) -> Unit) {
+    // Keep only screen labels for this session, never query text or note contents.
+    var recentPlaces: List<String> = emptyList()
+        private set
+
+    fun recordPlace(label: String) {
+        recentPlaces = (listOf(label) + recentPlaces).distinct().take(3)
+    }
+
     val top: Route? get() = stack.lastOrNull()
 
     fun go(route: Route) {

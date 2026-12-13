@@ -154,13 +154,10 @@ import kotlin.math.sin
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.CubicBezierEasing
 
-/** The Navigation tab's place in the bottom bar. */
-internal const val MAP_TAB = 4
-
-/** Shows a venue ("SJT-401", "PRP 327", a cabin) on the map tab. */
+/** Open the map above the current screen and focus a room or building. */
 internal fun me.larpvit.ui.Nav.showOnMap(repo: me.larpvit.data.Repo, venue: String) {
     repo.mapFocus.value = venue
-    tab(MAP_TAB)
+    go(me.larpvit.ui.Route.Map)
 }
 
 /** Soaks up leftover scrolls, so the search list never pulls the tabs' sync drum. */

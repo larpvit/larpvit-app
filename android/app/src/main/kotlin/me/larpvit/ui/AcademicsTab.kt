@@ -1,5 +1,9 @@
 package me.larpvit.ui
 
+import me.larpvit.design.Segments
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.foundation.relocation.BringIntoViewRequester
 import me.larpvit.design.feltClickable
 import androidx.compose.foundation.layout.defaultMinSize
 import me.larpvit.design.RuledRow
@@ -100,36 +104,41 @@ internal fun AcademicsTab(snapshot: Snapshot) {
     val state by repo.state.collectAsState()
     val today = java.time.LocalDate.now()
     val open = snapshot.assignments.sumOf { c -> c.items.count { a -> a.canUpload && !a.hasSubmission && (a.dueDay()?.let { !it.isBefore(today) } ?: false) } }
-    TabColumn {
-        TabTitle("Study")
-        Spacer(Modifier.height(14.dp))
-        val haptics = me.larpvit.design.rememberHaptics()
-        SegmentBar(StudySegments, segment, mapOf(StudyTab.Tasks to open)) {
-            if (it != segment) haptics.tick()
-            segment = it
-        }
-        Spacer(Modifier.height(14.dp))
-        androidx.compose.animation.AnimatedContent(
-            segment,
-            transitionSpec = {
-                if (!motion) androidx.compose.animation.EnterTransition.None togetherWith androidx.compose.animation.ExitTransition.None
-                else androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(180)) togetherWith androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(120))
-            },
-            label = "segment",
-        ) { s ->
-            Column {
-                when (s) {
-                    StudyTab.Notes -> NotesPane(state, snapshot)
-                    StudyTab.Marks -> MarksSegment(snapshot)
-                    StudyTab.Tasks -> AssignmentsSegment(snapshot)
-                    StudyTab.Exams -> ExamsSegment(snapshot.exams)
-                    StudyTab.Grades -> GradesSegment(snapshot)
-                    StudyTab.Files -> MaterialsSegment(snapshot)
-                    else -> FacultySegment(snapshot)
+    val scenario = remember(snapshot) { GradeScenario(snapshot) }
+    val showProjection = segment == StudyTab.Grades && scenario.courses.isNotEmpty()
+    val body: @Composable () -> Unit = {
+        TabColumn {
+            TabTitle("Study")
+            Spacer(Modifier.height(14.dp))
+            val haptics = me.larpvit.design.rememberHaptics()
+            SegmentBar(StudySegments, segment, mapOf(StudyTab.Tasks to open)) {
+                if (it != segment) haptics.tick()
+                segment = it
+            }
+            Spacer(Modifier.height(14.dp))
+            androidx.compose.animation.AnimatedContent(
+                segment,
+                transitionSpec = {
+                    if (!motion) androidx.compose.animation.EnterTransition.None togetherWith androidx.compose.animation.ExitTransition.None
+                    else androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(180)) togetherWith androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(120))
+                },
+                label = "segment",
+            ) { s ->
+                Column {
+                    when (s) {
+                        StudyTab.Notes -> NotesPane(state, snapshot)
+                        StudyTab.Marks -> MarksSegment(snapshot)
+                        StudyTab.Tasks -> AssignmentsSegment(snapshot)
+                        StudyTab.Exams -> ExamsSegment(snapshot.exams)
+                        StudyTab.Grades -> GradesSegment(snapshot, scenario)
+                        StudyTab.Files -> MaterialsSegment(snapshot)
+                        else -> FacultySegment(snapshot)
+                    }
                 }
             }
         }
     }
+    if (showProjection) WithSummary({ Projection(snapshot, scenario) }, body) else body()
 }
 
 // ---- marks -------------------------------------------------------------------------
@@ -189,7 +198,7 @@ private fun CourseMarksCard(course: CourseMarks) {
                         style = RisoType.body.copy(fontWeight = FontWeight.SemiBold),
                     )
                     if (m.weightage != null) {
-                        InkText("${m.weighted?.let(::fmt) ?: "–"} of ${fmt(m.weightage!!)}", style = RisoType.small)
+                        InkText("Counts for ${m.weighted?.let(::fmt) ?: "–"} of ${fmt(m.weightage!!)}", style = RisoType.small)
                     }
                 }
             }
@@ -213,6 +222,39 @@ private fun AssignmentsSegment(snapshot: Snapshot) {
         return
     }
     val today = LocalDate.now()
+    var byCourse by remember { mutableStateOf(false) }
+    Segments(listOf("Due date", "Course"), if (byCourse) 1 else 0, { byCourse = it == 1 })
+    Spacer(Modifier.height(12.dp))
+    if (!byCourse) {
+        val nav = LocalNav.current
+        var expanded by rememberSaveable { mutableStateOf(false) }
+        val tasks = courses.flatMap { c -> c.items.mapIndexed { i, a -> Triple(c, i, a) } }
+            .sortedBy { it.third.dueDay() ?: LocalDate.MAX }
+        val (submitted, pending) = tasks.partition { it.third.hasSubmission }
+        @Composable fun TaskRow(entry: Triple<me.larpvit.vtop.CourseAssignments, Int, Assignment>) {
+            val (c, i, a) = entry
+            val route = Route.Assignment(c.classId, a.routeCode(i))
+            Row(Modifier.fillMaxWidth().sharedCard(route.sharedKey)
+                .feltClickable(role = Role.Button) { nav.go(route) }.padding(vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Words(a.title, bold = true, size = 16.sp)
+                    Caption(c.courseName + " · " + c.courseType)
+                    val due = a.dueDay()?.format(DateTimeFormatter.ofPattern("d MMM", Locale.ENGLISH))
+                    Mono(listOfNotNull(due?.let { "Due $it" }, a.weightage?.let { "${fmt(it)}%" },
+                        "Paper".takeIf { a.hasQuestion }, "Upload open".takeIf { a.canUpload && !a.hasSubmission }).joinToString(" · "), maxLines = 2)
+                }
+                AssignmentChip(a, today)
+            }
+            Rule()
+        }
+        pending.forEach { TaskRow(it) }
+        if (submitted.isNotEmpty()) {
+            LinkRow("Submitted (${submitted.size})", if (expanded) "Hide" else "Show") { expanded = !expanded }
+            if (expanded) submitted.forEach { TaskRow(it) }
+        }
+        return
+    }
     // Courses with something still to hand in come first, soonest due first.
     val ordered = courses.sortedWith(
         compareBy(nullsLast()) { c ->
@@ -313,11 +355,23 @@ private fun ExamsSegment(exams: List<Exam>) {
                     Mono("${e.type.ifBlank { "Exam" }} · " + when (days) { 0 -> "today"; 1 -> "tomorrow"; else -> "in $days days" }, color = inks.a)
                     Spacer(Modifier.height(8.dp))
                     Figure(e.courseName, 26.sp, maxLines = 2)
-                    Spacer(Modifier.height(4.dp))
-                    Caption(examLine(e, day), maxLines = 2)
                 }
                 Spacer(Modifier.width(8.dp))
-                Figure("${days}d", 44.sp)
+                Figure(if (days == 0) "Today" else "${days}d", if (days == 0) 28.sp else 40.sp)
+            }
+            Spacer(Modifier.height(10.dp))
+            Rule()
+            val fields = listOf("Date" to day.format(DateTimeFormatter.ofPattern("EEE d MMM", Locale.ENGLISH)),
+                "Time" to examStart(e), "Room" to e.venue, "Seat" to e.seat)
+            fields.chunked(2).forEach { pair ->
+                Row(Modifier.fillMaxWidth().padding(top = 8.dp)) {
+                    pair.forEach { (name, value) ->
+                        Column(Modifier.weight(1f)) {
+                            Mono(name)
+                            Figure(value.ifBlank { "—" }, if (name == "Seat" && days == 0) 28.sp else 18.sp, maxLines = 2)
+                        }
+                    }
+                }
             }
             Spacer(Modifier.height(12.dp))
             Row(
@@ -582,7 +636,7 @@ private fun FacultySegment(snapshot: Snapshot) {
 // ---- grades ------------------------------------------------------------------------
 
 @Composable
-private fun GradesSegment(snapshot: Snapshot) {
+private fun GradesSegment(snapshot: Snapshot, scenario: GradeScenario) {
     val g = snapshot.grades
     val heroSize = with(LocalDensity.current) { 56.dp.toSp() }
     InkCard(Modifier.fillMaxWidth(), kind = me.larpvit.design.Kind.Exams) {
@@ -639,7 +693,7 @@ private fun GradesSegment(snapshot: Snapshot) {
         }
     }
 
-    PlannerCard(snapshot)
+    PlannerCard(snapshot, scenario)
 
     val graded = g?.entries.orEmpty().mergedByCourse()
     if (graded.isEmpty()) {
@@ -670,26 +724,47 @@ private fun GradesSegment(snapshot: Snapshot) {
  * the average needed for 9, which lifts the 75% attendance rule. A course can be left out
  * while its grade isn't known.
  */
+private class GradeScenario(snapshot: Snapshot) {
+    val courses = snapshot.gradedCourses()
+    val picks = mutableStateListOf(*Array(courses.size) { 1 })
+    val out = mutableStateListOf(*Array(courses.size) { false })
+    val counted get() = courses.indices.filter { !out[it] }
+}
+
 @Composable
-private fun PlannerCard(snapshot: Snapshot) {
-    // Embedded theory and lab share one grade, so they're one course here.
-    val courses = remember(snapshot) { snapshot.gradedCourses() }
+private fun Projection(snapshot: Snapshot, scenario: GradeScenario) {
+    val planned = scenario.counted.map { scenario.courses[it].credits to GradePoints[scenario.picks[it]].second }
+    fun truncate(n: Double) = Math.floor(n * 100).toInt()
+    val current = snapshot.grades?.cgpa?.let(::truncate)
+    val projected = projectCgpa(snapshot.grades, planned)?.let(::truncate)
+    fun display(n: Int?) = n?.let { "%.2f".format(Locale.ENGLISH, it / 100.0) } ?: "–"
+    val change = if (current != null && projected != null) "  %+.2f".format(Locale.ENGLISH, (projected - current) / 100.0) else ""
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Mono("CGPA · Now → Projected")
+            Figure("${display(current)} → ${display(projected)}$change", 20.sp, maxLines = 2)
+        }
+        InkButton("Reset", {
+            scenario.courses.indices.forEach { scenario.out[it] = false; scenario.picks[it] = 1 }
+        }, quiet = true)
+    }
+}
+
+@Composable
+private fun PlannerCard(snapshot: Snapshot, scenario: GradeScenario) {
+    val courses = scenario.courses
     if (courses.isEmpty()) return
-    // Grade index per course, A by default, and the ones left out for now (a grade that isn't
-    // known yet). Not saved: it's a scratchpad.
-    val picks = remember(courses.size) { mutableStateListOf(*Array(courses.size) { 1 }) }
-    val out = remember(courses.size) { mutableStateListOf(*Array(courses.size) { false }) }
-    val counted = courses.indices.filter { !out[it] }
-    val planned = counted.map { i -> courses[i].credits to GradePoints[picks[i]].second }
-    val projected = projectCgpa(snapshot.grades, planned)
+    val out = scenario.out
+    val picks = scenario.picks
+    val counted = scenario.counted
     val needed = neededAverage(snapshot.grades, counted.sumOf { courses[it].credits })
-    val heroSize = with(LocalDensity.current) { 44.dp.toSp() }
+
 
     SectionTitle("Plan this semester")
     InkCard(Modifier.fillMaxWidth(), kind = me.larpvit.design.Kind.Exams) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                InkText("CGPA if these hold", label = true)
+                InkText("Target CGPA · 9", label = true)
                 Spacer(Modifier.height(8.dp))
                 InkText(
                     when {
@@ -703,7 +778,6 @@ private fun PlannerCard(snapshot: Snapshot) {
                 val left = courses.size - counted.size
                 if (left > 0) InkText("$left course${if (left == 1) "" else "s"} left out", style = RisoType.small.copy(fontWeight = FontWeight.SemiBold))
             }
-            me.larpvit.design.Figure(projected?.let { "%.2f".format(Locale.ENGLISH, Math.floor(it * 100) / 100) } ?: "–", heroSize)
         }
         Spacer(Modifier.height(12.dp))
         Rule()
@@ -733,30 +807,50 @@ private fun fmt(v: Double): String =
 private val StudySegments = listOf("Notes", "Marks", "Tasks", "Exams", "Grades", "Files", "Faculty")
 
 /** The sections as a row of mono buttons, 40 high: the open one printed solid, a count after Tasks. */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 private fun SegmentBar(items: List<String>, selected: Int, counts: Map<Int, Int>, onSelect: (Int) -> Unit) {
     val inks = LocalInks.current
     val scroll = androidx.compose.foundation.rememberScrollState()
-    Row(Modifier.fillMaxWidth().horizontalScroll(scroll), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        items.forEachIndexed { i, label ->
-            val on = i == selected
-            val text = label.uppercase() + (counts[i]?.takeIf { it > 0 }?.let { " $it" } ?: "")
-            Box(
-                Modifier
-                    .height(40.dp)
-                    .clip(me.larpvit.design.TileShape)
-                    .background(if (on) inks.text else inks.surface)
-                    .then(if (on) Modifier else Modifier.border(1.dp, inks.rule, me.larpvit.design.TileShape))
-                    .feltClickable(role = Role.Tab) { onSelect(i) }
-                    .semantics {
-                        contentDescription = label + (counts[i]?.takeIf { it > 0 }?.let { ", $it" } ?: "")
-                        this.selected = on
-                    }
-                    .padding(horizontal = 12.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                androidx.compose.foundation.text.BasicText(text, maxLines = 1, softWrap = false, style = RisoType.button.copy(color = if (on) inks.paper else inks.text))
-            }
+    var menu by remember { mutableStateOf(false) }
+    val requests = remember(items) { items.map { BringIntoViewRequester() } }
+    var width by remember { mutableIntStateOf(0) }
+    val density = LocalDensity.current
+    LaunchedEffect(selected, width, density) { requests[selected].bringIntoView() }
+    if (menu) PaperSheet({ menu = false }) {
+        items.forEachIndexed { i, name ->
+            LinkRow(name, if (i == selected) "Open" else null) { menu = false; onSelect(i) }
         }
+    }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.weight(1f).onSizeChanged { width = it.width }) {
+            Row(Modifier.fillMaxWidth().horizontalScroll(scroll), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                items.forEachIndexed { i, label ->
+                    val on = i == selected
+                    val text = label.uppercase() + (counts[i]?.takeIf { it > 0 }?.let { " $it" } ?: "")
+                    Box(
+                        Modifier
+                            .bringIntoViewRequester(requests[i])
+                            .padding(end = if (on) 12.dp else 0.dp)
+                            .defaultMinSize(minHeight = 40.dp)
+                            .clip(me.larpvit.design.TileShape)
+                            .background(if (on) inks.text else inks.surface)
+                            .then(if (on) Modifier else Modifier.border(1.dp, inks.rule, me.larpvit.design.TileShape))
+                            .feltClickable(role = Role.Tab) { onSelect(i) }
+                            .semantics {
+                                contentDescription = label + (counts[i]?.takeIf { it > 0 }?.let { ", $it" } ?: "")
+                                this.selected = on
+                            }
+                            .padding(horizontal = 12.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        androidx.compose.foundation.text.BasicText(text, maxLines = 1, softWrap = false, style = RisoType.button.copy(color = if (on) inks.paper else inks.text))
+                    }
+                }
+            }
+            if (scroll.canScrollForward && selected != items.lastIndex) Box(Modifier.align(Alignment.CenterEnd).width(15.dp).height(40.dp)
+                .background(androidx.compose.ui.graphics.Brush.horizontalGradient(listOf(androidx.compose.ui.graphics.Color.Transparent, inks.paper))))
+        }
+        InkButton("All", { menu = true }, quiet = true, modifier = Modifier.padding(start = 5.dp))
     }
 }

@@ -1,5 +1,7 @@
 package me.larpvit.ui
 
+import me.larpvit.data.vtopDate
+import me.larpvit.data.timesOn
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -79,7 +81,7 @@ internal fun nextMeal(messId: String, now: LocalDateTime = LocalDateTime.now()):
     for (d in 0..1) {
         val date = now.toLocalDate().plusDays(d.toLong())
         val menu = mess.on(date) as? MessDay.Menu ?: continue
-        val times = mess.sheetOn(date)?.times.orEmpty()
+        val times = mess.timesOn(date)
         val meal = Meal.entries.firstOrNull { m -> d > 0 || (times[m]?.end?.let { it > now.toLocalTime() } ?: false) } ?: continue
         return NextMeal(meal, date, times[meal]?.start, menu.meals[meal].orEmpty())
     }
@@ -98,7 +100,8 @@ internal fun CampusTab(state: UiState, snapshot: Snapshot) {
         Spacer(Modifier.height(14.dp))
         if (!state.campus.hasMap) LibraryTile(state.campus)
         else Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            val meal = remember(state.alertPrefs.mess) { nextMeal(state.alertPrefs.mess) }
+            val now = currentMinute()
+            val meal = remember(state.alertPrefs.mess, now) { nextMeal(state.alertPrefs.mess, now) }
             val mess = Messes.of(state.alertPrefs.mess)
             Tile(
                 Modifier.weight(1.2f).fillMaxHeight().defaultMinSize(minHeight = 132.dp),
@@ -128,16 +131,20 @@ internal fun CampusTab(state: UiState, snapshot: Snapshot) {
             }
         }
 
-        val news = campus.classMessages.size + campus.proctorMessages.size
+        val unread = (campus.classMessages + campus.proctorMessages).filterNot { it.hashCode() in campus.seenMessages }
+        val latest = unread.maxByOrNull { vtopDate(it.date) ?: LocalDate.MIN }
+        val event = snapshot.feeds.events.filter { it.date?.isBefore(LocalDate.now()) == false }.minByOrNull { it.date!! }
         val circularsWeek = snapshot.feeds.circulars.size
         ListHead("01", "News")
-        LinkRow("Messages", if (news > 0) "$news" else null, hot = news > 0) { nav.go(Route.Messages) }
+        LinkRow("Messages", unread.size.takeIf { it > 0 }?.toString(), hot = latest != null,
+            preview = latest?.let { it.course.ifBlank { it.from } + " · " + it.text }) { nav.go(Route.Messages) }
         LinkRow("Circulars", circularsWeek.takeIf { it > 0 }?.let { "$it" }) { nav.go(Route.Circulars) }
         LinkRow("What's open", snapshot.feeds.windows.take(2).joinToString(" · ") { it.title.substringBefore(' ') }.ifBlank { null }) { nav.go(Route.Windows) }
         LinkRow("Spot-light", campus.spotlight.size.takeIf { it > 0 }?.let { "$it notices" }) { nav.go(Route.Spotlight) }
 
         ListHead("02", "Clubs and sports")
-        LinkRow("Club events", snapshot.feeds.events.firstOrNull()?.title?.take(18)) { nav.go(Route.Events) }
+        LinkRow("Club events", event?.date?.format(java.time.format.DateTimeFormatter.ofPattern("d MMM", java.util.Locale.ENGLISH)),
+            preview = event?.title ?: snapshot.feeds.events.firstOrNull { it.date == null }?.title) { nav.go(Route.Events) }
         LinkRow("All clubs", null) { nav.go(Route.ClubDirectory) }
         LinkRow("Sports and gym", null) { nav.go(Route.Sports) }
 
@@ -175,10 +182,13 @@ internal fun ListHead(number: String?, title: String) {
 
 /** A row of a numbered list: its name and a live hint at the right, or the accent tag when something's new. */
 @Composable
-internal fun LinkRow(title: String, hint: String?, hot: Boolean = false, onClick: () -> Unit) {
+internal fun LinkRow(title: String, hint: String?, hot: Boolean = false, preview: String? = null, onClick: () -> Unit) {
     val inks = LocalInks.current
-    RuledRow(onClick = onClick, padding = 12.dp, description = listOfNotNull(title, hint).joinToString(", ")) {
-        Words(title, Modifier.weight(1f), size = 15.sp, medium = true, maxLines = 1)
+    RuledRow(onClick = onClick, padding = 12.dp, description = listOfNotNull(title, hint, preview).joinToString(", ")) {
+        Column(Modifier.weight(1f)) {
+            Words(title, size = 15.sp, medium = true, maxLines = 1)
+            if (!preview.isNullOrBlank()) Words(preview, Modifier.padding(top = 3.dp, end = 8.dp), size = 13.sp, color = inks.muted, maxLines = 2)
+        }
         if (hint != null) {
             if (hot) {
                 Box(Modifier.clip(RoundedCornerShape(2.dp)).background(inks.a).padding(horizontal = 7.dp, vertical = 3.dp)) {
@@ -200,7 +210,8 @@ private fun MapTile(snapshot: Snapshot, modifier: Modifier, onClick: () -> Unit)
     val st by repo.maps.state.collectAsState()
     // The phone keeps a copy (and the app ships one), so this is a disk read, not a fetch.
     LaunchedEffect(Unit) { repo.maps.ensure() }
-    val plan = remember(snapshot) { planFor(weekOf(snapshot), LocalDateTime.now(), snapshot.calendar) }
+    val now = currentMinute()
+    val plan = remember(snapshot, now) { planFor(weekOf(snapshot), now, snapshot.calendar) }
     val venue = (plan.now ?: plan.next)?.course?.venue?.takeIf { it.isNotBlank() }
     val scene = remember(st.map) { st.map?.let(::sceneFor) }
     val spot = remember(scene, venue) { if (scene != null && venue != null) Places.resolve(scene.map, venue) else null }
@@ -259,6 +270,21 @@ private fun MapTile(snapshot: Snapshot, modifier: Modifier, onClick: () -> Unit)
                 }
             } else {
                 IconGlyph(RisoIcon.Map, inks.muted, Modifier.align(Alignment.Center).size(34.dp))
+            }
+            if (venue != null) Canvas(Modifier.fillMaxSize()) {
+                val start = Offset(size.width * 0.13f, size.height * 0.22f)
+                val end = Offset(size.width * 0.5f, size.height * 0.36f)
+                val line = Path().apply {
+                    moveTo(start.x, start.y)
+                    lineTo(size.width * 0.30f, start.y)
+                    lineTo(size.width * 0.30f, end.y)
+                    lineTo(end.x, end.y)
+                }
+                drawPath(line, inks.a, style = androidx.compose.ui.graphics.drawscope.Stroke(2.dp.toPx(),
+                    pathEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 2.dp.toPx()))))
+                drawCircle(inks.text, 4.dp.toPx(), start)
+                drawCircle(inks.paper, 7.dp.toPx(), end)
+                drawCircle(inks.a, 5.dp.toPx(), end)
             }
             Column(
                 Modifier.align(Alignment.BottomStart).padding(10.dp).clip(RoundedCornerShape(2.dp)).background(inks.paper).padding(horizontal = 8.dp, vertical = 6.dp),
@@ -335,6 +361,16 @@ internal fun YouScreen(route: Route) {
         Spacer(Modifier.height(14.dp))
         Segments(listOf("Day", "Night", "Auto"), when (state.theme) { 1 -> 0; 2 -> 1; else -> 2 }, { repo.setTheme(when (it) { 0 -> 1; 1 -> 2; else -> 0 }) })
 
+        ListHead(null, "Personalise")
+        SettingRow("Look", icon = RisoIcon.Palette, onClick = { nav.go(Route.Look) }) {
+            Box(Modifier.size(24.dp).clip(TileShape).background(inks.a))
+        }
+        SettingRow("Home and picture", icon = RisoIcon.Home, onClick = { nav.go(Route.EditHome) }) {
+            HomePicture(state.look, state.pictureAt, repo.picturePhoto, Modifier.size(34.dp).clip(TileShape))
+        }
+        SettingRow("Course names", icon = RisoIcon.Pencil, onClick = { nav.go(Route.CourseNames) }) {
+            snapshot?.timetable?.firstOrNull()?.let { Mono(state.chipCode(snapshot, it.courseCode)) }
+        }
         ListHead("01", "Requests")
         LinkRow("Course feedback", null) { nav.go(Route.CourseFeedback) }
         LinkRow("Bonafide", null) { nav.go(Route.Bonafide) }
@@ -352,9 +388,7 @@ internal fun YouScreen(route: Route) {
         ListHead("03", "Yours")
         TwoColumns(
             listOf(
-                "Course names" to Route.CourseNames, "Downloads" to Route.Downloads,
-                "Scan to PDF" to null, "Look" to Route.Look,
-                "Home and picture" to Route.EditHome, "Trash" to Route.Trash,
+                "Downloads" to Route.Downloads, "Scan to PDF" to null, "Trash" to Route.Trash,
             ),
         ) { r -> if (r == null) repo.scanner.open(me.larpvit.scan.ScanTarget()) else nav.go(r) }
 

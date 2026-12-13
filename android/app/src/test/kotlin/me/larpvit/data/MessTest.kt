@@ -15,6 +15,25 @@ class MessTest {
     private fun menu(day: Int) = mess.on(LocalDate.of(2026, 11, day)) as MessDay.Menu
 
     @Test
+    fun decemberMenusCoverAllDatesAndWeekendBreakfast() {
+        for (id in listOf("mens-veg", "mens-non-veg")) {
+            val mess = Messes.of(id)
+            assertEquals(id, mess.id)
+            val month = YearMonth.of(2026, 12)
+            assertEquals((1..31).toList(), mess.sheets.single().rows.flatMap { it.dates }.sorted())
+            for (d in 1..31) {
+                val day = month.atDay(d)
+                val menu = mess.on(day) as MessDay.Menu
+                assertTrue(Meal.entries.all { menu.meals.getValue(it).all(String::isNotBlank) })
+                assertEquals(if (day.dayOfWeek.value >= 6) 30 else 0, mess.timesOn(day).getValue(Meal.Breakfast).start.minute)
+            }
+            val breakfast = (mess.on(month.atDay(1)) as MessDay.Menu).meals.getValue(Meal.Breakfast)
+            assertEquals(id == "mens-non-veg", "Masala Omelette" in breakfast)
+            assertTrue(mess.timesOn(month.plusMonths(1).atDay(1)).isEmpty())
+        }
+    }
+
+    @Test
     fun aDateFindsItsRow() {
         assertEquals("Mix Veg Paratha", menu(1).meals[Meal.Breakfast]?.first())
         assertEquals(menu(1), menu(15))

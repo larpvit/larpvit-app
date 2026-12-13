@@ -1,5 +1,6 @@
 package me.larpvit.ui
 
+import me.larpvit.data.timesOn
 import me.larpvit.design.feltClickable
 import android.Manifest
 import android.content.Intent
@@ -96,12 +97,13 @@ internal fun MessMenuScreen(route: Route) {
     }
     val prefs = state.alertPrefs
     val mess = Messes.of(prefs.mess)
-    val today = remember { LocalDate.now() }
+    val clock = currentMinute()
+    val today = clock.toLocalDate()
     var day by rememberSaveable { mutableLongStateOf(today.toEpochDay()) }
     var panel by rememberSaveable { mutableStateOf(MessPanel.None) }
     val date = LocalDate.ofEpochDay(day)
     fun toggle(p: MessPanel) { panel = if (panel == p) MessPanel.None else p }
-    val now = java.time.LocalTime.now()
+    val now = clock.toLocalTime()
 
     RouteScreen(route, "Mess", actions = {
         Row(
@@ -167,7 +169,7 @@ internal fun MessMenuScreen(route: Route) {
 
         when (val menu = mess.on(date)) {
             is MessDay.Menu -> {
-                val times = mess.sheetOn(date)?.times.orEmpty()
+                val times = mess.timesOn(date)
                 fun over(meal: Meal) = date.isBefore(today) || (date == today && times[meal]?.end?.let { it <= now } == true)
                 val next = if (date == today) Meal.entries.firstOrNull { !over(it) && times[it] != null } else null
                 Meal.entries.forEach { meal ->
@@ -189,7 +191,7 @@ internal fun MessMenuScreen(route: Route) {
         Box(Modifier.feltClickable(role = Role.Button) { toggle(MessPanel.Bell) }.padding(vertical = 10.dp)) {
             me.larpvit.design.Mono(if (panel == MessPanel.Bell) "Done" else "Which meals, how early", color = inks.a)
         }
-        if (panel == MessPanel.Bell) MealBell(mess.sheetOn(today)?.times.orEmpty(), prefs, repo::setAlertPrefs)
+        if (panel == MessPanel.Bell) MealBell(mess.timesOn(today), prefs, repo::setAlertPrefs)
     }
 }
 
@@ -218,17 +220,29 @@ private fun MealRow(meal: Meal, time: MealTime?, items: List<String>, over: Bool
                 me.larpvit.design.Mono(
                     meal.title + if (next) {
                         val mins = time?.start?.let { java.time.Duration.between(now, it).toMinutes().toInt() } ?: 0
-                        " · " + if (mins <= 0) "Now" else "in " + if (mins >= 60) "${mins / 60} h ${mins % 60}" else "$mins min"
+                        val left = time?.let { (java.time.Duration.between(now, it.end).seconds + 59) / 60 }
+                        when {
+                            mins > 0 -> " · in " + if (mins >= 60) "${mins / 60} h ${mins % 60}" else "$mins min"
+                            left != null && left in 1L..30L -> " · Ends in $left min"
+                            else -> " · Now"
+                        }
                     } else "",
                     color = if (next) ink.text else if (over) inks.muted else inks.a,
                 )
             }
         }
         Spacer(Modifier.height(4.dp))
+        val (extras, mains) = items.partition { it.trim().lowercase() in mealExtras }
+        val separate = mains.isNotEmpty() && extras.isNotEmpty()
         me.larpvit.design.Words(
-            items.joinToString(" · ").ifBlank { "—" }, size = 15.sp, bold = !over,
+            (if (separate) mains else items).joinToString(" · ").ifBlank { "—" }, size = 15.sp, bold = !over,
             color = if (over) inks.muted else ink.text,
         )
+        if (separate) {
+            Spacer(Modifier.height(4.dp))
+            me.larpvit.design.Words(extras.joinToString(" · "), size = 13.sp,
+                color = if (next) ink.text.copy(alpha = 0.9f) else inks.muted)
+        }
     }
     Spacer(Modifier.height(8.dp))
     if (next) {
@@ -328,7 +342,7 @@ private fun MessButtonFrame(label: String, onClick: () -> Unit, content: @Compos
     ) { content() }
 }
 
-/** Which mess to read. One for now; the list grows with [Messes.all]. */
+/** Which mess to read. The list grows with [Messes.all]. */
 @Composable
 private fun MessPicker(current: Mess, onPick: (Mess) -> Unit) {
     InkCard(Modifier.fillMaxWidth().padding(top = 8.dp), plateOffset = 3.dp) {
@@ -461,3 +475,6 @@ private fun MessCalendar(mess: Mess, date: LocalDate, today: LocalDate, onPick: 
         InkText("Faded days aren't on the sheet.", style = RisoType.small)
     }
 }
+
+private val mealExtras = setOf("milk", "tea", "coffee", "curd", "loose curd", "butter milk", "buttermilk",
+    "appalam", "pickle", "vegetable salad", "veg salad", "butter", "jam", "lemon wedges", "water melon juice", "seasonal fruit")

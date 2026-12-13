@@ -58,6 +58,12 @@ private data class Place(
 private fun go(r: Route): (Nav, me.larpvit.data.Repo) -> Unit = { nav, _ -> nav.go(r) }
 
 private val Places: List<Place> = AllPins.map { Place(it.label, it.id, it.icon, it.open, it.on) } + listOf(
+    Place("Timetable", "week schedule", RisoIcon.Grid, { nav, _ -> nav.tab(Tab.Week) }),
+    Place("Find a room", "venue map", RisoIcon.Map, go(Route.Map)) { it.hasMap },
+    Place("Scan to PDF", "scanner camera", RisoIcon.Note, { nav, repo ->
+        nav.back()
+        repo.scanner.open(me.larpvit.scan.ScanTarget())
+    }),
     Place("Plan a leave", "skip bunk what if", RisoIcon.Leave, go(Route.LeavePlanner)),
     Place("Marked wrong", "attendance correction", RisoIcon.Flag, go(Route.Corrections)),
     Place("Exam board", "seat room venue", RisoIcon.Exams, go(Route.ExamBoard)),
@@ -129,8 +135,25 @@ internal fun FindScreen(route: Route) {
                 }
             }
         }
+        val available = Places.filter { it.on(state.campus) }
+        fun open(p: Place) {
+            nav.recordPlace(p.title)
+            p.open(nav, repo)
+        }
         if (query.length < 2) {
-            Spacer(Modifier.height(18.dp))
+            val recent = nav.recentPlaces
+            val suggestions = recent.ifEmpty { listOf("Timetable", "Find a room", "Scan to PDF") }
+            val pins = homePins(state.look.pins, state.campus).map { it.label } - suggestions.toSet()
+            listOf((if (recent.isEmpty()) "Quick actions" else "Recent") to suggestions, "Pinned" to pins).forEach { (heading, labels) ->
+                val choices = labels.mapNotNull { name -> available.firstOrNull { it.title == name } }
+                if (choices.isNotEmpty()) ListHead(null, heading)
+                choices.forEach { p ->
+                    RuledRow(onClick = { open(p) }, padding = 10.dp, description = p.title) {
+                        IconGlyph(p.icon, inks.text)
+                        Words(p.title, Modifier.weight(1f), size = 15.sp, medium = true)
+                    }
+                }
+            }
             return@RouteScreen
         }
         var any = false
@@ -141,7 +164,7 @@ internal fun FindScreen(route: Route) {
             any = true
             ListHead(null, "Screens")
             places.take(8).forEach { p ->
-                RuledRow(onClick = { p.open(nav, repo) }, padding = 12.dp, description = p.title) {
+                RuledRow(onClick = { open(p) }, padding = 12.dp, description = p.title) {
                     IconGlyph(p.icon, inks.text)
                     Words(p.title, Modifier.weight(1f), size = 15.sp, medium = true)
                 }

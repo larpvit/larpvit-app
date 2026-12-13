@@ -32,6 +32,7 @@ data class Campus(
     val classMessages: List<VtopMessage> = emptyList(),
     val proctorMessages: List<VtopMessage> = emptyList(),
     val messagesAt: Long = 0,
+    val seenMessages: Set<Int> = emptySet(),
     val spotlight: List<SpotlightItem> = emptyList(),
     val spotlightAt: Long = 0,
     val gate: SimpleTable? = null,
@@ -122,6 +123,13 @@ class CampusStore(private val context: Context, private val repo: Repo) {
 
     private fun save(c: Campus) {
         runCatching { file.writeText(Vault.encrypt(CacheJson.encodeToString(Campus.serializer(), c))) }
+    }
+
+    fun markMessagesSeen(messages: List<VtopMessage>) {
+        val seen = messages.map { it.hashCode() }.toSet()
+        if (seen == _state.value.seenMessages) return
+        _state.update { it.copy(seenMessages = seen) }
+        repo.launch { save(_state.value) }
     }
 
     fun at(section: Section, c: Campus = _state.value): Long = when (section) {

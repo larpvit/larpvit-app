@@ -217,7 +217,7 @@ const Alerts = {
   },
 
   meals(p, now) {
-    const mess = MessBook.data?.messes[0];
+    const mess = MessBook.current();
     if (!mess) return [];
     const sheet = MessBook.sheet(mess, now);
     const row = MessBook.row(sheet, now);
@@ -236,6 +236,16 @@ const Alerts = {
 };
 
 const MessBook = {
+  selectedName: null,
+  select(mess) {
+    this.selectedName = mess.name;
+    localStore.set("messName", mess.name);
+  },
+  current() {
+    const menus = this.data?.messes;
+    this.selectedName ??= localStore.get("messName", "");
+    return menus?.find(m => m.name === this.selectedName) || menus?.[0];
+  },
   data: null,
   load() {
     MessBook.loading ||= fetch("mess.json").then((r) => r.json()).then((d) => { MessBook.data = d; return d; });
@@ -243,7 +253,11 @@ const MessBook = {
   },
   sheet(mess, at) {
     const month = `${at.getFullYear()}-${String(at.getMonth() + 1).padStart(2, "0")}`;
-    return mess.sheets.find((x) => x.month === month);
+    const sheet = mess.sheets.find((x) => x.month === month);
+    if (sheet?.weekendBreakfast && [0, 6].includes(at.getDay())) {
+      return { ...sheet, times: { ...sheet.times, Breakfast: sheet.weekendBreakfast } };
+    }
+    return sheet;
   },
   row(sheet, at) {
     return sheet?.rows.find((r) => r.dates.includes(at.getDate())) || null;
@@ -1145,7 +1159,7 @@ function libraryTile() {
 function messTile() {
   const el = tile("", () => go("mess"), "Mess menu", h("div.tilebody", null, h("div.label", null, "Mess"), h("div.display", { style: { fontSize: "2.6rem", marginTop: "10px" } }, "Menu"), small("Reading the sheet")));
   MessBook.load().then(() => {
-    const mess = MessBook.data?.messes[0];
+    const mess = MessBook.current();
     const now = new Date();
     const sheet = mess && MessBook.sheet(mess, now);
     const row = sheet && MessBook.row(sheet, now);

@@ -110,6 +110,24 @@ internal fun LookScreen(route: Route) {
             }
         }
         Spacer(Modifier.height(16.dp))
+        var preview by remember { mutableStateOf(Tab.Today) }
+        val motion = me.larpvit.design.rememberMotionEnabled()
+        var replay by remember { mutableStateOf(0) }
+        var down by remember { mutableStateOf(false) }
+        androidx.compose.runtime.LaunchedEffect(replay, motion) {
+            if (replay > 0 && motion) {
+                down = true
+                kotlinx.coroutines.delay(190)
+            }
+            down = false
+        }
+        me.larpvit.design.Tile(Modifier.fillMaxWidth(), fill = inks.raised, dots = inks.a,
+            onClick = { preview = Tab.Today; if (motion) replay++ }, description = "Preview Today") {
+            Mono("Today · Preview", color = inks.a)
+            Words("08:00   Applied Science", size = 17.sp, bold = true)
+        }
+        me.larpvit.design.RisoNavBar(Tabs, preview, { preview = it }, inked = look.inkedBar, down = down)
+        Spacer(Modifier.height(14.dp))
         Mono("Mode")
         Spacer(Modifier.height(8.dp))
         Segments(listOf("Day", "Night", "Auto"), when (state.theme) { 1 -> 0; 2 -> 1; else -> 2 }, { repo.setTheme(when (it) { 0 -> 1; 1 -> 2; else -> 0 }) })
@@ -256,7 +274,7 @@ internal fun EditHomeScreen(route: Route) {
 
 private val RowHeight = 52.dp
 
-/** Home's blocks: the picture stays on top; the rest move by dragging their handle and hide with the eye. */
+/** Home's blocks: all can move, and the picture always stays visible. */
 @Composable
 private fun BlockList(look: Look, onMove: (Int, Int) -> Unit, onHide: (String) -> Unit) {
     val inks = LocalInks.current
@@ -267,7 +285,7 @@ private fun BlockList(look: Look, onMove: (Int, Int) -> Unit, onHide: (String) -
     var dy by remember { mutableFloatStateOf(0f) }
     Column {
         order.forEachIndexed { i, b ->
-            val fixed = b == HomeBlock.Attendance
+            val required = b == HomeBlock.Attendance
             val hidden = b.id in look.hidden
             val lifted = dragging == i
             Row(
@@ -279,8 +297,8 @@ private fun BlockList(look: Look, onMove: (Int, Int) -> Unit, onHide: (String) -
                     .then(Modifier.padding(horizontal = 2.dp))
                     .semantics(mergeDescendants = true) {
                         contentDescription = b.title + if (hidden) ", hidden" else ""
-                        if (!fixed) customActions = listOfNotNull(
-                            CustomAccessibilityAction("Move up") { if (i > 1) { onMove(i, i - 1); true } else false },
+                        customActions = listOfNotNull(
+                            CustomAccessibilityAction("Move up") { if (i > 0) { onMove(i, i - 1); true } else false },
                             CustomAccessibilityAction("Move down") { if (i < order.lastIndex) { onMove(i, i + 1); true } else false },
                         )
                     },
@@ -291,11 +309,11 @@ private fun BlockList(look: Look, onMove: (Int, Int) -> Unit, onHide: (String) -
                     Modifier
                         .size(44.dp)
                         .then(
-                            if (fixed) Modifier else Modifier.pointerInput(order) {
+                            Modifier.pointerInput(order) {
                                 detectDragGesturesAfterLongPress(
                                     onDragStart = { dragging = i; dy = 0f; haptics.tick() },
                                     onDragEnd = {
-                                        val to = (i + (dy / rowPx).roundToInt()).coerceIn(1, order.lastIndex)
+                                        val to = (i + (dy / rowPx).roundToInt()).coerceIn(0, order.lastIndex)
                                         if (to != i) onMove(i, to)
                                         dragging = null; dy = 0f
                                     },
@@ -305,9 +323,9 @@ private fun BlockList(look: Look, onMove: (Int, Int) -> Unit, onHide: (String) -
                             },
                         ),
                     contentAlignment = Alignment.Center,
-                ) { IconGlyph(if (fixed) RisoIcon.Lock else RisoIcon.Drag, if (fixed) inks.rule else inks.muted) }
+                ) { IconGlyph(RisoIcon.Drag, inks.muted) }
                 Words(b.title, Modifier.weight(1f), size = 15.sp, medium = true, color = if (hidden) inks.muted else inks.text, maxLines = 1)
-                if (fixed) Mono("Fixed")
+                if (required) Mono("Always on")
                 else IconBox(if (hidden) RisoIcon.EyeOff else RisoIcon.Eye, if (hidden) "Show ${b.title}" else "Hide ${b.title}", { onHide(b.id) }, border = false, tint = if (hidden) inks.muted else inks.text)
             }
             me.larpvit.design.Rule()

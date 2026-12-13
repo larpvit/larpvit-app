@@ -63,7 +63,7 @@ fun HalftoneBar(
     modifier: Modifier = Modifier,
     threshold: Float? = null,
     atRisk: Boolean = threshold != null && fraction < threshold,
-    @Suppress("UNUSED_PARAMETER") height: Dp = 12.dp,
+    height: Dp = 12.dp,
 ) {
     val inks = LocalInks.current
     val motion = rememberMotionEnabled()
@@ -73,10 +73,10 @@ fun HalftoneBar(
     Box(
         modifier
             .fillMaxWidth()
-            .height(16.dp)
+            .height(height + 4.dp)
             .drawBehind {
                 val top = 2.dp.toPx()
-                val h = 12.dp.toPx()
+                val h = (size.height - 2 * top).coerceAtLeast(0f)
                 val fill = size.width * shown
                 drawRect(inks.surface, Offset(0f, top), Size(size.width, h))
                 drawRect(if (atRisk) inks.a else inks.text, Offset(0f, top), Size(fill, h))

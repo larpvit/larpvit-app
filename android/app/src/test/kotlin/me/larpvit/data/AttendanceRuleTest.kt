@@ -20,6 +20,19 @@ class AttendanceRuleTest {
             .divide(total.toBigDecimal(), 10, java.math.RoundingMode.UP).toDouble()) >= 75
 
     @Test
+    fun homeRecoveryMatchesSemesterBudget() {
+        val r = row(17, 25)
+        assertEquals(6, r.mustAttend)
+        assertEquals("75% out of reach · 5 left", r.summary(5))
+        assertTrue(r.hint(5).contains("can't be reached"))
+        for (left in listOf(6, 7)) {
+            assertEquals("Attend next 6", r.summary(left))
+            assertTrue(r.hint(left).contains("next 6"))
+        }
+        assertEquals("No classes left", r.summary(0))
+    }
+
+    @Test
     fun exactlySeventyFiveIsIn() {
         val r = row(30, 40)
         assertFalse(r.atRisk)

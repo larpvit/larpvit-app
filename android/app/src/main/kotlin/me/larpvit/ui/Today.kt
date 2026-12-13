@@ -1,5 +1,10 @@
 package me.larpvit.ui
 
+import androidx.compose.foundation.layout.width
+import me.larpvit.ui.map.showOnMap
+import me.larpvit.data.hint
+import me.larpvit.data.remainingFor
+import me.larpvit.data.summary
 import me.larpvit.design.feltClickable
 import android.graphics.BitmapFactory
 import androidx.compose.foundation.Canvas
@@ -52,7 +57,6 @@ import me.larpvit.data.atRisk
 import me.larpvit.data.clock
 import me.larpvit.data.codeFor
 import me.larpvit.data.key
-import me.larpvit.data.mustAttend
 import me.larpvit.data.overallPercent
 import me.larpvit.data.percent
 import me.larpvit.data.figure
@@ -102,7 +106,7 @@ internal fun TodayScreen(state: UiState, snapshot: Snapshot) {
     val repo = LocalRepo.current
     val nav = LocalNav.current
     val haptics = rememberHaptics()
-    val now = remember(snapshot.syncedAt) { LocalDateTime.now() }
+    val now = currentMinute()
     val today = now.toLocalDate()
     val look = state.look
     val hold: () -> Unit = {
@@ -131,7 +135,7 @@ internal fun TodayScreen(state: UiState, snapshot: Snapshot) {
             when (block) {
                 HomeBlock.Attendance -> {
                     Spacer(Modifier.height(14.dp))
-                    AttendanceRowBlock(state, snapshot, look, risk, hold)
+                    AttendanceRowBlock(state, snapshot, look, risk, now, hold)
                 }
                 HomeBlock.Courses -> if (rows.isNotEmpty()) {
                     Spacer(Modifier.height(if (first) 14.dp else 8.dp))
@@ -139,7 +143,11 @@ internal fun TodayScreen(state: UiState, snapshot: Snapshot) {
                 }
                 HomeBlock.Tiles -> {
                     Spacer(Modifier.height(if (first) 14.dp else 10.dp))
-                    DayTiles(snapshot, plan, today, accentNow = risk == null || HomeBlock.Attendance.id in look.hidden, hold = hold)
+                    ClassTicket(plan, today, accentNow = risk == null || HomeBlock.Attendance.id in look.hidden, hold = hold)
+                }
+                HomeBlock.Deadlines -> {
+                    Spacer(Modifier.height(12.dp))
+                    DeadlineTiles(snapshot, today, hold)
                 }
                 HomeBlock.Next -> NextRow(plan, today, hold)
                 HomeBlock.Pinned -> {
@@ -157,7 +165,7 @@ private fun initialOf(snapshot: Snapshot): String =
 
 /** Row 1: the picture with the overall figure as its caption, and the red block for the course at risk. */
 @Composable
-private fun AttendanceRowBlock(state: UiState, snapshot: Snapshot, look: Look, risk: me.larpvit.vtop.AttendanceRow?, hold: () -> Unit) {
+private fun AttendanceRowBlock(state: UiState, snapshot: Snapshot, look: Look, risk: me.larpvit.vtop.AttendanceRow?, now: LocalDateTime, hold: () -> Unit) {
     val repo = LocalRepo.current
     val nav = LocalNav.current
     val inks = LocalInks.current
@@ -198,6 +206,7 @@ private fun AttendanceRowBlock(state: UiState, snapshot: Snapshot, look: Look, r
         }
         if (risk != null) {
             val name = risk.courseName
+            val left = snapshot.remainingFor(risk, now)
             AccentBlock(
                 Modifier.share(1f),
                 onClick = {
@@ -205,7 +214,7 @@ private fun AttendanceRowBlock(state: UiState, snapshot: Snapshot, look: Look, r
                     nav.tab(Tab.Attendance)
                 },
                 onLongClick = hold,
-                description = "At risk: $name at ${risk.spoken}. Go to the next ${risk.mustAttend} to get back to 75.",
+                description = "At risk: $name at ${risk.spoken}. ${risk.hint(left)}.",
             ) {
                 Mono("At risk")
                 Spacer(Modifier.height(6.dp))
@@ -213,7 +222,7 @@ private fun AttendanceRowBlock(state: UiState, snapshot: Snapshot, look: Look, r
                 Spacer(Modifier.height(2.dp))
                 Words(name, size = 14.sp, bold = true, maxLines = 2)
                 Spacer(Modifier.height(6.dp))
-                Mono("Go to next ${risk.mustAttend}", maxLines = 2)
+                Mono(risk.summary(left), maxLines = 3)
             }
         }
     }
@@ -249,15 +258,58 @@ private fun CourseChips(state: UiState, snapshot: Snapshot, exempt: Boolean, hol
     }
 }
 
-/** The class that's on (or next), what's due this week, and days to the next exam. */
+/** The current or next class, with separate links to its notes and room. */
 @Composable
-private fun DayTiles(snapshot: Snapshot, plan: me.larpvit.data.TodayPlan, today: LocalDate, accentNow: Boolean, hold: () -> Unit) {
+private fun ClassTicket(plan: me.larpvit.data.TodayPlan, today: LocalDate, accentNow: Boolean, hold: () -> Unit) {
+    val repo = LocalRepo.current
+    val nav = LocalNav.current
+    val inks = LocalInks.current
+    val slot = plan.now ?: plan.next
+    val on = plan.now != null
+    val label = when {
+        on -> "Now"
+        slot == null -> "Free"
+        plan.nextInDays == 0 -> "Next"
+        plan.nextInDays == 1 -> "Tomorrow"
+        else -> plan.nextDate?.format(DateTimeFormatter.ofPattern("EEE", Locale.ENGLISH)) ?: "Next"
+    }
+    val date = if (on || plan.nextInDays == 0) today else plan.nextDate ?: today
+    Tile(
+        Modifier.fillMaxWidth(),
+        fill = if (accentNow) inks.a else inks.raised,
+        onClick = { slot?.let { nav.go(Route.ClassPage(it.course.courseCode, date.toString(), it.meeting.start)) } ?: nav.tab(Tab.Week) },
+        onLongClick = hold,
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+            Column {
+                Mono(label, color = if (accentNow) inks.on else inks.a)
+                Figure(slot?.let { clock(it.meeting.start) } ?: "—", 32.sp)
+                if (slot != null) Caption("Ends " + clock(slot.meeting.end))
+            }
+            Box(Modifier.width(1.dp).height(68.dp).background(if (accentNow) inks.on else inks.rule))
+            Column(Modifier.weight(1f)) {
+                Words(slot?.course?.courseName ?: "No upcoming classes",
+                    size = 18.sp, bold = true, maxLines = 3)
+                if (slot != null && slot.course.venue.isNotBlank()) {
+                    val map = repo.state.value.campus.hasMap
+                    Words(slot.course.venue + if (map) " ↗" else "",
+                        Modifier.then(if (map) Modifier.feltClickable(role = androidx.compose.ui.semantics.Role.Button) {
+                            nav.showOnMap(repo, slot.course.venue)
+                        } else Modifier).padding(vertical = 8.dp), size = 14.sp, medium = true)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DeadlineTiles(snapshot: Snapshot, today: LocalDate, hold: () -> Unit) {
     val repo = LocalRepo.current
     val nav = LocalNav.current
     val inks = LocalInks.current
     val due = remember(snapshot, today) {
         snapshot.assignments.flatMap { it.items }
-            .filter { it.updated == null }
+            .filter { !it.hasSubmission }
             .count { a -> vtopDate(a.due)?.let { !it.isBefore(today) && ChronoUnit.DAYS.between(today, it) <= 7 } == true }
     }
     val exam = remember(snapshot, today) {
@@ -265,63 +317,34 @@ private fun DayTiles(snapshot: Snapshot, plan: me.larpvit.data.TodayPlan, today:
     }
     val stack = isLargeText()
     Split(stack) {
-        val slot = plan.now ?: plan.next
-        val on = plan.now != null
-        val label = when {
-            on -> "Now"
-            slot == null -> "Free"
-            plan.nextInDays == 0 -> "Next"
-            plan.nextInDays == 1 -> "Tomorrow"
-            else -> plan.nextDate?.format(DateTimeFormatter.ofPattern("EEE", Locale.ENGLISH)) ?: "Next"
-        }
-        val date = if (on || plan.nextInDays == 0) today else plan.nextDate ?: today
         Tile(
-            Modifier.share(1.3f).defaultMinSize(minHeight = 118.dp),
-            fill = if (accentNow) inks.a else inks.raised,
-            onClick = { slot?.let { nav.go(Route.ClassPage(it.course.courseCode, date.toString(), it.meeting.start)) } ?: nav.tab(Tab.Week) },
+            Modifier.share(1f),
+            onClick = {
+                repo.academicsFocus.value = StudyTab.Tasks
+                nav.tab(Tab.Study)
+            },
             onLongClick = hold,
-            description = slot?.let { "$label: ${it.course.courseName} at ${clock(it.meeting.start)} in ${it.course.venue}. Opens the class." } ?: "No classes coming up.",
+            description = "$due due this week. Opens tasks.",
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(10.dp),
         ) {
-            Mono(label + (slot?.course?.venue?.ifBlank { null }?.let { " · $it" } ?: ""), color = if (accentNow) inks.on else inks.a)
-            Spacer(Modifier.height(10.dp))
-            Figure(slot?.let { clock(it.meeting.start) } ?: "—", 34.sp)
+            Figure(due.toString(), 28.sp, color = if (due == 0) inks.muted else inks.text)
             Spacer(Modifier.height(4.dp))
-            Words(slot?.course?.courseName ?: "Nothing on", size = 15.sp, bold = true, maxLines = 2)
-            if (slot != null) {
-                Spacer(Modifier.height(2.dp))
-                Caption((if (slot.isLab) "Lab" else "Theory") + " · ends " + clock(slot.meeting.end), maxLines = 1)
-            }
+            Mono("Due this week")
         }
-        Column(Modifier.share(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Tile(
-                Modifier.fillMaxWidth().then(if (stack) Modifier else Modifier.weight(1f)),
-                onClick = {
-                    repo.academicsFocus.value = StudyTab.Tasks
-                    nav.tab(Tab.Study)
-                },
-                onLongClick = hold,
-                description = "$due due this week. Opens tasks.",
-                contentPadding = androidx.compose.foundation.layout.PaddingValues(10.dp),
-            ) {
-                Figure(due.toString(), 28.sp, color = if (due == 0) inks.muted else inks.text)
-                Spacer(Modifier.height(4.dp))
-                Mono("Due this week")
-            }
-            val days = exam?.let { ChronoUnit.DAYS.between(today, it.second) }
-            Tile(
-                Modifier.fillMaxWidth().then(if (stack) Modifier else Modifier.weight(1f)), dots = inks.second, dotsAlpha = 0.7f,
-                onClick = {
-                    repo.academicsFocus.value = StudyTab.Exams
-                    nav.tab(Tab.Study)
-                },
-                onLongClick = hold,
-                description = exam?.let { "${it.first.type.ifBlank { "Exam" }} in $days days. Opens exams." } ?: "No exams scheduled.",
-                contentPadding = androidx.compose.foundation.layout.PaddingValues(10.dp),
-            ) {
-                Figure(if (days != null) "${days}d" else "—", 28.sp, color = if (days == null) inks.muted else inks.text)
-                Spacer(Modifier.height(4.dp))
-                Mono(exam?.let { "To ${it.first.type.ifBlank { "exam" }}" } ?: "No exams")
-            }
+        val days = exam?.let { ChronoUnit.DAYS.between(today, it.second) }
+        Tile(
+            Modifier.share(1f), dots = inks.second, dotsAlpha = 0.7f,
+            onClick = {
+                repo.academicsFocus.value = StudyTab.Exams
+                nav.tab(Tab.Study)
+            },
+            onLongClick = hold,
+            description = exam?.let { "${it.first.type.ifBlank { "Exam" }} in $days days. Opens exams." } ?: "No exams scheduled.",
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(10.dp),
+        ) {
+            Figure(if (days != null) "${days}d" else "—", 28.sp, color = if (days == null) inks.muted else inks.text)
+            Spacer(Modifier.height(4.dp))
+            Mono(exam?.let { "To ${it.first.type.ifBlank { "exam" }}" } ?: "No exams")
         }
     }
 }

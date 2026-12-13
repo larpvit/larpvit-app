@@ -78,56 +78,80 @@ internal fun LeavePlannerScreen(route: Route) {
     val impacts = remember(snapshot, picked) { snapshot.afterLeave(dates, LocalDateTime.now()) }
     val cats = remember(snapshot) { snapshot.catStarts(today) }
 
-    RouteScreen(route, "Plan a leave", "Tap the days you'll be away. Every other class until then counts as attended.") {
-        if (cal == null) InkText("No academic calendar yet, so holidays and the semester's end aren't known; each day runs its own weekday.", style = RisoType.small)
-
-        // The months from today to the last teaching day.
-        var month = YearMonth.from(today)
-        while (!month.atDay(1).isAfter(end)) {
-            val m = month
-            GroupLabel(m.format(DateTimeFormatter.ofPattern("MMMM yyyy", Locale.ENGLISH)), Modifier.padding(top = 14.dp, bottom = 6.dp))
-            Row(Modifier.fillMaxWidth()) {
-                listOf("M", "T", "W", "T", "F", "S", "S").forEach { Box(Modifier.weight(1f), contentAlignment = Alignment.Center) { InkText(it, label = true) } }
+    var comparing by rememberSaveable { mutableStateOf(false) }
+    val affected = impacts.filter { it.missed > 0 }
+    val crossing = affected.count { !it.row.atRisk && it.after.atRisk }
+    if (comparing && dates.isNotEmpty()) PaperSheet({ comparing = false }) {
+        GroupLabel("Before → After")
+        if (affected.isEmpty()) InkText("No classes missed.")
+        affected.forEach { i ->
+            InkText(i.row.courseName + if (isLabType(i.row.classType)) " · Lab" else " · Theory", style = RisoType.title)
+            InkText("${i.row.shown} → ${i.after.shown} · ${i.missed} missed", modifier = Modifier.padding(bottom = 12.dp))
+        }
+        InkButton("Done", { comparing = false })
+    }
+    WithSummary({
+        if (dates.isEmpty()) InkText("Pick a day to see its impact.", style = RisoType.small)
+        else Row(Modifier.fillMaxWidth().feltClickable(role = Role.Button) { comparing = true }.padding(vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                InkText("Days away ${dates.size} · Classes missed ${affected.sumOf { it.missed }}", style = RisoType.body.copy(fontWeight = FontWeight.SemiBold))
+                InkText(if (snapshot.attendanceExempt) "Exempt from 75%" else "Newly below 75% · $crossing", style = RisoType.small)
             }
-            val lead = m.atDay(1).dayOfWeek.value - 1
-            for (wk in 0 until (lead + m.lengthOfMonth() + 6) / 7) {
+            InkText("Compare →", label = true)
+        }
+    }) {
+        RouteScreen(route, "Plan a leave", "Tap the days you'll be away. Every other class until then counts as attended.") {
+            if (cal == null) InkText("No academic calendar yet, so holidays and the semester's end aren't known; each day runs its own weekday.", style = RisoType.small)
+
+            // The months from today to the last teaching day.
+            var month = YearMonth.from(today)
+            while (!month.atDay(1).isAfter(end)) {
+                val m = month
+                GroupLabel(m.format(DateTimeFormatter.ofPattern("MMMM yyyy", Locale.ENGLISH)), Modifier.padding(top = 14.dp, bottom = 6.dp))
                 Row(Modifier.fillMaxWidth()) {
-                    for (col in 0 until 7) {
-                        val n = wk * 7 + col - lead + 1
-                        Box(Modifier.weight(1f).aspectRatio(1f).padding(2.dp)) {
-                            if (n in 1..m.lengthOfMonth()) {
-                                val d = m.atDay(n)
-                                val order = if (cal != null) cal.timetableDay(d) else d.dayOfWeek.value.takeIf { it <= 6 }
-                                val open = !d.isBefore(today) && !d.isAfter(end) && order != null
-                                val on = d in dates
-                                Box(
-                                    Modifier
-                                        .fillMaxSize()
-                                        .clip(RoundedCornerShape(6.dp))
-                                        .background(if (on) inks.a else Color.Transparent)
-                                        .then(if (d == today) Modifier.border(2.dp, inks.text, RoundedCornerShape(6.dp)) else Modifier)
-                                        .feltClickable(enabled = open, role = Role.Checkbox) {
-                                            val e = d.toEpochDay()
-                                            picked = if (on) picked - e else picked + e
-                                        }
-                                        .semantics { selected = on },
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                        BasicText(
-                                            "$n",
-                                            style = RisoType.small.copy(
-                                                color = if (on) inks.paper else if (open) inks.text else inks.rule,
-                                                fontWeight = if (open) FontWeight.SemiBold else FontWeight.Normal,
-                                            ),
-                                        )
-                                        if (cal?.day(d)?.type?.startsWith("CAT", ignoreCase = true) == true || cats.any { it.second == d }) {
-                                            BasicText("CAT", style = RisoType.small.copy(color = inks.a, fontSize = 9.sp, fontWeight = FontWeight.SemiBold))
-                                        } else if (open && order != d.dayOfWeek.value) {
+                    listOf("M", "T", "W", "T", "F", "S", "S").forEach { Box(Modifier.weight(1f), contentAlignment = Alignment.Center) { InkText(it, label = true) } }
+                }
+                val lead = m.atDay(1).dayOfWeek.value - 1
+                for (wk in 0 until (lead + m.lengthOfMonth() + 6) / 7) {
+                    Row(Modifier.fillMaxWidth()) {
+                        for (col in 0 until 7) {
+                            val n = wk * 7 + col - lead + 1
+                            Box(Modifier.weight(1f).aspectRatio(1f).padding(2.dp)) {
+                                if (n in 1..m.lengthOfMonth()) {
+                                    val d = m.atDay(n)
+                                    val order = if (cal != null) cal.timetableDay(d) else d.dayOfWeek.value.takeIf { it <= 6 }
+                                    val open = !d.isBefore(today) && !d.isAfter(end) && order != null
+                                    val on = d in dates
+                                    Box(
+                                        Modifier
+                                            .fillMaxSize()
+                                            .clip(RoundedCornerShape(6.dp))
+                                            .background(if (on) inks.a else Color.Transparent)
+                                            .then(if (d == today) Modifier.border(2.dp, inks.text, RoundedCornerShape(6.dp)) else Modifier)
+                                            .feltClickable(enabled = open, role = Role.Checkbox) {
+                                                val e = d.toEpochDay()
+                                                picked = if (on) picked - e else picked + e
+                                            }
+                                            .semantics { selected = on },
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
                                             BasicText(
-                                                DayOfWeek.of(order!!).getDisplayName(TextStyle.SHORT, Locale.ENGLISH),
-                                                style = RisoType.small.copy(color = if (on) inks.paper else inks.a, fontSize = 9.sp),
+                                                "$n",
+                                                style = RisoType.small.copy(
+                                                    color = if (on) inks.paper else if (open) inks.text else inks.rule,
+                                                    fontWeight = if (open) FontWeight.SemiBold else FontWeight.Normal,
+                                                ),
                                             )
+                                            if (cal?.day(d)?.type?.startsWith("CAT", ignoreCase = true) == true || cats.any { it.second == d }) {
+                                                BasicText("CAT", style = RisoType.small.copy(color = inks.a, fontSize = 9.sp, fontWeight = FontWeight.SemiBold))
+                                            } else if (open && order != d.dayOfWeek.value) {
+                                                BasicText(
+                                                    DayOfWeek.of(order!!).getDisplayName(TextStyle.SHORT, Locale.ENGLISH),
+                                                    style = RisoType.small.copy(color = if (on) inks.paper else inks.a, fontSize = 9.sp),
+                                                )
+                                            }
                                         }
                                     }
                                 }
@@ -135,81 +159,80 @@ internal fun LeavePlannerScreen(route: Route) {
                         }
                     }
                 }
+                month = month.plusMonths(1)
             }
-            month = month.plusMonths(1)
-        }
 
-        Spacer(Modifier.height(16.dp))
-        if (dates.isEmpty()) {
-            InkText("Pick a day to see what it costs.", style = RisoType.small)
-            return@RouteScreen
-        }
-        val missedAll = impacts.sumOf { it.missed }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            InkText(
-                "${dates.size} day${if (dates.size == 1) "" else "s"} away · $missedAll class${if (missedAll == 1) "" else "es"} missed",
-                style = RisoType.body.copy(fontWeight = FontWeight.SemiBold),
-                modifier = Modifier.weight(1f),
-            )
-            InkButton("Clear", { picked = emptyList() }, quiet = true)
-        }
-        if (snapshot.attendanceExempt) InkText("Your CGPA is 9 or above, so the 75% rule doesn't apply to you.", style = RisoType.small)
-        if (cats.isNotEmpty()) {
-            InkText(
-                cats.joinToString(" · ") { (n, d) -> "$n starts " + d.format(DateTimeFormatter.ofPattern("d MMM", Locale.ENGLISH)) } +
-                    ". Each course shows where it stands the evening before.",
-                style = RisoType.small,
-            )
-        }
-        Spacer(Modifier.height(12.dp))
-        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            impacts.filter { it.missed > 0 }.forEach { i ->
-                val bad = i.verdict == LeaveVerdict.Recoverable || i.verdict == LeaveVerdict.OutOfReach
-                InkCard(Modifier.fillMaxWidth(), kind = Kind.Attendance, plate = if (bad) inks.a else null, plateOffset = 4.dp) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            InkText(i.row.courseName, style = RisoType.title, maxLines = 2)
-                            InkText(
-                                (if (isLabType(i.row.classType)) "Lab" else "Theory") + " · misses ${i.missed}",
-                                style = RisoType.small,
-                            )
-                        }
-                        InkText("${i.row.shown} → ${i.after.shown}", style = RisoType.body.copy(fontWeight = FontWeight.SemiBold))
-                    }
-                    Spacer(Modifier.height(6.dp))
-                    InkText(
-                        when (i.verdict) {
-                            LeaveVerdict.Safe -> "Still at or above 75% (${i.after.attended}/${i.after.total})."
-                            LeaveVerdict.Recoverable -> "Below 75% after. Attend the next ${i.after.mustAttend} to get back" +
-                                (i.left?.let { " ($it left this semester)." } ?: ".")
-                            LeaveVerdict.OutOfReach -> "Below 75%, and there aren't enough classes left to get back this semester."
-                            LeaveVerdict.Exempt -> "${i.after.attended}/${i.after.total} after; the 75% rule doesn't apply to you."
-                        },
-                        style = RisoType.small,
-                    )
-                    if (i.beforeCats.isNotEmpty()) {
-                        Spacer(Modifier.height(6.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                            i.beforeCats.forEach { (n, r) ->
+            Spacer(Modifier.height(16.dp))
+            if (dates.isEmpty()) {
+                    return@RouteScreen
+            }
+            val missedAll = impacts.sumOf { it.missed }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                InkText(
+                    "${dates.size} day${if (dates.size == 1) "" else "s"} away · $missedAll class${if (missedAll == 1) "" else "es"} missed",
+                    style = RisoType.body.copy(fontWeight = FontWeight.SemiBold),
+                    modifier = Modifier.weight(1f),
+                )
+                InkButton("Clear", { picked = emptyList() }, quiet = true)
+            }
+            if (snapshot.attendanceExempt) InkText("Your CGPA is 9 or above, so the 75% rule doesn't apply to you.", style = RisoType.small)
+            if (cats.isNotEmpty()) {
+                InkText(
+                    cats.joinToString(" · ") { (n, d) -> "$n starts " + d.format(DateTimeFormatter.ofPattern("d MMM", Locale.ENGLISH)) } +
+                        ". Each course shows where it stands the evening before.",
+                    style = RisoType.small,
+                )
+            }
+            Spacer(Modifier.height(12.dp))
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                impacts.filter { it.missed > 0 }.forEach { i ->
+                    val bad = i.verdict == LeaveVerdict.Recoverable || i.verdict == LeaveVerdict.OutOfReach
+                    InkCard(Modifier.fillMaxWidth(), kind = Kind.Attendance, plate = if (bad) inks.a else null, plateOffset = 4.dp) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                InkText(i.row.courseName, style = RisoType.title, maxLines = 2)
                                 InkText(
-                                    "Before $n  ${r.shown}",
-                                    style = RisoType.small.copy(fontWeight = FontWeight.SemiBold, color = if (r.atRisk && !snapshot.attendanceExempt) inks.a else inks.text),
-                                    modifier = Modifier.semantics { contentDescription = "Before $n, ${r.spoken}, ${r.attended} of ${r.total}" },
+                                    (if (isLabType(i.row.classType)) "Lab" else "Theory") + " · misses ${i.missed}",
+                                    style = RisoType.small,
                                 )
+                            }
+                            InkText("${i.row.shown} → ${i.after.shown}", style = RisoType.body.copy(fontWeight = FontWeight.SemiBold))
+                        }
+                        Spacer(Modifier.height(6.dp))
+                        InkText(
+                            when (i.verdict) {
+                                LeaveVerdict.Safe -> "Still at or above 75% (${i.after.attended}/${i.after.total})."
+                                LeaveVerdict.Recoverable -> "Below 75% after. Attend the next ${i.after.mustAttend} to get back" +
+                                    (i.left?.let { " ($it left this semester)." } ?: ".")
+                                LeaveVerdict.OutOfReach -> "Below 75%, and there aren't enough classes left to get back this semester."
+                                LeaveVerdict.Exempt -> "${i.after.attended}/${i.after.total} after; the 75% rule doesn't apply to you."
+                            },
+                            style = RisoType.small,
+                        )
+                        if (i.beforeCats.isNotEmpty()) {
+                            Spacer(Modifier.height(6.dp))
+                            Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                                i.beforeCats.forEach { (n, r) ->
+                                    InkText(
+                                        "Before $n  ${r.shown}",
+                                        style = RisoType.small.copy(fontWeight = FontWeight.SemiBold, color = if (r.atRisk && !snapshot.attendanceExempt) inks.a else inks.text),
+                                        modifier = Modifier.semantics { contentDescription = "Before $n, ${r.spoken}, ${r.attended} of ${r.total}" },
+                                    )
+                                }
                             }
                         }
                     }
                 }
-            }
-            val untouched = impacts.filter { it.missed == 0 }
-            if (untouched.isNotEmpty()) {
-                InkText(
-                    "No classes missed: " + untouched.joinToString(", ") { it.row.courseName + if (isLabType(it.row.classType)) " (lab)" else "" } + ".",
-                    style = RisoType.small,
-                )
-            }
-            impacts.filter { !it.inTimetable }.takeIf { it.isNotEmpty() }?.let { off ->
-                InkChip("Not in your timetable: " + off.joinToString(", ") { it.row.courseCode })
+                val untouched = impacts.filter { it.missed == 0 }
+                if (untouched.isNotEmpty()) {
+                    InkText(
+                        "No classes missed: " + untouched.joinToString(", ") { it.row.courseName + if (isLabType(it.row.classType)) " (lab)" else "" } + ".",
+                        style = RisoType.small,
+                    )
+                }
+                impacts.filter { !it.inTimetable }.takeIf { it.isNotEmpty() }?.let { off ->
+                    InkChip("Not in your timetable: " + off.joinToString(", ") { it.row.courseCode })
+                }
             }
         }
     }

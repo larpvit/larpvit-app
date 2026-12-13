@@ -93,6 +93,8 @@ private const val Sink = 0.4f
  * a small move of its own. Less motion snaps straight to the end.
  *
  * The outline is cut at the corners; [inked] draws it as a steady hand-inked line instead.
+ * With [down] (a screen open above the tabs) no tab is up: the tile sinks into the card,
+ * and stamps back up when you're on a tab again.
  */
 @Composable
 fun RisoNavBar(
@@ -101,6 +103,7 @@ fun RisoNavBar(
     onSelect: (Int) -> Unit,
     modifier: Modifier = Modifier,
     inked: Boolean = false,
+    down: Boolean = false,
 ) {
     val inks = LocalInks.current
     val haptics = rememberHaptics()
@@ -111,11 +114,13 @@ fun RisoNavBar(
     var from by remember { mutableIntStateOf(selected) }
     var to by remember { mutableIntStateOf(selected) }
     var sinkFrom by remember { mutableFloatStateOf(1f) }
-    val p = remember { Animatable(1f) }
+    val p = remember { Animatable(if (down) Sink else 1f) }
     val iconT = remember { Animatable(1f) }
 
-    LaunchedEffect(selected, motion) {
-        if (selected == to && p.value >= 1f) return@LaunchedEffect
+    LaunchedEffect(selected, down, motion) {
+        // Park at the midpoint between stamps while a route covers the tabs.
+        val goal = if (down) Sink else 1f
+        if (selected == to && p.value == goal) return@LaunchedEffect
         // A tap mid-stamp starts the next one from wherever the tile is now.
         val now = stamp(from, to, p.value, sinkFrom)
         from = now.slot
@@ -123,15 +128,20 @@ fun RisoNavBar(
         to = selected
         if (!motion) {
             from = selected
-            p.snapTo(1f)
+            p.snapTo(goal)
             iconT.snapTo(1f)
             return@LaunchedEffect
         }
-        p.snapTo(0f)
+        val start = if (sinkFrom == 0f) Sink else 0f
+        p.snapTo(start)
+        if (down) {
+            p.animateTo(Sink, tween((StampMs * Sink).toInt(), easing = LinearEasing))
+            return@LaunchedEffect
+        }
         coroutineScope {
-            launch { p.animateTo(1f, tween(StampMs, easing = LinearEasing)) }
+            launch { p.animateTo(1f, tween((StampMs * (1f - start)).toInt(), easing = LinearEasing)) }
             launch {
-                delay((StampMs * Sink).toLong())
+                delay((StampMs * (Sink - start)).toLong())
                 iconT.snapTo(0f)
                 iconT.animateTo(1f, tween(IconMs, easing = LinearEasing))
             }
@@ -195,7 +205,7 @@ fun RisoNavBar(
             // The tap targets: a fifth of the width each, the full height.
             Row(Modifier.fillMaxSize().selectableGroup()) {
                 items.forEachIndexed { i, item ->
-                    val on = i == selected
+                    val on = i == selected && !down
                     Box(
                         Modifier
                             .weight(1f)
@@ -267,7 +277,7 @@ fun RisoNavBar(
 private class Stamp(val slot: Int, val raise: Float, val alpha: Float, val rising: Boolean)
 
 private fun stamp(from: Int, to: Int, p: Float, sinkFrom: Float): Stamp =
-    if (p < Sink) {
+    if (p <= Sink) {
         val u = p / Sink
         val r = sinkFrom * (1f - u * u * u)
         Stamp(from, r, r, rising = false)

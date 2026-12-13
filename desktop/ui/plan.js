@@ -498,7 +498,7 @@ function screenMess() {
   const box = h("div");
   page.append(h("div.title", null, h("h1", null, "Mess"), h("button.btn", { type: "button", onclick: () => { open = !open; drawBell(); } }, icon("bell", 15), "Reminders")), h("div.sub", { id: "messsub" }, ""), bell, box);
   const drawBell = () => {
-    const mess = MessBook.data?.messes[0];
+    const mess = MessBook.current();
     const times = mess && MessBook.sheet(mess, new Date())?.times;
     const p = AlertPrefs.get();
     bell.replaceChildren(...(open && mess ? [h("div.card", { style: { margin: "12px 0" } }, label("Meal reminders"),
@@ -511,7 +511,7 @@ function screenMess() {
   };
   let at = Dates.addDays(new Date(), 0);
   const draw = () => {
-    const mess = MessBook.data?.messes[0];
+    const mess = MessBook.current();
     if (!mess) return;
     const now = new Date();
     const isToday = Dates.iso(at) === Dates.iso(now);
@@ -522,7 +522,13 @@ function screenMess() {
     const span = MEALS.map((m) => ({ m, t: mealTimes(sheet?.times?.[m]) }));
     const next = isToday ? span.find((x) => x.t && x.t[1] > minute)?.m : null;
     const sub = document.getElementById("messsub");
-    if (sub) sub.textContent = `${mess.name} · ${mess.hostel}`;
+    if (sub) sub.replaceChildren(...MessBook.data.messes.map(m =>
+      h("button.btn", { type: "button", "aria-pressed": String(m === mess), onclick: () => {
+        MessBook.select(m);
+        draw();
+        drawBell();
+      } }, (m === mess ? "✓ " : "") + m.name)
+    ), " · " + mess.hostel);
     const day = isToday ? "Today" : Dates.between(now, at) === 1 ? "Tomorrow" : Dates.between(now, at) === -1 ? "Yesterday" : at.toLocaleDateString("en-GB", { weekday: "long" });
     box.replaceChildren(
       h("div.monthnav", { style: { maxWidth: "520px" } },

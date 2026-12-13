@@ -121,6 +121,29 @@ internal fun NotesPane(state: UiState, snapshot: Snapshot, only: String? = null,
     var selecting by rememberSaveable { mutableStateOf(false) }
     var sharing by remember { mutableStateOf(false) }
 
+    if (only == null && all.isEmpty()) {
+        val now = java.time.LocalDateTime.now()
+        val plan = me.larpvit.data.planFor(me.larpvit.data.weekOf(snapshot), now, snapshot.calendar)
+        val slot = plan.now ?: plan.next
+        val date = (if (plan.now != null) now.toLocalDate() else plan.nextDate ?: now.toLocalDate()).toString()
+        me.larpvit.design.Tile(Modifier.fillMaxWidth(), fill = inks.raised) {
+            Mono(if (slot == null) "Start your notes" else if (plan.now != null) "In class now" else "Next class", color = inks.a)
+            Spacer(Modifier.height(8.dp))
+            Figure(slot?.course?.courseName ?: "Choose a class", 24.sp, maxLines = 2)
+            if (slot != null) {
+                val code = slot.course.courseCode
+                val start = slot.meeting.start
+                Words("$date · ${me.larpvit.data.clock(start)} · ${slot.course.venue}", size = 14.sp)
+                Spacer(Modifier.height(16.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    InkButton("Add a point", { nav.go(Route.ClassPage(code, date, start, "write")) }, Modifier.weight(1f), fillWidth = true)
+                    InkButton("Scan a page", { nav.go(Route.ClassPage(code, date, start, "scan")) }, Modifier.weight(1f), quiet = true, fillWidth = true)
+                }
+            }
+        }
+        LinkRow(if (slot == null) "Open timetable" else "Pick another class", "Week →") { nav.tab(Tab.Week) }
+        return
+    }
     val since = if (weeks == 0) null else LocalDate.now().minusWeeks(weeks.toLong() - 1).with(java.time.DayOfWeek.MONDAY)
     val shown = all.filter {
         (course == null || it.course == course) && (since == null || !it.day.isBefore(since)) &&

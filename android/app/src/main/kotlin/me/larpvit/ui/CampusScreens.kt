@@ -68,6 +68,9 @@ internal fun MessagesScreen(route: Route) {
     val errors by repo.campus.errors.collectAsState()
     val state by repo.state.collectAsState()
     LaunchedEffect(Unit) { repo.campus.refresh(Section.Messages) }
+    LaunchedEffect(campus.classMessages, campus.proctorMessages) {
+        repo.campus.markMessagesSeen(campus.classMessages + campus.proctorMessages)
+    }
     RouteScreen(route, "Messages", "From your class teachers and your proctor. VTOP deletes them after a while.", Section.Messages in loading && campus.messagesAt > 0, { repo.campus.refresh(Section.Messages, true) }) {
         Freshness(campus.messagesAt)
         errors[Section.Messages]?.let { ErrorNote(it) { repo.campus.refresh(Section.Messages, true) } }

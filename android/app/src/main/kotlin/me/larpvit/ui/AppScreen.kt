@@ -96,7 +96,7 @@ internal object Tab {
     const val Campus = 4
 }
 
-private val Tabs = listOf(
+internal val Tabs = listOf(
     NavItem("Today", RisoIcon.Today),
     NavItem("Attendance", RisoIcon.Attendance),
     NavItem("Study", RisoIcon.Academics),
@@ -228,6 +228,8 @@ private fun Main(state: UiState, repo: Repo, tabState: MutableIntState, stack: S
                     .windowInsetsPadding(WindowInsets.navigationBars)
                     .padding(start = 12.dp, end = 12.dp, bottom = me.larpvit.design.NavBarGap),
                 inked = state.look.inkedBar,
+                // A screen above the tabs isn't any tab: none stays up.
+                down = stack.isNotEmpty(),
             )
             // The scanner covers everything, bars included, while it's open.
             ScannerHost()
@@ -308,6 +310,7 @@ private fun RouteHost(route: Route) = when (route) {
     Route.CourseNames -> CourseNamesScreen(route)
     Route.Corrections -> CorrectionsScreen(route)
     Route.ExamBoard -> ExamBoardScreen(route)
+    is Route.FreeGap -> FriendsScreen(route)
     Route.Friends -> FriendsScreen(route)
     Route.Planner -> PlannerScreen(route)
     Route.MessMenu -> MessMenuScreen(route)
@@ -513,3 +516,27 @@ private fun LockScreen(onUnlock: () -> Unit) {
         InkButton("Unlock", onUnlock, fillWidth = true, modifier = Modifier.fillMaxWidth())
     }
 }
+
+/** Reserve the footer's measured height and leave the floating bar unobstructed. */
+@Composable
+internal fun WithSummary(summary: @Composable () -> Unit, content: @Composable () -> Unit) {
+    val space = me.larpvit.design.LocalNavBarSpace.current
+    Column(Modifier.fillMaxSize().padding(bottom = space)) {
+        Box(Modifier.weight(1f)) {
+            CompositionLocalProvider(me.larpvit.design.LocalNavBarSpace provides 0.dp) { content() }
+        }
+        Column(Modifier.fillMaxWidth().padding(horizontal = Gutter, vertical = 6.dp)) {
+            me.larpvit.design.Rule()
+            summary()
+        }
+    }
+}
+
+@Composable
+internal fun currentMinute(): java.time.LocalDateTime =
+    androidx.compose.runtime.produceState(java.time.LocalDateTime.now()) {
+        while (true) {
+            kotlinx.coroutines.delay(60000L - System.currentTimeMillis() % 60000L)
+            value = java.time.LocalDateTime.now()
+        }
+    }.value

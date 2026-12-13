@@ -25,6 +25,16 @@ class PlanningTest {
     )
 
     @Test
+    fun classTicketAndDeadlinesPreserveOldCustomLayouts() {
+        val old = Look.fromJson("""{"home":["attendance","pinned","tiles","courses","next"]}""")
+        org.junit.Assert.assertEquals(listOf("attendance", "pinned", "tiles", "deadlines", "courses", "next"), old.blocks.map { it.id })
+        val hidden = Look.fromJson("""{"hidden":["tiles"]}""")
+        org.junit.Assert.assertFalse(HomeBlock.Deadlines in hidden.blocks)
+        val independent = Look(hidden = setOf("tiles"))
+        org.junit.Assert.assertEquals(independent, Look.fromJson(independent.toJson()))
+    }
+
+    @Test
     fun aCorrectionWaitsThenTurnsFixed() {
         val c = Correction(row.key, "22-Oct-2026", "L19+L20", onDuty = false, at = 0)
         val before = snap(AttendanceDay("22-Oct-2026", "L19+L20", Absent))
