@@ -2,6 +2,10 @@
 
 Downloads are on the [releases page](https://github.com/larpvit/larpvit-app/releases). larpVIT updates itself after the first install.
 
+## 0.7.2 — 2026-12-13
+
+- **Dark mode** on Android now uses the same background colour for the floating tab bar and the pinned buttons on Today.
+
 ## 0.7.1 — 2026-12-13
 
 - **Today** on Android restores the compact layout. Attendance and course percentages come first by default. The current or next class sits beside deadlines and exams again. Tap the room to open the map.

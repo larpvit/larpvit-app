@@ -195,7 +195,7 @@ fun RisoNavBar(
                             bar.straight(chamfer(outline, cuts))
                             block.straight(chamfer(tile, tileCuts))
                         }
-                        drawPath(bar, inks.raised)
+                        drawPath(bar, if (inks.dark) inks.surface else inks.raised)
                         drawPath(bar, outlineColor, style = Stroke(if (inked) 1.3.dp.toPx() else 1.dp.toPx(), join = StrokeJoin.Round))
                         val pivot = Offset((tileLeft + tileRight) / 2, (tileTop + tileBottom) / 2)
                         scale(tileScale, pivot = pivot) { drawPath(block, inks.text, alpha = s.alpha) }
