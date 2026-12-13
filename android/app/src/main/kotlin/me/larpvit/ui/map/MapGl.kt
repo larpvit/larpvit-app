@@ -6,16 +6,17 @@ import android.content.Context
 import android.opengl.GLES30.*
 import android.graphics.SurfaceTexture
 import android.opengl.EGL14
+import android.opengl.EGLExt
 import android.opengl.EGLConfig
 import android.opengl.EGLContext
 import android.opengl.EGLDisplay
-import android.opengl.EGLExt
 import android.opengl.EGLSurface
 import android.os.Handler
 import android.os.HandlerThread
 import android.view.TextureView
 import android.util.Log
-import androidx.compose.runtime.mutableStateOf
+import android.graphics.Canvas
+import android.widget.FrameLayout
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import me.larpvit.design.Inks
@@ -32,18 +33,15 @@ fun glMapSupported(context: Context): Boolean =
 /**
  * The campus on the GPU. Everything that stays put (ground, roads, trees, walls and roofs) sits
  * in buffers from the start; a frame only sets the camera, so turning, leaning and zooming all
- * cost the same and the buildings stay upright at every angle. Pins, labels and you are drawn
- * over it on an ordinary canvas ([MapPainter.drawLive]).
- *
- * The GL thread takes the newest pending camera. Compose projects labels with the last
- * submitted buffer's camera instead of waiting for GL or drawing ahead of the ground.
+ * cost the same and the buildings stay upright at every angle. Pins and labels are composited into
+ * that same buffer. Only live navigation effects animate independently.
  */
 @SuppressLint("ViewConstructor")
 class MapGlView(
-    context: Context, mesh: MapMesh, painter: MapPainter, inks: Inks, density: Float,
+    context: Context, mesh: MapMesh, private val painter: MapPainter, inks: Inks, density: Float,
     private val onFailure: () -> Unit,
-) : TextureView(context), TextureView.SurfaceTextureListener {
-    private val r = MapRenderer(mesh, painter, inks, density)
+) : FrameLayout(context), TextureView.SurfaceTextureListener {
+    private val r = MapRenderer(mesh, painter.forRenderer(context), inks, density)
     private val thread = HandlerThread("map-gl").apply { start() }
     private val gl = Handler(thread.looper)
     private var display = EGL14.EGL_NO_DISPLAY
@@ -52,40 +50,69 @@ class MapGlView(
     private var active = false
     private var released = false
     private var requested: Pair<Camera, Overlay>? = null
-    private val submitted = mutableStateOf<Camera?>(null)
-    val displayedCamera get() = submitted.value
+    // Swap completion, not a TextureView callback, drives the render queue.
+    // Android may coalesce or omit those callbacks during rapid gestures.
+    private val pending = java.util.concurrent.atomic.AtomicReference<Pair<Camera, Overlay>?>()
+    @Volatile private var submitted: Camera? = null
+    var displayedCamera: Camera? = null
+        private set
+    private var drawing = false
+    private var queued: Pair<Camera, Overlay>? = null
+    private val texture = TextureView(context)
 
     init {
-        isOpaque = true
-        surfaceTextureListener = this
+        addView(texture.apply {
+            isOpaque = true
+            surfaceTextureListener = this@MapGlView
+        }, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+    }
+
+    override fun dispatchDraw(canvas: Canvas) {
+        drawing = true
+        try {
+            super.dispatchDraw(canvas)
+        } finally {
+            drawing = false
+        }
+        val cam = displayedCamera ?: return
+        val overlay = requested?.second ?: return
+        if (overlay.me != null || overlay.route != null) {
+            painter.drawLive(canvas, width.toFloat(), height.toFloat(), cam, overlay, tags = false)
+        }
     }
 
     // UI thread only. Pulse and route animation only affect the Canvas overlay.
     fun render(cam: Camera, o: Overlay) {
-        val last = requested
-        if (last != null && last.first == cam && last.second.selectedBuilding == o.selectedBuilding &&
-            last.second.selectedPrp == o.selectedPrp && last.second.route === o.route) return
+        if (requested?.first == cam && requested?.second == o) return
         requested = cam to o
+        invalidate()
+        val last = queued
+        if (last != null && last.second.selectedBuilding == o.selectedBuilding &&
+            last.second.selectedPrp == o.selectedPrp && last.second.route === o.route &&
+            last.second.selectedPoi == o.selectedPoi && last.second.pinCats == o.pinCats &&
+            last.first == cam) return
         schedule()
     }
-
-    private val drawFrame = Runnable {
-        val (cam, overlay) = pending.getAndSet(null) ?: return@Runnable
-        if (surface == EGL14.EGL_NO_SURFACE) return@Runnable
-        try {
-            r.onDrawFrame(cam, overlay)
-            check(EGL14.eglSwapBuffers(display, surface)) { "eglSwapBuffers" }
-            submitted.value = cam
-        } catch (e: Exception) {
-            fail(e)
-        }
-    }
-    private val pending = java.util.concurrent.atomic.AtomicReference<Pair<Camera, Overlay>?>()
 
     private fun schedule() {
         if (!active || released) return
         val frame = requested ?: return
+        queued = frame
+        // Keep at most one waiting frame. New gestures replace stale work.
         if (pending.getAndSet(frame) == null) gl.post(drawFrame)
+    }
+
+    private val drawFrame = Runnable {
+        val frame = pending.getAndSet(null) ?: return@Runnable
+        if (surface == EGL14.EGL_NO_SURFACE) return@Runnable
+        try {
+            r.onDrawFrame(frame.first, frame.second)
+            check(EGL14.eglSwapBuffers(display, surface)) { "eglSwapBuffers" }
+            submitted = frame.first
+            postInvalidateOnAnimation()
+        } catch (e: Exception) {
+            fail(e)
+        }
     }
 
     private fun fail(e: Exception) {
@@ -115,7 +142,10 @@ class MapGlView(
 
     override fun onSurfaceTextureDestroyed(st: SurfaceTexture): Boolean {
         active = false
+        displayedCamera = null
+        queued = null
         pending.set(null)
+        submitted = null
         gl.post {
             stop()
             st.release()
@@ -127,11 +157,15 @@ class MapGlView(
     fun release() {
         released = true
         pending.set(null)
+        submitted = null
         // If still attached, destruction owns the texture until EGL has let go.
         if (!active) thread.quitSafely()
     }
 
-    override fun onSurfaceTextureUpdated(st: SurfaceTexture) = Unit
+    override fun onSurfaceTextureUpdated(st: SurfaceTexture) {
+        displayedCamera = submitted ?: return
+        if (!drawing) invalidate()
+    }
 
     private fun start(st: SurfaceTexture, width: Int, height: Int) {
         display = EGL14.eglGetDisplay(EGL14.EGL_DEFAULT_DISPLAY)
@@ -199,7 +233,12 @@ private class MapRenderer(private val mesh: MapMesh, private val painter: MapPai
     private var modelVao = 0
     private var modelProg = 0
     private var treeCount = 0
+    private var sceneryProg = 0
+    private var sceneryVaos = IntArray(0)
+    private var instanceBuffers = IntArray(0)
+    private lateinit var visibleInstances: java.nio.FloatBuffer
     private var stencilRef = 0
+    private lateinit var tags: MapTags
 
     // ---- colours, worked out once from the painter's palette ------------------------------------
 
@@ -209,6 +248,7 @@ private class MapRenderer(private val mesh: MapMesh, private val painter: MapPai
 
     fun onSurfaceCreated(gl: Any?, config: Any?) {
         locs.clear()
+        tags = MapTags(program(MapTags.VERTEX, MapTags.FRAGMENT), density)
         mesh.models?.let { models ->
             modelProg = program(MODEL_VS, MODEL_FS)
             val ids = IntArray(2)
@@ -227,6 +267,30 @@ private class MapRenderer(private val mesh: MapMesh, private val painter: MapPai
         wallProg = program(WALL_VS, WALL_FS)
         lineProg = program(LINE_VS, LINE_FS)
         treeProg = program(TREE_VS, TREE_FS)
+        mesh.scenery?.let { scenery ->
+            sceneryProg = program(SCENERY_VS, SCENERY_FS)
+            sceneryVaos = IntArray(scenery.batches.size)
+            instanceBuffers = IntArray(sceneryVaos.size)
+            visibleInstances = ByteBuffer.allocateDirect(scenery.batches.maxOf { it.count } * 60)
+                .order(ByteOrder.nativeOrder()).asFloatBuffer()
+            glGenVertexArrays(sceneryVaos.size, sceneryVaos, 0)
+            scenery.batches.forEachIndexed { i, batch ->
+                glBindVertexArray(sceneryVaos[i])
+                val buffers = IntArray(2)
+                glGenBuffers(2, buffers, 0)
+                glBindBuffer(GL_ARRAY_BUFFER, buffers[0])
+                glBufferData(GL_ARRAY_BUFFER, batch.vertices.capacity() * 4, batch.vertices, GL_STATIC_DRAW)
+                attribs(6, intArrayOf(3, 3))
+                glBindBuffer(GL_ARRAY_BUFFER, buffers[1])
+                instanceBuffers[i] = buffers[1]
+                for (j in 0..3) {
+                    glEnableVertexAttribArray(j + 2)
+                    glVertexAttribPointer(j + 2, if (j == 3) 3 else 4, GL_FLOAT, false, 60, j * 16)
+                    glVertexAttribDivisor(j + 2, 1)
+                }
+            }
+            glBindVertexArray(0)
+        }
 
 
         fillVao = vao(mesh.fill, mesh.fillIdx, MapMesh.FILL_STRIDE, intArrayOf(3, 2))
@@ -309,6 +373,7 @@ private class MapRenderer(private val mesh: MapMesh, private val painter: MapPai
         fill(mesh.land, rgba(p.land))
         fill(mesh.grass, rgba(p.grass))
         fill(mesh.wood, rgba(p.woodGround))
+        fill(mesh.dryGround, rgba(if (night) Color(0xFF584533) else Color(0xFFB49662)))
         ui(fillProg, "uMode", 2)
         uv4(fillProg, "uDotInk", rgba(inks.text, if (!screens) 0f else if (night) 0.16f else 0.12f))
         uv4(fillProg, "uRipple", rgba(p.shore, if (screens) 0.55f else 0f))
@@ -392,6 +457,9 @@ private class MapRenderer(private val mesh: MapMesh, private val painter: MapPai
             u4(modelProg, "uM", m)
             u1(modelProg, "uNight", if (night) 1f else 0f)
             uv4(modelProg, "uAccent", rgba(inks.a))
+            val ring = o.selectedPrp?.let(mesh.prpRings::get)
+            val wing = if (o.selectedPrp == "prp-annex") 177 else 99
+            if (ring != null) glUniform2fv(loc(modelProg, "uRing[0]"), ring.size / 2, ring, 0)
             val origin = loc(modelProg, "uOrigin")
             val halfW = w / (2f * s)
             val halfH = h / (2f * s)
@@ -405,9 +473,12 @@ private class MapRenderer(private val mesh: MapMesh, private val painter: MapPai
                 val y = (dx * sinR + dy * cosR) * squash
                 val limit = halfH + (asn * part.halfWidth + ac * part.halfDepth) * squash
                 if (y > limit + 1f || y + part.height * lift < -limit - 1f) continue
-                val picked = part.id.toFloat() == selB || (part.id == 99 && selP >= 0f)
+                val clipped = ring != null && part.id == wing
+                val picked = part.id.toFloat() == selB || clipped
+                if (clipped) ui(modelProg, "uEdges", ring!!.size / 2)
                 glUniform3f(origin, part.x, part.y, if (picked) 1f else 0f)
                 glDrawArrays(GL_TRIANGLES, part.first, part.vertexCount(s / density, picked))
+                if (clipped) ui(modelProg, "uEdges", 0)
             }
             glEnable(GL_BLEND)
         }
@@ -444,7 +515,22 @@ private class MapRenderer(private val mesh: MapMesh, private val painter: MapPai
         fill(mesh.roofs, rgba(p.roof))
         ui(fillProg, "uMode", 0)
 
-        if (treeCount > 0) {
+        val scenery = mesh.scenery
+        if (scenery != null) {
+            glUseProgram(sceneryProg)
+            u4(sceneryProg, "uM", m)
+            u1(sceneryProg, "uNight", if (night) 1f else 0f)
+            scenery.batches.forEachIndexed { i, batch ->
+                // At campus scale the upper tuft and trunk are subpixel details.
+                if (i in 1..2 && s / density < .45f) return@forEachIndexed
+                val count = batch.visible(m, visibleInstances)
+                if (count == 0) return@forEachIndexed
+                glBindVertexArray(sceneryVaos[i])
+                glBindBuffer(GL_ARRAY_BUFFER, instanceBuffers[i])
+                glBufferData(GL_ARRAY_BUFFER, count * 60, visibleInstances, GL_STREAM_DRAW)
+                glDrawArraysInstanced(GL_TRIANGLES, 0, batch.vertices.capacity() / 6, count)
+            }
+        } else if (treeCount > 0) {
             glUseProgram(treeProg)
             glBindVertexArray(treeVao)
             ui(treeProg, "uMode", 1)
@@ -465,6 +551,7 @@ private class MapRenderer(private val mesh: MapMesh, private val painter: MapPai
         lines(mesh.roofEdge, rgba(p.edge, 0.7f), keepSel = true)
         glDisable(GL_DEPTH_TEST)
         glBindVertexArray(0)
+        tags.draw(painter, cam, o, w, h)
     }
 
     // ---- drawing helpers ---------------------------------------------------------------------
@@ -601,21 +688,48 @@ uniform vec3 uOrigin;
 uniform float uNight;
 uniform vec4 uAccent;
 out vec3 vPaint;
+out highp vec2 vXY;
 void main() {
     vec3 p = aPosition / 160.0;
     p.xy = p.xy * vec2(1.00001, 0.99348) + uOrigin.xy;
     vec3 evening = aPaint.rgb * vec3(0.34,0.31,0.28) + vec3(0.043,0.036,0.032);
     float rooms = fract(sin(dot(floor((p + vec3(1.4,1.4,0.05)) / vec3(3.8,3.8,3.65)),vec3(6.13,43.87,19.7)) + uOrigin.x) * 4375.82);
     evening = mix(evening, vec3(0.99,0.76,0.42), aPaint.a * (rooms > 0.68 ? 0.8 : 0.025));
-    vPaint = mix(mix(aPaint.rgb, evening, uNight), uAccent.rgb, uOrigin.z * 0.42);
+    vXY = p.xy;
+    vPaint = mix(aPaint.rgb, evening, uNight);
     gl_Position = uM * vec4(p,1.0);
 }
 """
 private const val MODEL_FS = """#version 300 es
 precision highp float;
 in vec3 vPaint;
+in highp vec2 vXY;
+uniform highp vec3 uOrigin;
+uniform highp vec4 uAccent;
+uniform int uEdges;
+uniform vec2 uRing[24];
 out vec4 o;
-void main() { o = vec4(vPaint,1.0); }
+void main() {
+    float selected = uOrigin.z;
+    if (uEdges > 0) {
+        // PRP is a single architectural mesh. Clip even triangles spanning two wings.
+        bool inside = false;
+        float border = 1.;
+        vec2 a = uRing[uEdges-1];
+        for (int i=0; i<uEdges; ++i) {
+            vec2 b = uRing[i];
+            // Include facade panels sitting just outside the surveyed footprint.
+            vec2 ab = b-a;
+            vec2 delta = vXY-a-ab*clamp(dot(vXY-a,ab)/max(dot(ab,ab),.0001),0.,1.);
+            border = min(border,dot(delta,delta));
+            if ((a.y > vXY.y) != (b.y > vXY.y) &&
+                vXY.x < (b.x-a.x)*(vXY.y-a.y)/(b.y-a.y)+a.x) inside = !inside;
+            a = b;
+        }
+        selected = inside || border < .36 ? 1.0 : 0.0;
+    }
+    o = vec4(mix(vPaint, uAccent.rgb, selected * 0.42), 1.0);
+}
 """
 
 private const val DOTS = """
@@ -844,6 +958,35 @@ void main() {
     if (uDash.x > 0.0 && mod(vCum + clamp(x, 0.0, vL) * vMetresPerPixel, uDash.x + uDash.y) > uDash.x) discard;
     o = (abs(vId - uSelId) < 0.5 || abs(vId - uSelId2) < 0.5) ? uSelColor : uColor;
 }
+"""
+
+private const val SCENERY_VS = """#version 300 es
+layout(location=0) in vec3 position;
+layout(location=1) in vec3 normal;
+layout(location=2) in vec4 east;
+layout(location=3) in vec4 north;
+layout(location=4) in vec4 up;
+layout(location=5) in vec3 paint;
+uniform mat4 uM;
+uniform float uNight;
+out vec3 tint;
+void main() {
+    vec4 p = vec4(position, 1.0);
+    gl_Position = uM * vec4(dot(east,p), dot(north,p), dot(up,p), 1.);
+    // The preview uses a warm hemisphere and a sun from the southwest.
+    mat3 m = transpose(mat3(east.xyz, north.xyz, up.xyz));
+    vec3 n = normalize(m * (normal / vec3(dot(m[0],m[0]),dot(m[1],m[1]),dot(m[2],m[2]))));
+    float sun = max(0.,dot(n,normalize(vec3(-125.,-120.,215.))));
+    vec3 ambient = mix(vec3(1.,.86,.75),vec3(1.),.5+.5*n.z);
+    vec3 light = ambient * mix(2.15,.65,uNight) + sun * mix(1.7,.39,uNight);
+    tint = pow(paint * light / 3.14159, vec3(.455));
+}
+"""
+private const val SCENERY_FS = """#version 300 es
+precision highp float;
+in vec3 tint;
+out vec4 o;
+void main() { o = vec4(tint,1.); }
 """
 
 private const val TREE_VS = """#version 300 es

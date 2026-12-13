@@ -23,13 +23,12 @@ import android.os.Looper
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -257,7 +256,10 @@ private fun MapScreen(scene: Scene, snapshot: Snapshot, onBack: (() -> Unit)?) {
             val models = runCatching {
                 context.assets.open("campus-map/structures.bin").use { CampusModels.read(it, scene.buildings.size) }
             }.getOrNull()
-            runCatching { MapMesh(scene, density, models) }.getOrNull()
+            val scenery = runCatching {
+                context.assets.open("campus-map/scenery.bin").use(Scenery::read)
+            }.onFailure { android.util.Log.w("larpVIT", "Scenery unavailable", it) }.getOrNull()
+            runCatching { MapMesh(scene, density, models, scenery) }.getOrNull()
         }
     }
 
@@ -562,9 +564,11 @@ private fun MapScreen(scene: Scene, snapshot: Snapshot, onBack: (() -> Unit)?) {
             progress?.let { p -> routePts?.let { Guide.ahead(it, p) } } ?: routePts
         }
         val baseOverlay = remember(pick, scene, remaining, meXY, pinCats) {
+            val prp = (pick as? Pick.Prp)?.block?.id ?: (pick as? Pick.Venue)?.spot?.prp?.id
+                ?: (pick as? Pick.Place)?.p?.poi?.id?.takeIf { id -> scene.prpBlocks.any { it.first.id == id } }
             Overlay(
-                selectedBuilding = (pick as? Pick.Block)?.b?.index ?: (pick as? Pick.Place)?.let { p -> scene.buildingAt(p.x, p.y)?.index },
-                selectedPrp = (pick as? Pick.Prp)?.block?.id ?: (pick as? Pick.Venue)?.spot?.prp?.id,
+                selectedBuilding = if (prp != null) null else (pick as? Pick.Block)?.b?.index ?: (pick as? Pick.Place)?.let { p -> scene.buildingAt(p.x, p.y)?.index },
+                selectedPrp = prp,
                 selectedPoi = (pick as? Pick.Place)?.p?.poi?.id ?: (pick as? Pick.Venue)?.spot?.poi?.id,
                 route = remaining,
                 me = meXY,
@@ -577,7 +581,7 @@ private fun MapScreen(scene: Scene, snapshot: Snapshot, onBack: (() -> Unit)?) {
             androidx.compose.runtime.key(glMesh, inks) {
                 androidx.compose.ui.viewinterop.AndroidView(
                     factory = { MapGlView(it, glMesh, painter, inks, density) { useGl = false }.also { v -> glView = v } },
-                    modifier = Modifier.fillMaxSize(),
+                    modifier = Modifier.fillMaxSize().clipToBounds(),
                     onRelease = { v ->
                         v.release()
                         if (glView === v) glView = null
@@ -604,10 +608,10 @@ private fun MapScreen(scene: Scene, snapshot: Snapshot, onBack: (() -> Unit)?) {
                         camera = n
                     }
                 }
-                .pointerInput(scene, w, h, pinCats) {
+                .pointerInput(scene, w, h, pinCats, pick) {
                     detectTapGestures(
                         onTap = { pos ->
-                            val hit = painter.hit(pos.x, pos.y, glView?.displayedCamera ?: camera.copy(tilt = tiltAnim.value), w, h)
+                            val hit = painter.hit(pos.x, pos.y, glView?.displayedCamera ?: camera.copy(tilt = tiltAnim.value), w, h, baseOverlay)
                             select(
                                 when (hit) {
                                     is ScenePoi -> Pick.Place(hit)
@@ -629,11 +633,10 @@ private fun MapScreen(scene: Scene, snapshot: Snapshot, onBack: (() -> Unit)?) {
             val o = baseOverlay.copy(routePhase = phase.value, mePulse = pulse.value)
             val cam = camera.copy(tilt = tiltAnim.value)
             val gpu = if (glMesh != null) glView else null
-            gpu?.render(cam, baseOverlay)
-            drawIntoCanvas {
-                val c = it.nativeCanvas
-                if (glMesh == null) painter.drawStatic(c, size.width, size.height, cam, o)
-                painter.drawLive(c, size.width, size.height, gpu?.displayedCamera ?: cam, o, letters = glMesh != null)
+            if (gpu != null) gpu.render(cam, o)
+            else if (glMesh == null) drawIntoCanvas {
+                painter.drawStatic(it.nativeCanvas, size.width, size.height, cam, o)
+                painter.drawLive(it.nativeCanvas, size.width, size.height, cam, o)
             }
         }
 
@@ -692,8 +695,8 @@ private fun MapScreen(scene: Scene, snapshot: Snapshot, onBack: (() -> Unit)?) {
         // Right: compass, 2.5D/flat, and you.
         Column(Modifier.align(Alignment.CenterEnd).padding(end = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             RoundButton("North up", { flyTo(camera.x, camera.y, camera.scale, 0f) }) {
-                val rot = camera.rot
                 Canvas(Modifier.size(22.dp)) {
+                    val rot = camera.rot
                     rotate(-rot * 180f / PI.toFloat()) {
                         val c = Offset(size.width / 2, size.height / 2)
                         val p = androidx.compose.ui.graphics.Path().apply {
@@ -726,15 +729,15 @@ private fun MapScreen(scene: Scene, snapshot: Snapshot, onBack: (() -> Unit)?) {
         }
 
         // Bottom: the picked place, a route, or your next class.
-        Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp)) {
-            AnimatedVisibility(pick == null && route == null, enter = fadeIn(), exit = fadeOut()) {
+        Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp), contentAlignment = Alignment.BottomCenter) {
+            if (pick == null && route == null) {
                 Column {
                     Legend()
                     Spacer(Modifier.height(6.dp))
                     NextClass(scene, snapshot, onShow = { p -> select(p) }, onWalk = { p -> select(p); routeTo(p) })
                 }
             }
-            AnimatedVisibility(pick != null, enter = slideInVertically { it / 2 } + fadeIn(), exit = slideOutVertically { it / 2 } + fadeOut()) {
+            androidx.compose.animation.AnimatedVisibility(pick != null, enter = if (motion) slideInVertically { it / 2 } + fadeIn() else EnterTransition.None, exit = ExitTransition.None) {
                 pick?.let { p ->
                     PickCard(scene, p, route, mode, routeFrom,
                         onMode = { m -> mode = m; routeTo(p) },

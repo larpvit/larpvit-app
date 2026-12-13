@@ -105,7 +105,7 @@ class Scene(val map: CampusMap) {
      * Trees in the woods and scrub, on a jittered grid and clear of buildings: x, y and crown
      * radius in metres, three floats a tree. Worked out once; drawing them is a few circles each.
      */
-    val trees: FloatArray = run {
+    val trees: FloatArray by lazy {
         val out = ArrayList<Float>()
         val rnd = java.util.Random(7)
         val clearance = roads + paths + walls

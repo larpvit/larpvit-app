@@ -233,6 +233,21 @@ const evenAcross = (n, most) => { const lines = Math.ceil(n / most) || 1; return
 
 const dayWord = (n) => (n === 0 ? "Today" : n === 1 ? "Tomorrow" : `${n} days`);
 
+function pastPapers(code) {
+  const [name, directory] = {
+    vellore: ["ExamCooker", "https://examcooker.acmvit.in/past_papers"],
+    chennai: ["V Help", "https://www.vhelpcc.com/"],
+    ap: ["PaperVault", "https://kunal4060.github.io/papervault/"],
+    bhopal: ["VIT Bhopal PYQ", "https://vitbhopal-pyq.vercel.app/vit-bhopal-pyq"],
+  }[App.campus];
+  const key = (code || "").trim().toUpperCase();
+  const direct = App.campus === "vellore" && /^[A-Z]{3,5}[0-9]{3,4}[A-Z]?$/.test(key);
+  const open = (url) => () => api("open_link", { url }).catch(toast);
+  return h("div.row.wrap", { style: { margin: "8px 0" } },
+    direct ? button(`${key} papers ↗`, open(directory + "/" + key)) : null,
+    button(direct ? "All papers · ExamCooker ↗" : `Past papers · ${name} ↗`, open(directory)));
+}
+
 function examCard(e, d, today) {
   const n = d ? Dates.between(today, d) : null;
   const room = e.venue === "-" ? "" : e.venue;
@@ -243,7 +258,8 @@ function examCard(e, d, today) {
         h("div.strong", null, e.courseName),
         small([e.time, e.session].filter(Boolean).join(" · ")),
         small(room || e.seat ? [room, e.seat && `Seat ${e.seat}`].filter(Boolean).join(" · ") : "Room and seat not out yet")),
-      n != null && n >= 0 ? h("span.badge", { class: n <= 3 ? "on" : "" }, dayWord(n)) : null));
+      n != null && n >= 0 ? h("span.badge", { class: n <= 3 ? "on" : "" }, dayWord(n)) : null),
+    pastPapers(e.courseCode));
 }
 
 // ---- attendance -----------------------------------------------------------------------------------
@@ -346,6 +362,23 @@ function assignmentsTab(s) {
     })))));
 }
 
+function revisionCard(s, upcoming) {
+  const now = new Date();
+  if (!upcoming.some(({ d }) => d > now)) return null;
+  const week = weekOf(s, App.slots), cal = calendarOf(s.calendar);
+  const blocks = revisionPlan(now, upcoming, (day) => classesOn(week, day, cal).map((x) => x.meeting));
+  const row = ({ day, start, e }) => h("button.linkrow", { type: "button",
+    onclick: () => go("academics", { tab: 4, code: e.courseCode }) },
+    h("div.row.wrap", null, h("div.strong", null, Dates.short(day), " · ", Dates.clock(start), "–", Dates.clock(start + 45)),
+      h("div.grow", null, e.courseCode, " · ", e.courseName), small("Materials →")));
+  return h("div.card", null, h("div.strong", null, "Revision plan"),
+    small(blocks.length ? "Next 7 days · 45 minutes each" : "No available sessions in the next seven days"),
+    !s.timetable.length ? small("No timetable yet. Check for clashes.") : null,
+    blocks.slice(0, 2).map(row),
+    blocks.length > 2 ? h("details", null, h("summary", { style: { cursor: "pointer" } },
+      `${blocks.length - 2} more sessions`), blocks.slice(2).map(row)) : null);
+}
+
 function examsTab(s) {
   const today = Dates.addDays(new Date(), 0);
   const dated = s.exams.map((e) => ({ e, d: Dates.vtop(e.date) })).filter((x) => x.d).sort((a, b) => a.d - b.d);
@@ -353,6 +386,7 @@ function examsTab(s) {
   const past = dated.filter((x) => x.d < today);
   return h("div.stack", null,
     h("div.row.wrap", null, upcoming.length ? button("Exam board: every paper at a glance", () => go("examboard"), "solid") : null, button("Make-up, arrear and other exams", () => go("otherexams"))),
+    revisionCard(s, upcoming),
     upcoming.length ? h("div.grid2", null, upcoming.map(({ e, d }) => examCard(e, d, today))) : empty("Your exam schedule shows here once VTOP publishes it."),
     past.length ? [h("h2", null, "Past"), h("div.grid2", { style: { opacity: 0.7 } }, past.map(({ e, d }) => examCard(e, d, today)))] : null);
 }

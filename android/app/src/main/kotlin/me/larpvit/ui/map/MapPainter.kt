@@ -66,11 +66,11 @@ class MapPainter(context: Context, private val scene: Scene, private val inks: I
     }
     private val dots = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val dotMatrix = Matrix()
-    private val label = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+    private val label = Paint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG).apply {
         typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
         textAlign = Paint.Align.CENTER
     }
-    private val halo = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+    private val halo = Paint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG).apply {
         typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
         textAlign = Paint.Align.CENTER
         style = Paint.Style.STROKE
@@ -403,17 +403,29 @@ class MapPainter(context: Context, private val scene: Scene, private val inks: I
         for (b in solids) drawSolid(canvas, b.shape, b.holes, b.height, b.tone, b.selected, b.letter, edgeW, b.arches)
     }
 
-    /** What moves every frame on top of the campus: the route's dashes, pins, labels and you. Cheap. */
-    fun drawLive(canvas: Canvas, width: Float, height: Float, cam: Camera, o: Overlay, letters: Boolean = false) {
-        setView(width, height, cam)
-        // Over the GPU map, the PRP blocks' letters come here, on their roofs.
-        if (letters && s / density > 0.34f) {
+    // GL owns a separate set of mutable paints, paths and collision buffers.
+    internal fun forRenderer(context: Context) = MapPainter(context, scene, inks, density)
+
+    internal fun drawTags(atlas: MapTags, width: Int, height: Int, cam: Camera, overlay: Overlay) {
+        setView(width.toFloat(), height.toFloat(), cam)
+        if (s / density > .34f) {
             label.textSize = dp(13f)
             for ((p, sh, hgt) in scene.prpBlocks) {
-                label.color = argb(if (p.id == o.selectedPrp) inks.paper else inks.text)
-                canvas.drawText(p.letter, sx(sh.cx, sh.cy), sy(sh.cx, sh.cy, hgt) + dp(4.5f), label)
+                label.color = argb(if (p.id == overlay.selectedPrp) inks.paper else inks.text)
+                val x = sx(sh.cx, sh.cy)
+                val y = sy(sh.cx, sh.cy, hgt) + dp(4.5f)
+                atlas.stamp("wing:" + p.letter + label.color, x, y, dp(10f), dp(15f), dp(5f)) {
+                    it.drawText(p.letter, x, y, label)
+                }
             }
         }
+        drawPins(null, overlay, atlas)
+        drawLabels(null, overlay, atlas)
+    }
+
+    /** What moves every frame on top of the campus: the route's dashes, pins, labels and you. Cheap. */
+    fun drawLive(canvas: Canvas, width: Float, height: Float, cam: Camera, o: Overlay, tags: Boolean = true) {
+        setView(width, height, cam)
         val r = o.route?.takeIf { it.size >= 4 }
         routeOn = r != null
         if (r != null) {
@@ -433,8 +445,10 @@ class MapPainter(context: Context, private val scene: Scene, private val inks: I
             canvas.drawCircle(sx(r[0], r[1]), sy(r[0], r[1]), dp(6f), stroke)
         }
 
-        drawPins(canvas, o)
-        drawLabels(canvas, o)
+        if (tags) {
+            drawPins(canvas, o)
+            drawLabels(canvas, o)
+        }
 
         // You.
         o.me?.let { m ->
@@ -684,6 +698,7 @@ class MapPainter(context: Context, private val scene: Scene, private val inks: I
 
     /** The pins drawn last time, so a tap only ever finds a pin you can see. */
     private val shown = ArrayList<ScenePoi>()
+    private val pinDepthOrder = ArrayList<ScenePoi>()
     private val placed = FloatArray(pinOrder.size * 2)
     private val named = scene.buildings.filter { it.name.isNotBlank() }.sortedByDescending { it.footprint }
 
@@ -696,7 +711,7 @@ class MapPainter(context: Context, private val scene: Scene, private val inks: I
      * Pins for the places in view, the selected one big and in ink A. Where pins would crowd,
      * the more useful place keeps its pin; zooming in brings the rest back.
      */
-    private fun drawPins(canvas: Canvas, o: Overlay) {
+    private fun layoutPins(o: Overlay) {
         val cats = o.pinCats
         shown.clear()
         val gap = dp(if (cats != null) 9f else 12f)
@@ -721,29 +736,40 @@ class MapPainter(context: Context, private val scene: Scene, private val inks: I
             placed[shown.size * 2 + 1] = py
             shown += p
         }
+    }
+
+    private fun drawPins(target: Canvas?, o: Overlay, atlas: MapTags? = null) {
+        layoutPins(o)
         // Small from afar, a little bigger close up, so they never swamp the buildings.
         val pinR = dp(3.4f + 1.6f * ((s / density - 0.3f) / 1.2f).coerceIn(0f, 1f))
         // Drawn back to front, so nearer pins sit over farther ones.
-        shown.sortByDescending { depth(it.x, it.y) }
-        for (p in shown) {
+        // Depth affects paint order only. Label collision priority stays fixed as the camera turns.
+        pinDepthOrder.clear()
+        pinDepthOrder.addAll(shown)
+        pinDepthOrder.sortByDescending { depth(it.x, it.y) }
+        for (p in pinDepthOrder) {
             val c = p.poi.cat
             val px = sx(p.x, p.y)
             val py = sy(p.x, p.y)
             val sel = p.poi.id == o.selectedPoi
-            val r = if (sel) dp(9f) else pinR
-            if (sel) {
-                // A stalk, so the pin stands up off the ground like the buildings.
-                stroke.color = argb(inks.text)
-                stroke.strokeWidth = dp(2f)
-                canvas.drawLine(px, py, px, py - dp(16f), stroke)
-                fill.color = argb(inks.text, 0.25f)
-                canvas.drawOval(RectF(px - dp(5f), py - dp(2f), px + dp(5f), py + dp(2f)), fill)
-            }
-            val top = if (sel) py - dp(16f) else py
+            val r = if (sel) dp(9f) else if (atlas == null) pinR else kotlin.math.round(pinR * 2f) / 2f
             val m = markOf(c)
-            // A paper rim first, so the mark reads on any roof or road.
-            mark(canvas, m, px, top, r + if (sel) dp(2f) else dp(1.6f), argb(inks.paper), null)
-            mark(canvas, m, px, top, r, if (sel) argb(inks.a) else argb(inks.markInk(m)), if (m == Mark.Block && !sel) argb(inks.text) else null)
+            fun paint(canvas: Canvas) {
+                if (sel) {
+                    // A stalk, so the pin stands up off the ground like the buildings.
+                    stroke.color = argb(inks.text)
+                    stroke.strokeWidth = dp(2f)
+                    canvas.drawLine(px, py, px, py - dp(16f), stroke)
+                    fill.color = argb(inks.text, 0.25f)
+                    canvas.drawOval(RectF(px - dp(5f), py - dp(2f), px + dp(5f), py + dp(2f)), fill)
+                }
+                val top = if (sel) py - dp(16f) else py
+                // A paper rim first, so the mark reads on any roof or road.
+                mark(canvas, m, px, top, r + if (sel) dp(2f) else dp(1.6f), argb(inks.paper), null)
+                mark(canvas, m, px, top, r, if (sel) argb(inks.a) else argb(inks.markInk(m)), if (m == Mark.Block && !sel) argb(inks.text) else null)
+            }
+            if (atlas == null) paint(checkNotNull(target))
+            else atlas.stamp("mark:$m:$sel:$r", px, py, dp(15f), dp(if (sel) 32f else 10f), dp(10f), ::paint)
         }
     }
 
@@ -769,25 +795,37 @@ class MapPainter(context: Context, private val scene: Scene, private val inks: I
         }
     }
 
+    // The text and font sizes are stable for the lifetime of this painter.
+    private val widths = HashMap<String, FloatArray>()
+    private val shortNames = (named.map { it.name } + pinOrder.map { it.poi.name }).associateWith(::shortName)
+    private val taken = Array(named.size + pinOrder.size + 2) { RectF() }
+
     /** Building names on their roofs and place names by their pins, biggest first, never overlapping. */
-    private fun drawLabels(canvas: Canvas, o: Overlay) {
-        val taken = ArrayList<RectF>()
+    private fun drawLabels(target: Canvas?, o: Overlay, atlas: MapTags? = null) {
+        var used = 0
         fun place(text: String, x: Float, y: Float, size: Float, strong: Boolean): Boolean {
             label.textSize = size
-            val tw = label.measureText(text)
-            val box = RectF(x - tw / 2 - dp(2.5f), y - size, x + tw / 2 + dp(2.5f), y + dp(3f))
-            if (box.right < 0 || box.left > w || box.bottom < 0 || box.top > h) return false
-            // A little air between names, so two never read as one.
-            val room = RectF(box.left - dp(5f), box.top - dp(2f), box.right + dp(5f), box.bottom + dp(2f))
-            if (taken.any { RectF.intersects(it, room) }) return false
-            taken += room
+            if (y + dp(3f) < 0 || y - size > h) return false
+            val index = if (strong) 2 else if (size == dp(9f)) 0 else 1
+            val metrics = widths.getOrPut(text) { FloatArray(3) }
+            if (metrics[index] == 0f) metrics[index] = label.measureText(text) / 2 + dp(2.5f)
+            val half = metrics[index]
+            if (x + half < 0 || x - half > w) return false
+            val room = taken[used]
+            room.set(x - half - dp(5f), y - size - dp(2f), x + half + dp(5f), y + dp(5f))
+            for (i in 0 until used) if (RectF.intersects(taken[i], room)) return false
+            used++
             // A paper tag under the name: lines behind never show through the gaps between words.
             halo.textSize = size
             halo.strokeWidth = dp(2.6f)
             halo.color = argb(land, 0.95f)
-            canvas.drawText(text, x, y, halo)
             label.color = argb(if (strong) inks.a else inks.text)
-            canvas.drawText(text, x, y, label)
+            fun paint(canvas: Canvas) {
+                canvas.drawText(text, x, y, halo)
+                canvas.drawText(text, x, y, label)
+            }
+            if (atlas == null) paint(checkNotNull(target))
+            else atlas.stamp("text:$index:$text", x, y, half, size + dp(3f), dp(6f), ::paint)
             return true
         }
         // The selection always gets its name, once: a place named like its building isn't labelled twice.
@@ -806,18 +844,19 @@ class MapPainter(context: Context, private val scene: Scene, private val inks: I
             if (b.index == o.selectedBuilding) continue
             // Small footprints only when zoomed in enough to have room.
             if (b.footprint * s * s < dp(900f)) continue
-            place(shortName(b.name), sx(b.shape.cx, b.shape.cy), sy(b.shape.cx, b.shape.cy, b.height) + dp(4f), dp(9.5f), false)
+            place(shortNames.getValue(b.name), sx(b.shape.cx, b.shape.cy), sy(b.shape.cx, b.shape.cy, b.height) + dp(4f), dp(9.5f), false)
         }
         if (zoom < 0.6f) return
         for (p in shown) {
             if (p.poi.id == o.selectedPoi) continue
-            place(shortName(p.poi.name), sx(p.x, p.y), sy(p.x, p.y) - dp(7f), dp(9f), false)
+            place(shortNames.getValue(p.poi.name), sx(p.x, p.y), sy(p.x, p.y) - dp(7f), dp(9f), false)
         }
     }
 
     /** Hit test: a pin within reach first, then the nearest building whose roof or walls are under the finger. */
-    fun hit(px: Float, py: Float, cam: Camera, width: Float, height: Float): Any? {
+    fun hit(px: Float, py: Float, cam: Camera, width: Float, height: Float, overlay: Overlay? = null): Any? {
         setView(width, height, cam)
+        if (overlay != null) layoutPins(overlay)
         val reach = dp(22f)
         var best: ScenePoi? = null
         var bestD = reach

@@ -138,6 +138,7 @@ private fun Paper(exam: Exam, day: LocalDate, today: LocalDate, modifier: Modifi
                 Box(Modifier.feltClickable(role = Role.Button, onClick = onMaterials)) { InkChip("Materials") }
                 Box(Modifier.feltClickable(role = Role.Button, onClick = onCalendar)) { InkChip("Add to calendar") }
             }
+            PastPapers(exam.courseCode)
         }
     }
 }

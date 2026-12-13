@@ -155,6 +155,12 @@ internal fun CampusTab(state: UiState, snapshot: Snapshot) {
         LinkRow("Free with friends", null) { nav.go(Route.Friends) }
 
         ListHead("04", "Help")
+        if (state.campus == me.larpvit.vtop.Campus.Vellore) {
+            val context = androidx.compose.ui.platform.LocalContext.current
+            LinkRow("Library account", "WebOPAC ↗", preview = "Sign in to search or renew books") {
+                context.openResource("https://webopac.vit.ac.in/")
+            }
+        }
         LinkRow("Emergency numbers", state.campus.label) { nav.go(Route.Emergency) }
     }
 }

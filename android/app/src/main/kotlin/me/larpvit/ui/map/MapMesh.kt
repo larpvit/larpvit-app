@@ -10,7 +10,7 @@ import kotlin.math.sqrt
  * (so windows, archways and edges are worked out per pixel), and every line as a run of
  * segments the shader widens on the screen. Nothing here depends on the camera or the theme.
  */
-class MapMesh(scene: Scene, private val density: Float, val models: CampusModels? = null) {
+class MapMesh(scene: Scene, private val density: Float, val models: CampusModels? = null, val scenery: Scenery? = null) {
     class Range(val first: Int, val count: Int)
 
     private class Floats(cap: Int = 4096) {
@@ -151,6 +151,7 @@ class MapMesh(scene: Scene, private val density: Float, val models: CampusModels
     val land: Range
     val grass: Range
     val wood: Range
+    val dryGround: Range
     val water: Range
     val roofs: Range
     val shadows: Range
@@ -171,15 +172,19 @@ class MapMesh(scene: Scene, private val density: Float, val models: CampusModels
     val wallIdx: IntArray
     val line: FloatArray
     val lineIdx: IntArray
-    val trees: FloatArray = scene.trees
+    val trees: FloatArray = scenery?.shadows ?: scene.trees
 
     /** A PRP block's id in the shaders: after every building's index. */
+    val prpRings = scene.prpBlocks.associate { (block, sh) ->
+        block.id to FloatArray(2 * sh.size) { if (it % 2 == 0) sh.x[it / 2] else sh.y[it / 2] }
+    }
     val prpIds: Map<String, Float> = scene.prpBlocks.mapIndexed { i, p -> p.first.id to (PRP_BASE + i).toFloat() }.toMap()
 
     init {
         land = fillRange { scene.boundary.forEach { polygon(it, emptyList(), 0f, -1f, 0f) } }
         val isWood = { k: String -> k == "wood" || k == "forest" || k == "scrub" }
-        grass = fillRange { scene.green.forEachIndexed { i, g -> if (!isWood(scene.greenKinds[i])) polygon(g, emptyList(), 0f, -1f, 0f) } }
+        grass = fillRange { scene.green.forEachIndexed { i, g -> if (scene.greenKinds[i] != "dry_ground" && !isWood(scene.greenKinds[i])) polygon(g, emptyList(), 0f, -1f, 0f) } }
+        dryGround = fillRange { scene.green.forEachIndexed { i, g -> if (scene.greenKinds[i] == "dry_ground") polygon(g, emptyList(), 0f, -1f, 0f) } }
         wood = fillRange { scene.green.forEachIndexed { i, g -> if (isWood(scene.greenKinds[i])) polygon(g, emptyList(), 0f, -1f, 0f) } }
         water = fillRange { scene.water.forEach { polygon(it, emptyList(), 0f, -1f, 0f) } }
 
@@ -193,13 +198,32 @@ class MapMesh(scene: Scene, private val density: Float, val models: CampusModels
         }
         scene.prpBlocks.forEachIndexed { i, (_, sh, height) -> solids += Solid(sh, emptyList(), height, 3, (PRP_BASE + i).toFloat(), emptyList()) }
 
-        for (fence in scene.walls) if (fence.kind == "wall") {
+        if (scenery == null) for (fence in scene.walls) if (fence.kind == "wall") {
             walls(fence.shape, 2.55f, -100f, 0, false, emptyList(), open = true)
         }
         val exteriors = if (models == null) solids else emptyList()
         roofs = fillRange { for (s in exteriors) polygon(s.shape, s.holes, s.height, s.id, s.tone.toFloat()) }
         // Shadows from the outline alone, lifted to the roof: the shader throws them along the ground.
-        shadows = fillRange { for (s in solids) if (models == null || s.id.toInt() !in 165..176 && s.id.toInt() !in 126..127) polygon(s.shape, emptyList(), s.height, s.id, 0f) }
+        shadows = fillRange {
+            for (s in solids) {
+                if (models != null && (s.id.toInt() in 165..176 || s.id.toInt() in 126..127)) continue
+                polygon(s.shape, s.holes, s.height, s.id, 0f)
+                // Connect the projected silhouette to the footprint, including courtyard walls.
+                for (ring in listOf(s.shape) + s.holes) {
+                    val base = fillVerts
+                    for (i in 0 until ring.size) {
+                        for (level in 0..1) {
+                            fv.add(ring.x[i]); fv.add(ring.y[i]); fv.add(level * s.height)
+                            fv.add(s.id); fv.add(0f); fillVerts++
+                        }
+                        val a = base + i * 2
+                        val b = base + (i + 1) % ring.size * 2
+                        fi.add(a); fi.add(b); fi.add(b + 1)
+                        fi.add(a); fi.add(b + 1); fi.add(a + 1)
+                    }
+                }
+            }
+        }
         for (s in exteriors) {
             walls(s.shape, s.height, s.id, s.tone, inner = false, s.arches)
             for (h in s.holes) walls(h, s.height, s.id, s.tone, inner = true, emptyList())
@@ -216,7 +240,7 @@ class MapMesh(scene: Scene, private val density: Float, val models: CampusModels
         sleepers = lineRange { scene.walls.forEach { if (it.kind == "rail") line(it.shape, false, 0f, w(1.2f, dp(1f), 1e5f)) } }
         edge = lineRange { scene.boundary.forEach { line(it, true, 0f, px(1.2f)) } }
         roofEdge = lineRange {
-            for (s in solids) {
+            for (s in exteriors) {
                 line(s.shape, true, s.height, px(1.1f), s.id)
                 for (h in s.holes) line(h, true, s.height, px(1.1f), s.id)
             }

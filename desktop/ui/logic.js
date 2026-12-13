@@ -213,6 +213,33 @@ function classesOn(week, date, cal) {
   return wd ? week[wd] || [] : [];
 }
 
+// Mirror Android's Revision.kt. Leave ten minutes either side of class and skip exam days.
+function revisionPlan(now, exams, meetings) {
+  const ordered = [...exams].sort((a, b) => a.d - b.d);
+  const counts = new Map(), blocks = [];
+  const earliest = now.getHours() * 60 + now.getMinutes() + 5;
+  for (let offset = 0; offset < 7; offset++) {
+    const day = Dates.addDays(now, offset);
+    if (ordered.some(({ d }) => +d === +day)) continue;
+    const busy = meetings(day), used = new Set();
+    for (const [first, last] of [[540, 735], [840, 1215]]) {
+      let start = first;
+      while (start <= last && ((!offset && start < earliest) ||
+        busy.some((m) => start < m.end + 10 && start + 55 > m.start))) start += 15;
+      if (start > last) continue;
+      const tomorrow = +Dates.addDays(day, 1);
+      const count = (x) => counts.get(x.e.courseCode) || 0;
+      const next = ordered.filter(({ e, d }) => d > day && e.courseCode.trim() && !used.has(e.courseCode))
+        .sort((a, b) => Number(+b.d === tomorrow) - Number(+a.d === tomorrow) || count(a) - count(b))[0];
+      if (!next) break;
+      blocks.push({ day, start, e: next.e });
+      used.add(next.e.courseCode);
+      counts.set(next.e.courseCode, count(next) + 1);
+    }
+  }
+  return blocks;
+}
+
 function planFor(week, at, cal) {
   const minute = at.getHours() * 60 + at.getMinutes();
   const today = classesOn(week, at, cal);
@@ -258,4 +285,4 @@ const matchKey = (name) => facultyKey(name).split(" ").sort().join(" ");
 const titleCase = (s) => (s || "").toLowerCase().replace(/(^|[\s(.-])(\p{L})/gu, (m, a, b) => a + b.toUpperCase());
 const clubName = (s) => titleCase(s).replace(/\(([^()]+)\)/g, (m, x) => `(${x.toUpperCase()})`).replace(/\bVit\b/g, "VIT");
 
-if (typeof module !== "undefined") module.exports = { Rules, parseSlots, splitSlots, Dates, calendarOf, planFor, remainingFor, weekOf, facultyKey, matchKey, clubName };
+if (typeof module !== "undefined") module.exports = { Rules, parseSlots, splitSlots, Dates, calendarOf, planFor, remainingFor, weekOf, facultyKey, matchKey, clubName, revisionPlan };

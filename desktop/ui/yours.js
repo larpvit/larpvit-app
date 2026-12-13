@@ -391,7 +391,8 @@ function screenExamBoard(s) {
           h("span.badge", { class: !done && n <= 3 ? "on" : "" }, done ? "Done" : n === 0 ? "Today" : n === 1 ? "Tomorrow" : `${n} days`)),
         done ? null : h("div.row.wrap", { style: { marginTop: "10px" } },
           button("Materials", () => go("academics", { tab: 4, code: e.courseCode })),
-          button("Add to calendar", () => Ics.exam(e).catch((x) => toast(x))))),
+          button("Add to calendar", () => Ics.exam(e).catch((x) => toast(x))),
+          pastPapers(e.courseCode))),
     ];
   });
   const others = [...new Set(dated.map((x) => x.e.type))].filter((t) => t !== group);
@@ -850,7 +851,7 @@ function screenCourse(s, args) {
     }, (e) => body.replaceChildren(errorNote(e, () => load(true))));
   };
   load();
-  box.append(...pageTitle(c.code, `${Names.all()[c.code] || c.name} · ${c.typeName || c.type}`, button("Refresh", () => load(true)), button("Back", () => history.back())).flat().filter(Boolean), body);
+  box.append(...pageTitle(c.code, `${Names.all()[c.code] || c.name} · ${c.typeName || c.type}`, button("Refresh", () => load(true)), button("Back", () => history.back())).flat().filter(Boolean), pastPapers(c.code), body);
   return h("div.page", null, box);
 }
 
@@ -1146,6 +1147,9 @@ function screenMore(s) {
     h("div.title", null, h("h1", null, "Campus"), iconButton("search", "Search (Ctrl+K)", () => Palette.open())),
     h("div.sub", null, s ? [shortSemester(s.semester.name), s.profile?.hostel?.block ? s.profile.hostel.block : null].filter(Boolean).join(" · ") : here().map ? "VTOP, the mess, the map" : "VTOP and the library"),
     here().map ? h("div.todaygrid", { style: { marginTop: "14px" } }, messTile(), mapTile(next)) : here().library ? h("div", { style: { marginTop: "14px" } }, libraryTile()) : null,
+    App.campus === "vellore" ? h("div.row.wrap", { style: { marginTop: "14px" } },
+      button("Library account ↗", () => api("open_link", { url: "https://webopac.vit.ac.in/" }).catch(toast)),
+      small("Sign in to WebOPAC to search or renew books")) : null,
     groups.map(([title, items], gi) => [h("h2", null, h("span.chip-cut", { "aria-hidden": "true" }), title),
       h("div.index.hublist", { style: { borderTop: 0 } }, items.map(([r, t, note]) => h("div.indexrow", null, h("button.indexhead", { type: "button", style: { padding: "13px 0" }, onclick: () => go(r) }, h("div.grow.strong", null, t), App.mobile ? null : h("span.label", null, note)))))]));
 }

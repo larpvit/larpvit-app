@@ -240,6 +240,7 @@ internal fun CourseScreen(route: Route.Course) {
     ) {
         item(key = "top") {
             Column {
+                PastPapers(course.code)
                 cached?.let { Freshness(it.at) }
                 errors[route.key]?.let { ErrorNote(it) { repo.materials.load(course, force = true) } }
                 if (cached != null) {

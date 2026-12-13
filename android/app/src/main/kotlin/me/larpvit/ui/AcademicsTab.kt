@@ -129,7 +129,7 @@ internal fun AcademicsTab(snapshot: Snapshot) {
                         StudyTab.Notes -> NotesPane(state, snapshot)
                         StudyTab.Marks -> MarksSegment(snapshot)
                         StudyTab.Tasks -> AssignmentsSegment(snapshot)
-                        StudyTab.Exams -> ExamsSegment(snapshot.exams)
+                        StudyTab.Exams -> ExamsSegment(snapshot)
                         StudyTab.Grades -> GradesSegment(snapshot, scenario)
                         StudyTab.Files -> MaterialsSegment(snapshot)
                         else -> FacultySegment(snapshot)
@@ -318,7 +318,8 @@ internal fun AssignmentChip(a: Assignment, today: LocalDate) {
 internal fun Exam.day(): LocalDate? = vtopDate(date)
 
 @Composable
-private fun ExamsSegment(exams: List<Exam>) {
+private fun ExamsSegment(snapshot: Snapshot) {
+    val exams = snapshot.exams
     if (exams.isEmpty()) {
         Mono("No exams scheduled yet")
         return
@@ -327,7 +328,8 @@ private fun ExamsSegment(exams: List<Exam>) {
     val repo = LocalRepo.current
     val inks = LocalInks.current
     val book by repo.points.book.collectAsState()
-    val today = LocalDate.now()
+    val now = currentMinute()
+    val today = now.toLocalDate()
     val dated = exams.mapNotNull { e -> e.day()?.let { e to it } }
     val (done, upcoming) = dated.partition { it.second.isBefore(today) }.let { (d, u) -> d.sortedByDescending { it.second } to u.sortedBy { it.second } }
 
@@ -393,11 +395,35 @@ private fun ExamsSegment(exams: List<Exam>) {
                 InkButton("Calendar", { addToCalendar(context, e) }, Modifier.weight(1f), quiet = true, fillWidth = true)
                 InkButton("Exam board", { nav.go(Route.ExamBoard) }, Modifier.weight(1f), quiet = true, fillWidth = true)
             }
+            PastPapers(e.courseCode)
+        }
+    }
+    if (upcoming.any { it.second > today }) {
+        val blocks = remember(snapshot, now) {
+            val week = me.larpvit.data.weekOf(snapshot)
+            me.larpvit.data.revisionPlan(now, upcoming) { day ->
+                me.larpvit.data.classesOn(week, day, snapshot.calendar).map { it.meeting }
+            }
+        }
+        ListHead(null, "Revision plan")
+        var expanded by rememberSaveable { mutableStateOf(false) }
+        if (blocks.isEmpty()) Mono("No available sessions in the next seven days")
+        else {
+            Words("Next 7 days · 45 min each · Tap for notes", size = 14.sp)
+            if (snapshot.timetable.isEmpty()) Mono("No timetable yet. Check for clashes.")
+            val format = DateTimeFormatter.ofPattern("EEE d MMM", Locale.ENGLISH)
+            blocks.take(if (expanded) blocks.size else 2).forEach { block ->
+                val e = block.exam
+                LinkRow(e.courseCode, block.day.format(format),
+                    preview = "${me.larpvit.data.clock(block.start)}–${me.larpvit.data.clock(block.start + 45)} · ${e.courseName}") {
+                    nav.go(cover(e, requireNotNull(e.day())))
+                }
+            }
+            if (blocks.size > 2) InkButton(if (expanded) "Show less" else "All ${blocks.size} sessions", { expanded = !expanded }, quiet = true)
         }
     }
     if (upcoming.size > 1) {
-        Spacer(Modifier.height(14.dp))
-        HeavyRule()
+        ListHead(null, "More exams")
         upcoming.drop(1).forEach { (e, day) -> ExamRow(e, day) { nav.go(cover(e, day)) } }
     }
     if (done.isNotEmpty()) {
@@ -441,6 +467,7 @@ internal fun RevisionScreen(route: Route.Revision) {
     val snapshot = state.snapshot ?: return
     val name = snapshot.timetable.firstOrNull { it.courseCode == route.code }?.courseName ?: route.code
     RouteScreen(route, name, if (route.exam.isBlank()) "All term" else "Since ${route.exam}") {
+        PastPapers(route.code)
         NotesPane(state, snapshot, only = route.code, from = route.from.ifBlank { null }?.let(LocalDate::parse), until = LocalDate.parse(route.until))
     }
 }

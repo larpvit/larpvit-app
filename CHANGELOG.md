@@ -2,6 +2,13 @@
 
 Downloads are on the [releases page](https://github.com/larpvit/larpvit-app/releases). larpVIT updates itself after the first install.
 
+## 0.9.0 — 2026-12-13
+
+- **Indoor maps on Android** give PRP, SJT and TT more space. Switch between 2D and 2.5D, zoom in or pick a room number from the row below the plan.
+- **Campus map** keeps Android labels and pins attached to buildings as you move, highlights individual PRP wings and restores missing ground-floor supports.
+- **Revision planner** schedules study time around classes and upcoming exams for the next seven days. Open Study → Exams on Android or desktop.
+- **Past papers and library** adds campus-specific paper links to courses and exams, plus Vellore library access from Campus.
+
 ## 0.8.0 — 2026-12-13
 
 - **Leave planner** lets you skip just one subject or count it as attended on a day away. Pick theory and labs separately in the planner or calendar to see your projected attendance.
