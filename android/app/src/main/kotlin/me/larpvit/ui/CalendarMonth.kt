@@ -97,7 +97,7 @@ internal fun CalendarView(state: UiState, snapshot: Snapshot, now: LocalDateTime
     val book by repo.points.book.collectAsState()
     var open by rememberSaveable { mutableStateOf<String?>(null) }
     var skipping by rememberSaveable { mutableStateOf(false) }
-    var skipped by rememberSaveable { mutableStateOf(listOf<String>()) }
+    val plan = rememberSubjectLeave()
 
     if (cal == null || cal.days.isEmpty()) {
         Spacer(Modifier.height(10.dp))
@@ -122,10 +122,11 @@ internal fun CalendarView(state: UiState, snapshot: Snapshot, now: LocalDateTime
         }
     }
 
+    val eligible: (LocalDate) -> Boolean = if (skipping) plan.selector(snapshot, now) else { _ -> true }
     AnimatedVisibility(skipping, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
-        SkipPanel(snapshot, skipped.map(LocalDate::parse).toSet(), now, onClear = { skipped = emptyList() }) {
+        SkipPanel(snapshot, plan, now, onClear = { plan.clear() }) {
             skipping = false
-            skipped = emptyList()
+            plan.clear()
         }
     }
 
@@ -174,12 +175,11 @@ internal fun CalendarView(state: UiState, snapshot: Snapshot, now: LocalDateTime
     ) { month ->
         Column {
             MonthGrid(
-                cal, month, months[month].orEmpty().associateBy { it.date }, today, kept, skipping, skipped.toSet(),
-                hasClasses = { classesOn(week, it, cal).isNotEmpty() },
+                cal, month, months[month].orEmpty().associateBy { it.date }, today, kept, skipping, plan.days.filter { eligible(it) && plan.selected(it) }.map { it.toString() }.toSet(),
+                hasClasses = { eligible(it) && classesOn(week, it, cal).isNotEmpty() },
             ) { date ->
                 if (skipping) {
-                    val iso = date.toString()
-                    if (!date.isBefore(today) && classesOn(week, date, cal).isNotEmpty()) skipped = if (iso in skipped) skipped - iso else skipped + iso
+                    if (!date.isBefore(today) && eligible(date) && classesOn(week, date, cal).isNotEmpty()) plan.toggle(date)
                 } else {
                     open = date.toString()
                 }
@@ -216,7 +216,7 @@ internal fun CalendarView(state: UiState, snapshot: Snapshot, now: LocalDateTime
 
     open?.let { iso ->
         DaySheet(state, snapshot, cal, LocalDate.parse(iso), now, onDismiss = { open = null }) {
-            skipped = listOf(iso)
+            plan.picks = listOf(iso)
             skipping = true
             open = null
         }
@@ -360,9 +360,10 @@ internal fun noteRuns(notes: List<Pair<LocalDate, String>>): List<Triple<LocalDa
 
 /** The what-if: every course a skipped day touches, now and after. */
 @Composable
-private fun SkipPanel(snapshot: Snapshot, days: Set<LocalDate>, now: LocalDateTime, onClear: () -> Unit, onDone: () -> Unit) {
+private fun SkipPanel(snapshot: Snapshot, plan: SubjectLeave, now: LocalDateTime, onClear: () -> Unit, onDone: () -> Unit) {
     val inks = LocalInks.current
-    val impacts = remember(snapshot, days) { snapshot.afterLeave(days, now).filter { it.missed > 0 } }
+    val days = plan.days
+    val impacts = remember(snapshot, plan.picks, now.toLocalDate(), now.hour, now.minute) { snapshot.afterLeave(plan.common, now, plan.exceptions).filter { it.missed > 0 } }
     Spacer(Modifier.height(10.dp))
     Tile(Modifier.fillMaxWidth(), border = true, contentPadding = PaddingValues(start = 12.dp, end = 6.dp, top = 6.dp, bottom = 10.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {

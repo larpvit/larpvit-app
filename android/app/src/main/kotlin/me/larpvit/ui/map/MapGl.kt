@@ -196,6 +196,8 @@ private class MapRenderer(private val mesh: MapMesh, private val painter: MapPai
     private var routeIbo = 0
     private var routeCount = 0
     private var routeKey: FloatArray? = null
+    private var modelVao = 0
+    private var modelProg = 0
     private var treeCount = 0
     private var stencilRef = 0
 
@@ -207,6 +209,20 @@ private class MapRenderer(private val mesh: MapMesh, private val painter: MapPai
 
     fun onSurfaceCreated(gl: Any?, config: Any?) {
         locs.clear()
+        mesh.models?.let { models ->
+            modelProg = program(MODEL_VS, MODEL_FS)
+            val ids = IntArray(2)
+            glGenVertexArrays(1, ids, 0)
+            modelVao = ids[0]
+            glBindVertexArray(modelVao)
+            glGenBuffers(1, ids, 1)
+            glBindBuffer(GL_ARRAY_BUFFER, ids[1])
+            glBufferData(GL_ARRAY_BUFFER, models.vertices.capacity(), models.vertices, GL_STATIC_DRAW)
+            glEnableVertexAttribArray(0)
+            glVertexAttribPointer(0, 3, GL_SHORT, false, CampusModels.STRIDE, 0)
+            glEnableVertexAttribArray(1)
+            glVertexAttribPointer(1, 4, GL_UNSIGNED_BYTE, true, CampusModels.STRIDE, 6)
+        }
         fillProg = program(FILL_VS, FILL_FS)
         wallProg = program(WALL_VS, WALL_FS)
         lineProg = program(LINE_VS, LINE_FS)
@@ -217,25 +233,21 @@ private class MapRenderer(private val mesh: MapMesh, private val painter: MapPai
         wallVao = vao(mesh.wall, mesh.wallIdx, MapMesh.WALL_STRIDE, intArrayOf(3, 2, 2, 4, 4, 1))
         lineVao = vao(mesh.line, mesh.lineIdx, MapMesh.LINE_STRIDE, intArrayOf(3, 3, 2, 4, 2))
 
-        // Trees: one quad, drawn once per tree with the tree's x, y and crown radius.
+        // Batch the small quads. Some GLES drivers process every six-vertex instance separately.
         treeCount = mesh.trees.size / 3
-        val ids = IntArray(3)
-        glGenVertexArrays(1, ids, 0)
-        treeVao = ids[0]
-        glBindVertexArray(treeVao)
-        glGenBuffers(2, ids, 0)
-        glBindBuffer(GL_ARRAY_BUFFER, ids[0])
-        val quad = floatArrayOf(-1f, -1f, 1f, -1f, 1f, 1f, -1f, -1f, 1f, 1f, -1f, 1f)
-        glBufferData(GL_ARRAY_BUFFER, quad.size * 4, floats(quad), GL_STATIC_DRAW)
-        glEnableVertexAttribArray(0)
-        glVertexAttribPointer(0, 2, GL_FLOAT, false, 8, 0)
-        glBindBuffer(GL_ARRAY_BUFFER, ids[1])
-        glBufferData(GL_ARRAY_BUFFER, max(1, mesh.trees.size) * 4, floats(if (mesh.trees.isEmpty()) floatArrayOf(0f) else mesh.trees), GL_STATIC_DRAW)
-        glEnableVertexAttribArray(1)
-        glVertexAttribPointer(1, 3, GL_FLOAT, false, 12, 0)
-        glVertexAttribDivisor(1, 1)
-        glBindVertexArray(0)
-
+        val verts = FloatArray(treeCount * 4 * 5)
+        val order = intArrayOf(0, 1, 2, 0, 2, 3)
+        val indices = IntArray(treeCount * 6) { (it / 6) * 4 + order[it % 6] }
+        for (i in 0 until treeCount) {
+            for (corner in 0..3) {
+                val v = (i * 4 + corner) * 5
+                verts[v] = if (corner == 1 || corner == 2) 1f else -1f
+                verts[v + 1] = if (corner >= 2) 1f else -1f
+                mesh.trees.copyInto(verts, v + 2, i * 3, i * 3 + 3)
+            }
+        }
+        treeVao = vao(verts, indices, 5, intArrayOf(2, 3))
+        val ids = IntArray(2)
         // The route changes as you walk: its own buffers, refilled when it does.
         glGenVertexArrays(1, ids, 0)
         routeVao = ids[0]
@@ -314,7 +326,7 @@ private class MapRenderer(private val mesh: MapMesh, private val painter: MapPai
         lines(mesh.road, rgba(p.road))
         if (s / density > 0.13f) {
             val opacity = 0.75f * ((s / density - 0.13f) / 0.12f).coerceIn(0f, 1f)
-            lines(mesh.footway, rgba(p.footway, opacity), 5f, 4f)
+            lines(mesh.footway, rgba(p.footway, opacity))
             lines(mesh.steps, rgba(p.footway, opacity), 1.6f, 2.2f)
         }
         lines(mesh.fences, rgba(p.wallShade, 0.7f))
@@ -339,10 +351,10 @@ private class MapRenderer(private val mesh: MapMesh, private val painter: MapPai
         u1(treeProg, "uS", s)
         u1(treeProg, "uSquash", squash)
         u1(treeProg, "uDp", density)
-        if (lift > 0.05f && treeCount > 0) {
+        if (lift > 0.05f && treeCount > 0 && s * 4.6f >= 1.4f * density) {
             ui(treeProg, "uMode", 0)
             uv4(treeProg, "uCrown", rgba(p.shadowInk, p.shadowAlpha))
-            glDrawArraysInstanced(GL_TRIANGLES, 0, 6, treeCount)
+            glDrawElements(GL_TRIANGLES, treeCount * 6, GL_UNSIGNED_INT, 0)
         }
 
         // The route on the ground, under the buildings and through their archways' gaps.
@@ -374,6 +386,31 @@ private class MapRenderer(private val mesh: MapMesh, private val painter: MapPai
         glDepthFunc(GL_LESS)
         glDepthMask(true)
 
+        mesh.models?.let { models ->
+            glUseProgram(modelProg)
+            glBindVertexArray(modelVao)
+            u4(modelProg, "uM", m)
+            u1(modelProg, "uNight", if (night) 1f else 0f)
+            uv4(modelProg, "uAccent", rgba(inks.a))
+            val origin = loc(modelProg, "uOrigin")
+            val halfW = w / (2f * s)
+            val halfH = h / (2f * s)
+            val ac = kotlin.math.abs(cosR)
+            val asn = kotlin.math.abs(sinR)
+            glDisable(GL_BLEND)
+            for (part in models.parts) {
+                val dx = part.x + part.offsetX - cam.x
+                val dy = part.y + part.offsetY - cam.y
+                if (kotlin.math.abs(dx * cosR - dy * sinR) > halfW + ac * part.halfWidth + asn * part.halfDepth) continue
+                val y = (dx * sinR + dy * cosR) * squash
+                val limit = halfH + (asn * part.halfWidth + ac * part.halfDepth) * squash
+                if (y > limit + 1f || y + part.height * lift < -limit - 1f) continue
+                val picked = part.id.toFloat() == selB || (part.id == 99 && selP >= 0f)
+                glUniform3f(origin, part.x, part.y, if (picked) 1f else 0f)
+                glDrawArrays(GL_TRIANGLES, part.first, part.vertexCount(s / density, picked))
+            }
+            glEnable(GL_BLEND)
+        }
         glUseProgram(wallProg)
         glBindVertexArray(wallVao)
         u4(wallProg, "uM", m)
@@ -413,7 +450,7 @@ private class MapRenderer(private val mesh: MapMesh, private val painter: MapPai
             ui(treeProg, "uMode", 1)
             uv4(treeProg, "uCrown", rgba(p.crown))
             uv4(treeProg, "uLit", rgba(p.crownLit))
-            glDrawArraysInstanced(GL_TRIANGLES, 0, 6, treeCount)
+            glDrawElements(GL_TRIANGLES, treeCount * 6, GL_UNSIGNED_INT, 0)
         }
 
         // Roof outlines, just in front of their roofs.
@@ -555,6 +592,32 @@ private class MapRenderer(private val mesh: MapMesh, private val painter: MapPai
 
 // ---- shaders ----------------------------------------------------------------------------------
 
+private const val MODEL_VS = """#version 300 es
+precision highp float;
+layout(location=0) in vec3 aPosition;
+layout(location=1) in vec4 aPaint;
+uniform mat4 uM;
+uniform vec3 uOrigin;
+uniform float uNight;
+uniform vec4 uAccent;
+out vec3 vPaint;
+void main() {
+    vec3 p = aPosition / 160.0;
+    p.xy = p.xy * vec2(1.00001, 0.99348) + uOrigin.xy;
+    vec3 evening = aPaint.rgb * vec3(0.34,0.31,0.28) + vec3(0.043,0.036,0.032);
+    float rooms = fract(sin(dot(floor((p + vec3(1.4,1.4,0.05)) / vec3(3.8,3.8,3.65)),vec3(6.13,43.87,19.7)) + uOrigin.x) * 4375.82);
+    evening = mix(evening, vec3(0.99,0.76,0.42), aPaint.a * (rooms > 0.68 ? 0.8 : 0.025));
+    vPaint = mix(mix(aPaint.rgb, evening, uNight), uAccent.rgb, uOrigin.z * 0.42);
+    gl_Position = uM * vec4(p,1.0);
+}
+"""
+private const val MODEL_FS = """#version 300 es
+precision highp float;
+in vec3 vPaint;
+out vec4 o;
+void main() { o = vec4(vPaint,1.0); }
+"""
+
 private const val DOTS = """
 // Sample in local metres. Fade to the average coverage below pixel resolution.
 float dotMask(vec2 metres) {
@@ -608,15 +671,12 @@ void main() {
         c = uTones[int(clamp(vTone + 0.5, 0.0, 4.0))];
         if (abs(vId - uSelId) < 0.5 || abs(vId - uSelId2) < 0.5) c = uSelColor;
     } else if (uMode == 2) {
-        c.rgb = mix(c.rgb, uDotInk.rgb, uDotInk.a * dotMask(vGround));
-        if (uRipple.a > 0.0) {
-            // Ripples: a dashed rule every nine metres across the water.
-            float d = abs(fract((vGround.y - 6.0) / 9.0 + 0.5) - 0.5) * 9.0;
-            float mpp = max(length(vec2(dFdx(vGround.y), dFdy(vGround.y))), 1e-5);
-            float line = 1.0 - smoothstep(0.5 * uDp - 0.5, 0.5 * uDp + 0.5, d / mpp);
-            float dash = step(mod(vGround.x, 16.0), 7.0) * smoothstep(0.24, 0.65, uS / uDp);
-            c.rgb = mix(c.rgb, uRipple.rgb, uRipple.a * line * dash);
-        }
+        float band = sin(vGround.x*.046 + sin(vGround.y*.067)) + cos(vGround.y*.082);
+        float tide = vGround.y + 0.53*sin(vGround.x*.19 + band);
+        float wave = 1.0 - smoothstep(0.03,0.16,abs(fract(tide/5.4)-0.5));
+        float shimmer = wave * smoothstep(.51,.96,sin(vGround.x*.35+floor(tide/5.4)*7.53));
+        c.rgb *= 1.0 + .048*band;
+        c.rgb += vec3(.10,.135,.14)*shimmer*smoothstep(.42,1.18,uS/uDp);
     }
     o = c;
 }
@@ -840,12 +900,15 @@ void main() {
         o = vec4(uCrown.rgb, uCrown.a * (1.0 - smoothstep(0.85, 1.0, e)));
         return;
     }
-    float d = length(vLocal);
+    vec2 q = vLocal / max(1., vR);
+    float lobes = sin(5.0 * atan(q.y,q.x + .0001));
+    float d = length(vLocal) * (1.038 + .038 * lobes);
     if (d > vR + 0.5) discard;
     vec4 c = uCrown;
     if (vR >= 1.4 * uDp) {
         float l = length(vLocal - vec2(-0.28, 0.3) * vR) - 0.55 * vR;
-        c = mix(uLit, uCrown, clamp(l + 0.5, 0.0, 1.0));
+        c = mix(uLit, uCrown, smoothstep(-vR*.56, vR*.53, l));
+        c.rgb *= 1.0 + .042*lobes;
     }
     o = vec4(c.rgb, c.a * clamp(vR + 0.5 - d, 0.0, 1.0));
 }

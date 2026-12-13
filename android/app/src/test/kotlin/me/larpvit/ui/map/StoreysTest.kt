@@ -13,7 +13,7 @@ class StoreysTest {
 
     @Test
     fun noBlockIsFlat() {
-        assertEquals(154, map.buildings.size)
+        assertEquals(179, map.buildings.size)
         for (b in map.buildings) assertTrue("${b.name} is flat", b.shownLevels >= 1)
         // Written out so the desktop's numbers can be checked against these.
         File("build/storeys.tsv").writeText(

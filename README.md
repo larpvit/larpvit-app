@@ -9,7 +9,7 @@
 
 [![Latest release](https://img.shields.io/github/v/release/larpvit/larpvit-app?label=release&labelColor=26262A&color=D44A3F)](https://github.com/larpvit/larpvit-app/releases/latest)
 [![Downloads](https://img.shields.io/github/downloads/larpvit/larpvit-app/total?label=downloads&labelColor=26262A&color=B77167)](https://github.com/larpvit/larpvit-app/releases)
-[![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-8A8780?labelColor=26262A)](LICENSE)
+[![License: AGPL-3.0-only](https://img.shields.io/badge/license-AGPL--3.0--only-8A8780?labelColor=26262A)](LICENSE)
 
 **[Get larpVIT →](https://github.com/larpvit/larpvit-app/releases/latest)**
 <br>
@@ -120,14 +120,20 @@ cd desktop && npm ci && npx tauri build
 
 The captcha model and slot timetable aren't in this repository. Without the model, the desktop app shows VTOP's captcha for you to type, and Android can't sign in. See [the captcha solver](docs/05-captcha-solver.md) and [VTOP's endpoints](docs/04-vtop-api-reference.md).
 
+For releases, link to the exact source revision and include the build scripts and any other required source. Review the separately supplied captcha model and slot timetable before distributing builds that include them. Keep signing keys and credentials private.
+
 </details>
 
-<br>
+## Licence
+
+Copyright © 2026 larpVIT contributors. The larpVIT code in this revision is licensed under the [GNU Affero General Public License, version 3 only](LICENSE) (SPDX `AGPL-3.0-only`). It comes without warranty. Third-party code, data, fonts and assets retain their own terms.
+
+Commercial use and private modifications are welcome. When distributing covered builds, provide the corresponding source under the same licence. If you modify the program and users interact with it remotely over a network, prominently offer them the corresponding source for that version at no charge.
 
 <div align="center">
 <sub>
-Campus map by <a href="https://www.linkedin.com/in/jemankalita/">Jeman</a> (MIT) · indoor plans from Atlas by VinnovateIT · map data © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors · faculty reviews from <a href="https://no8am.site">No8AM</a> · Syne Mono (OFL)
+Map data © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors · faculty reviews from <a href="https://no8am.site">No8AM</a> · Syne Mono (OFL)
 <br>
-<a href="LICENSE">Apache-2.0</a> · not affiliated with VIT · <a href="https://github.com/larpvit/larpvit-app/issues">issues and ideas</a>
+<a href="LICENSE">AGPL-3.0-only</a> · not affiliated with VIT · <a href="https://github.com/larpvit/larpvit-app/issues">issues and ideas</a>
 </sub>
 </div>

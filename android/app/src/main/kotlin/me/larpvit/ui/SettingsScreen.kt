@@ -336,7 +336,8 @@ private fun AboutSettings() {
     // The people whose work this stands on.
     SettingsCard("Credits") {
         val open = { url: String -> runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }; Unit }
-        SettingRow("Campus map", "Shared under the MIT licence.", "Jeman") { open("https://www.linkedin.com/in/jemankalita/") }
+        SettingRow("Source code", "AGPL-3.0-only", "GitHub") { open("https://github.com/larpvit/larpvit-app") }
+        SettingRow("Campus map idea", "Jeman", "LinkedIn") { open("https://www.linkedin.com/in/jemankalita/") }
         SettingRow("Faculty reviews by No8AM", "Student ratings and reviews, as of 1 November 2026.", "No8AM") { open("https://no8am.site/") }
         SettingRow("Map data", "© OpenStreetMap contributors, under the Open Database Licence.", "OSM") { open("https://www.openstreetmap.org/copyright") }
         me.larpvit.design.Caption("Type: Syne Mono, under the SIL Open Font Licence.", Modifier.padding(top = 8.dp))

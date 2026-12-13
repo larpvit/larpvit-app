@@ -2,6 +2,13 @@
 
 Downloads are on the [releases page](https://github.com/larpvit/larpvit-app/releases). larpVIT updates itself after the first install.
 
+## 0.8.0 — 2026-12-13
+
+- **Leave planner** lets you skip just one subject or count it as attended on a day away. Pick theory and labs separately in the planner or calendar to see your projected attendance.
+- **Campus map** brings 179 detailed 3D models and 270 searchable places to Android and desktop. Zoom in to see entrances, covered walkways and shops, or switch between Walk and Cycle for directions.
+- **Around campus** you can find the fenced SJT Ground, spot the cranes at Ruby Tower and open the Just Bake menu from its map card.
+- **Map rendering** adjusts detail as you zoom, with slimmer paths and a warmer dark theme.
+
 ## 0.7.2 — 2026-12-13
 
 - **Dark mode** on Android now uses the same background colour for the floating tab bar and the pinned buttons on Today.
@@ -22,7 +29,7 @@ Downloads are on the [releases page](https://github.com/larpvit/larpvit-app/rele
 
 - **Campus map** (Android) now skips outdated frames while you move. Dragging stops automatic camera moves, and zooming in flat view keeps the point under your fingers in place.
 - **Map details** stay in place as you zoom and rotate on Android. The campus boundary is now a solid line on Android and desktop.
-- **Credits** in Settings now holds the link to Jeman, who created the original campus map.
+- **Credits** in Settings now includes a link to the original campus map creator.
 
 ## 0.6.1 — 2026-12-12
 

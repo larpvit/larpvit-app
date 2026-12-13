@@ -73,9 +73,12 @@ internal fun LeavePlannerScreen(route: Route) {
     val today = LocalDate.now()
     val cal = remember(snapshot) { snapshot.effectiveCalendar() }
     val end = cal?.let { listOfNotNull(it.lastTheory, it.lastLab).maxOrNull() } ?: today.plusWeeks(8)
-    var picked by rememberSaveable { mutableStateOf(listOf<Long>()) }
-    val dates = picked.map(LocalDate::ofEpochDay).toSet()
-    val impacts = remember(snapshot, picked) { snapshot.afterLeave(dates, LocalDateTime.now()) }
+    val plan = rememberSubjectLeave()
+    val dates = plan.days
+    val now = LocalDateTime.now()
+    val impacts = remember(snapshot, plan.picks, today, now.hour, now.minute) {
+        snapshot.afterLeave(plan.common, now, plan.exceptions)
+    }
     val cats = remember(snapshot) { snapshot.catStarts(today) }
 
     var comparing by rememberSaveable { mutableStateOf(false) }
@@ -95,7 +98,7 @@ internal fun LeavePlannerScreen(route: Route) {
         else Row(Modifier.fillMaxWidth().feltClickable(role = Role.Button) { comparing = true }.padding(vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                InkText("Days away ${dates.size} · Classes missed ${affected.sumOf { it.missed }}", style = RisoType.body.copy(fontWeight = FontWeight.SemiBold))
+                InkText("Dates ${dates.size} · Classes missed ${affected.sumOf { it.missed }}", style = RisoType.body.copy(fontWeight = FontWeight.SemiBold))
                 InkText(if (snapshot.attendanceExempt) "Exempt from 75%" else "Newly below 75% · $crossing", style = RisoType.small)
             }
             InkText("Compare →", label = true)
@@ -104,7 +107,7 @@ internal fun LeavePlannerScreen(route: Route) {
         RouteScreen(route, "Plan a leave", "Tap the days you'll be away. Every other class until then counts as attended.") {
             if (cal == null) InkText("No academic calendar yet, so holidays and the semester's end aren't known; each day runs its own weekday.", style = RisoType.small)
 
-            // The months from today to the last teaching day.
+            val eligible = plan.selector(snapshot, now)
             var month = YearMonth.from(today)
             while (!month.atDay(1).isAfter(end)) {
                 val m = month
@@ -121,8 +124,8 @@ internal fun LeavePlannerScreen(route: Route) {
                                 if (n in 1..m.lengthOfMonth()) {
                                     val d = m.atDay(n)
                                     val order = if (cal != null) cal.timetableDay(d) else d.dayOfWeek.value.takeIf { it <= 6 }
-                                    val open = !d.isBefore(today) && !d.isAfter(end) && order != null
-                                    val on = d in dates
+                                    val open = !d.isBefore(today) && !d.isAfter(end) && order != null && eligible(d)
+                                    val on = open && plan.selected(d)
                                     Box(
                                         Modifier
                                             .fillMaxSize()
@@ -130,8 +133,7 @@ internal fun LeavePlannerScreen(route: Route) {
                                             .background(if (on) inks.a else Color.Transparent)
                                             .then(if (d == today) Modifier.border(2.dp, inks.text, RoundedCornerShape(6.dp)) else Modifier)
                                             .feltClickable(enabled = open, role = Role.Checkbox) {
-                                                val e = d.toEpochDay()
-                                                picked = if (on) picked - e else picked + e
+                                                plan.toggle(d)
                                             }
                                             .semantics { selected = on },
                                         contentAlignment = Alignment.Center,
@@ -169,11 +171,11 @@ internal fun LeavePlannerScreen(route: Route) {
             val missedAll = impacts.sumOf { it.missed }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 InkText(
-                    "${dates.size} day${if (dates.size == 1) "" else "s"} away · $missedAll class${if (missedAll == 1) "" else "es"} missed",
+                    "${dates.size} day${if (dates.size == 1) "" else "s"} planned · $missedAll class${if (missedAll == 1) "" else "es"} missed",
                     style = RisoType.body.copy(fontWeight = FontWeight.SemiBold),
                     modifier = Modifier.weight(1f),
                 )
-                InkButton("Clear", { picked = emptyList() }, quiet = true)
+                InkButton("Clear", { plan.clear() }, quiet = true)
             }
             if (snapshot.attendanceExempt) InkText("Your CGPA is 9 or above, so the 75% rule doesn't apply to you.", style = RisoType.small)
             if (cats.isNotEmpty()) {

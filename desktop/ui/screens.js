@@ -585,7 +585,7 @@ function calendarView(s, week, cal) {
   let dir = 0;
   let picked = Dates.iso(today);
   let skipping = false;
-  const skip = new Set();
+  const plan = subjectLeave(s, week, cal, now);
   const box = h("div.calwrap");
   const hasClasses = (d) => classesOn(week, d, cal).length > 0 && (!cal.lastTheory || d <= (cal.lastLab > cal.lastTheory ? cal.lastLab : cal.lastTheory));
 
@@ -593,13 +593,14 @@ function calendarView(s, week, cal) {
   const examOn = (iso) => exams.filter((x) => Dates.iso(x.d) === iso);
 
   const panel = () => {
+    const skip = plan.days();
     if (!skip.size && !skipping) return null;
-    const out = skip.size ? afterLeave(s, [...skip], week, cal, now).filter((x) => x.missed > 0) : [];
-    return h("div.skippanel", null,
+    const out = skip.size ? plan.results().filter((x) => x.missed > 0) : [];
+    return h("div.skippanel", null, plan.picker(draw),
       h("div.row", null,
         h("div.grow", null, h("div.label.accent", null, "If you skip"), h("div.strong", null, skip.size ? `${skip.size} day${skip.size === 1 ? "" : "s"}: ${[...skip].sort().map((d) => Dates.short(Dates.parse(d))).join(", ")}` : "Pick the days you'd miss")),
-        skip.size ? button("Clear", () => { skip.clear(); draw(); }) : null,
-        button("Done", () => { skipping = false; skip.clear(); draw(); }, "ink")),
+        skip.size ? button("Clear", () => { plan.clear(); draw(); }) : null,
+        button("Done", () => { skipping = false; plan.clear(); draw(); }, "ink")),
       out.map((x) => h("div.skiprow", null,
         h("div.grow", null, h("div.strong", null, x.row.courseName), h("div.label", null, `${Rules.isLab(x.row.classType) ? "Lab" : "Theory"} · −${x.missed}${x.between ? ` · +${x.between} before` : ""} · ${x.verdict === "Out of reach" ? "can't climb back" : x.verdict === "Safe" ? "stays above" : "can climb back"}`)),
         h("span.mono", null, Rules.figure(x.row)), h("span.mono", null, "→"),
@@ -625,12 +626,12 @@ function calendarView(s, week, cal) {
       const text = exam ? (d?.exam ? d.type : examOn(iso)[0].e.type || "Exam") : swap ? `${Dates.dayName(d.order).slice(0, 3)} order` : off ? d.note || d.type : "";
       cells.push(h("button.day", {
         type: "button",
-        class: [exam ? "exam" : "", off ? "off" : "", iso === Dates.iso(today) ? "today" : "", skip.has(iso) ? "skip" : "", iso === picked && !skipping ? "picked" : ""].join(" "),
+        class: [exam ? "exam" : "", off ? "off" : "", iso === Dates.iso(today) ? "today" : "", skipping && plan.eligible(date) && plan.selected(iso) ? "skip" : "", iso === picked && !skipping ? "picked" : ""].join(" "),
         "aria-label": `${Dates.long(date)}${text ? `, ${text}` : ""}${kept ? `, ${kept} kept` : ""}`,
         onclick: () => {
           if (skipping) {
             if (date < today || !hasClasses(date)) return;
-            if (skip.has(iso)) skip.delete(iso); else skip.add(iso);
+            if (plan.eligible(date)) plan.set(iso, !plan.selected(iso));
           } else picked = iso;
           dir = 0;
           draw();
@@ -665,7 +666,7 @@ function calendarView(s, week, cal) {
       h("div.label", { style: { marginTop: "18px" } }, "Kept"),
       pts.length ? h("div.points", null, pts.map((p) => pointRow(p, draw))) : small(past ? "Nothing kept that day." : "Nothing kept for this day yet."),
       h("div", { style: { marginTop: "8px" } }, addPointBox(s, { date: picked, preferred: classes[0]?.course.courseCode, onadd: draw })),
-      !past && classes.length ? h("div", { style: { marginTop: "16px" } }, h("button.btn.solid.wide", { type: "button", onclick: () => { skipping = true; skip.add(picked); draw(); } }, "If I skip this day")) : null);
+      !past && classes.length ? h("div", { style: { marginTop: "16px" } }, h("button.btn.solid.wide", { type: "button", onclick: () => { skipping = true; plan.set(picked, true); draw(); } }, "If I skip this day")) : null);
   };
 
   const draw = () => {
@@ -688,7 +689,7 @@ function calendarView(s, week, cal) {
         exams.length ? [h("h2", null, "Exams"), h("div.index", null, exams.slice(0, 8).map(({ e, d }) => h("div.indexrow", null,
           h("button.indexhead", { type: "button", style: { padding: "10px 0" }, onclick: () => { dir = monthIndex(d) - at; at = Math.min(max, Math.max(min, monthIndex(d))); picked = Dates.iso(d); draw(); } },
             h("span.mono", { style: { width: "84px" } }, d.toLocaleDateString("en-GB", { day: "numeric", month: "short" })), h("div.grow.strong.clip", null, e.courseName), h("span.label", null, e.type || ""), h("span.badge", { class: Dates.between(today, d) <= 3 ? "on" : "" }, dayWord(Dates.between(today, d)))))))] : null),
-      skipping ? h("aside.sheet", null, h("div.label.accent", null, "Skip mode"), h("div.strong", { style: { fontSize: "1.2rem", margin: "6px 0" } }, "Tap the days you'd miss."), small("Only days ahead with classes. The panel shows where each course lands, assuming you attend everything else."), h("div", { style: { marginTop: "14px" } }, button("Done", () => { skipping = false; skip.clear(); draw(); }, "ink"))) : sheet());
+      skipping ? h("aside.sheet", null, h("div.label.accent", null, "Skip mode"), h("div.strong", { style: { fontSize: "1.2rem", margin: "6px 0" } }, "Pick a subject and tap a highlighted day to attend, or another class day to skip."), small("Only days ahead with classes. The panel shows where each course lands, assuming you attend everything else."), h("div", { style: { marginTop: "14px" } }, button("Done", () => { skipping = false; plan.clear(); draw(); }, "ink"))) : sheet());
   };
   // Arrow keys page the months while the calendar is on screen.
   const keys = (e) => {

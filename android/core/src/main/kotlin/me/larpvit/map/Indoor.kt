@@ -60,12 +60,12 @@ data class IndoorEntry(val id: String, val name: String, val short: String, val 
 data class IndoorSpot(val building: String, val short: String, val floor: String, val room: String)
 
 /**
- * Indoor floor plans for TT, SJT and PRP, as vit-map serves them from Atlas by VinnovateIT:
+ * Indoor floor plans for TT, SJT and PRP:
  * an index of buildings and rooms, and one file per building with each floor's rooms, walls,
  * doors and corridors.
  */
 object Indoor {
-    const val Credit = "Floor plans: Atlas by VinnovateIT"
+    const val Credit = "Indoor plans"
 
     private val json = Json { ignoreUnknownKeys = true }
 

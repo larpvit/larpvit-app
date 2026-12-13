@@ -90,26 +90,26 @@ class MapPainter(context: Context, private val scene: Scene, private val inks: I
     // shade of every wall and over the water, the accent kept for where you are going.
     internal val night = inks.dark
     private fun c(n: Long, d: Long) = Color(if (night) n else d)
-    internal val outside = c(0xFF0B0C0E, 0xFFDCD3C1)
-    internal val land = c(0xFF15171A, 0xFFEFE8DA)
-    internal val grass = c(0xFF1A2A1D, 0xFFD3D9B4)
-    internal val woodGround = c(0xFF14231A, 0xFFBCC89B)
-    internal val water = c(0xFF123039, 0xFF86A9AE)
-    internal val shore = c(0xFF2C5C68, 0xFF5E8890)
-    internal val road = c(0xFF2B2D32, 0xFFFBF7EE)
-    internal val casing = c(0xFF08090A, 0xFFC9BFA9)
-    internal val footway = c(0xFF6B5547, 0xFFB98670)
-    internal val railInk = c(0xFF4A4A4D, 0xFF8C8A82)
+    internal val outside = c(0xFF0A0A0B, 0xFFDCD3C1)
+    internal val land = c(0xFF191817, 0xFFEFE8DA)
+    internal val grass = c(0xFF293329, 0xFFD3D9B4)
+    internal val woodGround = c(0xFF20291E, 0xFFBCC89B)
+    internal val water = c(0xFF24484A, 0xFF72BAC4)
+    internal val shore = c(0xFF45706B, 0xFF5E8890)
+    internal val road = c(0xFF484440, 0xFFFBF7EE)
+    internal val casing = c(0xFF100F0F, 0xFFC9BFA9)
+    internal val footway = c(0xFF917E6B, 0xFFB98670)
+    internal val railInk = c(0xFF514B47, 0xFF8C8A82)
     // Real materials, not a colour code: weathered concrete slabs, the hostels' cream paint.
-    internal val roof = c(0xFF2D2F34, 0xFFE6E2DA)
-    internal val roofClass = c(0xFF36383E, 0xFFDCD7CD)
+    internal val roof = c(0xFF342F2B, 0xFFE6E2DA)
+    internal val roofClass = c(0xFF403A34, 0xFFDCD7CD)
     internal val paint = c(0xFF3A352C, 0xFFDCCDB0)
-    internal val wallLit = c(0xFF3B3D43, 0xFFE6E0D3)
-    internal val wallShade = c(0xFF1C1D21, 0xFFB9B2A3)
+    internal val wallLit = c(0xFF443F3B, 0xFFE6E0D3)
+    internal val wallShade = c(0xFF242120, 0xFFB9B2A3)
     internal val windowInk = c(0xFFF0C674, 0xFF57554F)
-    internal val edge = c(0xFF4C4E55, 0xFF8F8A7E)
-    internal val crown = c(0xFF2A4628, 0xFF557A40)
-    internal val crownLit = c(0xFF3B5F35, 0xFF729A56)
+    internal val edge = c(0xFF59534E, 0xFF8F8A7E)
+    internal val crown = c(0xFF32412E, 0xFF528064)
+    internal val crownLit = c(0xFF536948, 0xFF92B975)
     internal val shadowInk = c(0xFF000000, 0xFF2F3528)
     internal val shadowAlpha = if (night) 0.5f else 0.2f
     internal val screens = !inks.contrast
@@ -283,12 +283,12 @@ class MapPainter(context: Context, private val scene: Scene, private val inks: I
         canvas.drawPath(path, stroke)
 
         // Roads: lighter than the ground in a thin casing, casings first so junctions merge.
-        val roadW = { kind: String -> (when (kind) { "residential", "unclassified", "tertiary", "secondary" -> 7f; "service" -> 4.5f; else -> 5f } * s).coerceIn(dp(2f), dp(26f)) }
+        val roadW = { kind: String -> (when (kind) { "residential", "unclassified", "tertiary", "secondary" -> 5.6f; "service" -> 3.8f; else -> 4.6f } * s).coerceIn(dp(1.6f), dp(24f)) }
         stroke.color = argb(casing)
         for (r in scene.roads) {
             path.reset()
             ring(path, r.shape, close = false)
-            stroke.strokeWidth = roadW(r.kind) + dp(1.4f)
+            stroke.strokeWidth = roadW(r.kind) + dp(0.9f)
             canvas.drawPath(path, stroke)
         }
         stroke.color = argb(road)

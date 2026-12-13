@@ -357,7 +357,42 @@ function catStarts(s, cal, today) {
   return ["CAT 1", "CAT 2"].filter((n) => first[n] && first[n] > today).map((n) => [n, first[n]]);
 }
 
-function afterLeave(s, dates, week, cal, at) {
+function subjectLeave(s, week, cal, now) {
+  const common = new Set(), exceptions = new Map();
+  let subject = "";
+  const days = () => new Set([...common, ...exceptions.keys()]);
+  const selected = (iso, key = subject) => common.has(iso) !== !!exceptions.get(iso)?.has(key);
+  const eligible = (date) => {
+    if (date < Dates.addDays(now, 0)) return false;
+    if (!subject) return true;
+    const day = cal ? cal.timetableDay(date) : Dates.weekday(date);
+    const row = s.attendance.find((r) => Rules.key(r) === subject);
+    const end = cal && (Rules.isLab(row.classType) ? cal.lastLab : cal.lastTheory);
+    return day && (!end || date <= end) && (week[day] || []).some(({ attendance, meeting }) =>
+      attendance && Rules.key(attendance) === subject &&
+      (Dates.iso(date) !== Dates.iso(now) || meeting.start > now.getHours() * 60 + now.getMinutes()));
+  };
+  function set(iso, skip) {
+    if (!subject) {
+      exceptions.delete(iso);
+      if (skip) common.add(iso); else common.delete(iso);
+    } else {
+      const keys = exceptions.get(iso) || new Set();
+      if (skip !== common.has(iso)) keys.add(subject); else keys.delete(subject);
+      if (keys.size) exceptions.set(iso, keys); else exceptions.delete(iso);
+    }
+  }
+  function picker(draw) {
+    return h("select.field", { "aria-label": "Plan leave for", onchange: (e) => { subject = e.target.value; draw(); } },
+      h("option", { value: "", selected: !subject }, "All subjects"),
+      s.attendance.map((row) => h("option", { value: Rules.key(row), selected: subject === Rules.key(row) },
+        row.courseName + (Rules.isLab(row.classType) ? " · Lab" : " · Theory"))));
+  }
+  return { days, selected, eligible, set, picker, clear() { common.clear(); exceptions.clear(); subject = ""; },
+    results: () => afterLeave(s, [...days()], week, cal, now, selected) };
+}
+
+function afterLeave(s, dates, week, cal, at, selected) {
   const today = Dates.addDays(at, 0);
   const chosen = dates.map(Dates.parse).filter((d) => d && d >= today);
   const set = new Set(chosen.map(Dates.iso));
@@ -374,9 +409,10 @@ function afterLeave(s, dates, week, cal, at) {
       const isToday = Dates.iso(d) === Dates.iso(at);
       return meetings.filter((m) => m.day === wd && (!isToday || m.start > minute)).length;
     };
-    const missed = chosen.reduce((n, d) => n + counted(d), 0);
+    const skipped = (d) => selected ? selected(Dates.iso(d), Rules.key(row)) : set.has(Dates.iso(d));
+    const missed = chosen.reduce((n, d) => n + (skipped(d) ? counted(d) : 0), 0);
     let between = 0;
-    if (last) for (let d = today; d <= last; d = Dates.addDays(d, 1)) if (!set.has(Dates.iso(d))) between += counted(d);
+    if (last) for (let d = today; d <= last; d = Dates.addDays(d, 1)) if (!skipped(d)) between += counted(d);
     const after = { ...row, attended: row.attended + between, total: row.total + between + missed };
     const remaining = remainingFor(row, week, cal, at);
     const left = remaining == null ? null : Math.max(0, remaining - missed - between);
@@ -384,7 +420,7 @@ function afterLeave(s, dates, week, cal, at) {
     // Up to the evening before each CAT: the picked days missed, every other class attended.
     const beforeCats = cats.map(([name, start]) => {
       let went = 0, gone = 0;
-      for (let d = today; d < start; d = Dates.addDays(d, 1)) if (set.has(Dates.iso(d))) gone += counted(d); else went += counted(d);
+      for (let d = today; d < start; d = Dates.addDays(d, 1)) if (skipped(d)) gone += counted(d); else went += counted(d);
       return [name, { ...row, attended: row.attended + went, total: row.total + went + gone }];
     });
     return { row, missed, between, after, left, verdict, beforeCats };
@@ -395,14 +431,30 @@ function screenLeave(s) {
   const now = new Date();
   const week = weekOf(s, App.slots);
   const cal = calendarOf(s.calendar);
-  const dates = new Set();
+  const plan = subjectLeave(s, week, cal, now);
+  const calendar = h("div.card");
+  let month = new Date(now.getFullYear(), now.getMonth(), 1);
   const list = h("div.grid2");
   const picked = h("div.chips", { style: { margin: "8px 0" } });
   const cats = catStarts(s, cal, Dates.addDays(now, 0));
   const catsNote = small("");
   const draw = () => {
-    picked.replaceChildren(...[...dates].sort().map((d) => h("button.chip.on", { type: "button", title: "Remove", onclick: () => { dates.delete(d); draw(); } }, `${Dates.short(Dates.parse(d))} ×`)));
-    const out = dates.size ? afterLeave(s, [...dates], week, cal, now) : [];
+    const dates = plan.days();
+    const shift = (by) => { month = new Date(month.getFullYear(), month.getMonth() + by, 1); draw(); };
+    const cells = Array.from({ length: Dates.weekday(month) - 1 }, () => h("span.blank"));
+    for (let d = month; d.getMonth() === month.getMonth(); d = Dates.addDays(d, 1)) {
+      const iso = Dates.iso(d), enabled = plan.eligible(d) && (cal ? classesOn(week, d, cal).length : week[Dates.weekday(d)]?.length);
+      const on = enabled && plan.selected(iso);
+      cells.push(h("button.day", { type: "button", disabled: !enabled, class: on ? "skip" : "",
+        style: { opacity: enabled ? "1" : ".35" }, "aria-label": Dates.long(d), "aria-pressed": String(!!on),
+        onclick: () => { plan.set(iso, !on); draw(); } }, h("span.n", null, d.getDate())));
+    }
+    calendar.replaceChildren(plan.picker(draw), small("Tap a class day to skip it or a highlighted day to attend. Changing a whole day resets its exceptions."),
+      h("div.row", null, button("Previous", () => shift(-1)), h("div.strong.grow", null, month.toLocaleDateString("en-GB", {month:"long", year:"numeric"})), button("Next", () => shift(1))),
+      h("div.cal", null, ["Mon","Tue","Wed","Thu","Fri","Sat","Sun"].map((x) => h("span.dow", null, x)), cells));
+    picked.replaceChildren(...[...dates].sort().map((iso) => small(Dates.short(Dates.parse(iso)))),
+      ...(dates.size ? [button("Clear all", () => { plan.clear(); draw(); })] : []));
+    const out = dates.size ? plan.results() : [];
     list.replaceChildren(...out.map((x) => h("div.card.attendance", null,
       h("div.row", null, h("div.grow", null, h("div.strong", null, x.row.courseName), small(`${Rules.isLab(x.row.classType) ? "Lab" : "Theory"} · misses ${x.missed} · ${x.between} attended before`)),
         h("span.badge", { class: x.verdict === "Out of reach" ? "on" : "" }, x.verdict)),
@@ -417,11 +469,11 @@ function screenLeave(s) {
   const from = h("input.field", { type: "date", min: Dates.iso(now), "aria-label": "From", style: { width: "170px" } });
   const to = h("input.field", { type: "date", min: Dates.iso(now), "aria-label": "To", style: { width: "170px" } });
   return h("div.page", null, pageTitle("Plan a leave", "What days away will cost, assuming you attend everything else until then."),
-    h("div.row.wrap", null, from, h("span", null, "to"), to, button("Add", () => {
+    calendar, h("div.row.wrap", null, from, h("span", null, "to"), to, button("Add", () => {
       const a = Dates.parse(from.value);
       const b = Dates.parse(to.value) || a;
-      if (!a) return;
-      for (let d = a; d <= b; d = Dates.addDays(d, 1)) dates.add(Dates.iso(d));
+      if (!a || a < Dates.addDays(now, 0) || b < a) return;
+      for (let d = a; d <= b; d = Dates.addDays(d, 1)) if (plan.eligible(d)) plan.set(Dates.iso(d), true);
       draw();
     }, "solid")), picked, catsNote, list);
 }

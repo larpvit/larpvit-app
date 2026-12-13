@@ -40,6 +40,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -252,7 +253,12 @@ private fun MapScreen(scene: Scene, snapshot: Snapshot, onBack: (() -> Unit)?) {
     // A phone without OpenGL ES 3 draws the whole campus on the canvas instead, slower.
     var useGl by remember { mutableStateOf(glMapSupported(context)) }
     val mesh by produceState<MapMesh?>(null, scene, density, useGl) {
-        if (useGl) value = withContext(Dispatchers.Default) { runCatching { MapMesh(scene, density) }.getOrNull() }
+        if (useGl) value = withContext(Dispatchers.IO) {
+            val models = runCatching {
+                context.assets.open("campus-map/structures.bin").use { CampusModels.read(it, scene.buildings.size) }
+            }.getOrNull()
+            runCatching { MapMesh(scene, density, models) }.getOrNull()
+        }
     }
 
     var pick by remember { mutableStateOf<Pick?>(null) }
@@ -1057,6 +1063,35 @@ private fun PickCard(
                 }
                 if (inside.size > 10) InkText("+ ${inside.size - 10} more", style = RisoType.small)
             }
+            if (poi?.id == "n14023756609" || p.title.equals("Just Bake", ignoreCase = true)) {
+                var menuOpen by rememberSaveable(p.title) { mutableStateOf(false) }
+                Spacer(Modifier.height(8.dp))
+                InkButton("View menu", { menuOpen = true })
+                if (menuOpen) {
+                    androidx.compose.ui.window.Dialog(
+                        onDismissRequest = { menuOpen = false },
+                        properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false),
+                    ) {
+                        InkCard(Modifier.fillMaxWidth().padding(12.dp)) {
+                            InkButton("Close menu", { menuOpen = false }, quiet = true)
+                            androidx.compose.ui.viewinterop.AndroidView(
+                                modifier = Modifier.fillMaxWidth().fillMaxHeight(0.82f),
+                                factory = { context ->
+                                    android.webkit.WebView(context).apply {
+                                        settings.allowFileAccess = false
+                                        settings.allowContentAccess = false
+                                        settings.blockNetworkLoads = true
+                                        settings.builtInZoomControls = true
+                                        settings.displayZoomControls = false
+                                        loadUrl("file:///android_asset/campus-map/just-bake/index.html")
+                                    }
+                                },
+                                onRelease = { it.destroy() },
+                            )
+                        }
+                    }
+                }
+            }
             // A mess: our own menu for it, never the map's.
             if (poi?.cat == "mess") {
                 Spacer(Modifier.height(8.dp))
@@ -1283,13 +1318,13 @@ private fun SearchPanel(scene: Scene, me: Location?, onClose: () -> Unit, onPick
  * A tapped building: the place that is the building itself (same name, or the one place
  * inside it) when there is one, so you get its hours and description; else the building.
  */
-private fun buildingPick(scene: Scene, b: SceneBuilding): Pick {
+private fun buildingPick(scene: Scene, b: SceneBuilding): Pick? {
     fun norm(s: String) = s.lowercase().replace(Regex("[^a-z0-9]"), "")
     val inside = scene.pois.filter { b.shape.contains(it.x, it.y) && !it.poi.unnamed }
     val same = inside.firstOrNull { b.name.isNotBlank() && norm(it.poi.name) == norm(b.name) }
         ?: inside.firstOrNull { b.name.isNotBlank() && it.poi.aliases.any { a -> norm(a) == norm(b.name) } }
         ?: inside.singleOrNull()?.takeIf { b.name.isBlank() || norm(b.name) in norm(it.poi.name) }
-    return same?.let { Pick.Place(it) } ?: Pick.Block(b)
+    return same?.let { Pick.Place(it) } ?: if (b.name.isBlank()) null else Pick.Block(b)
 }
 
 /** A room or cabin as a chip with the map glyph: tap to see it on the Navigation tab. */

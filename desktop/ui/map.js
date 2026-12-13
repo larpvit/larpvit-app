@@ -67,20 +67,35 @@ function buildCampus(campus, geo, graph) {
   });
   const codes = [...new Set([...pois.flatMap((p) => [p.name, ...p.aliases]), ...Object.keys(ROOM_CODES)].map(norm).filter((c) => c.length >= 2 && c.length <= 8 && /^[A-Z]/.test(c)))].sort((a, b) => b.length - a.length);
   const green = polys("green");
+  const water = polys("water");
+  const roads = lines("roads"), paths = lines("paths"), walls = lines("wall"), rail = lines("rail");
+  const corridors = [...roads, ...paths, ...walls, ...rail].flatMap(({ line }) =>
+    line.slice(1).map(([x, y], i) => {
+      const [a, b] = line[i], dx = x - a, dy = y - b;
+      return { a, b, dx, dy, length2: Math.max(0.01, dx * dx + dy * dy) };
+    }));
+  function clearOfPaths(x, y) {
+    for (const { a, b, dx, dy, length2 } of corridors) {
+      const t = Math.min(1, Math.max(0, ((x - a) * dx + (y - b) * dy) / length2));
+      if ((x - a - t * dx) ** 2 + (y - b - t * dy) ** 2 < 30) return false;
+    }
+    return !water.some((p) => inRing(p.rings[0], x, y));
+  }
   const trees = [];
   let seed = 7;
   const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
   for (const g of green) {
     const kind = g.props.kind;
-    if (kind !== "wood" && kind !== "scrub" && kind !== "forest") continue;
+    if (kind !== "wood" && kind !== "scrub" && kind !== "forest" && kind !== "grass") continue;
     const ring = g.rings[0];
-    const step = kind === "scrub" ? 11 : 6.5;
+    const step = kind === "grass" ? 16 : kind === "scrub" ? 11 : 6.5;
     const xs = ring.map((p) => p[0]);
     const ys = ring.map((p) => p[1]);
     for (let y = Math.min(...ys); y < Math.max(...ys); y += step) for (let x = Math.min(...xs); x < Math.max(...xs); x += step) {
       const tx = x + (rnd() - 0.5) * step * 0.8;
       const ty = y + (rnd() - 0.5) * step * 0.8;
-      if (!inRing(ring, tx, ty) || solids.some((b) => Math.abs(b.cx - tx) < 80 && Math.abs(b.cy - ty) < 80 && inRing(b.shape, tx, ty))) continue;
+      if (!inRing(ring, tx, ty) || g.rings.slice(1).some((hole) => inRing(hole, tx, ty))) continue;
+      if (!clearOfPaths(tx, ty) || solids.some((b) => inRing(b.shape, tx, ty))) continue;
       trees.push([tx, ty, kind === "scrub" ? 1.9 + rnd() * 1.2 : 2.8 + rnd() * 1.8]);
     }
   }
@@ -91,8 +106,8 @@ function buildCampus(campus, geo, graph) {
     toX: X,
     toY: Y,
     pois, blocks, solids, codes, nodes, adj, edges: graph.edges,
-    green, trees, water: polys("water"), boundary: polys("boundary"),
-    roads: lines("roads"), paths: lines("paths"), walls: lines("wall"), rail: lines("rail"),
+    green, trees, water, boundary: polys("boundary"),
+    roads, paths, walls, rail,
     bounds: { minX: Math.min(...all.map((p) => p[0])), maxX: Math.max(...all.map((p) => p[0])), minY: Math.min(...all.map((p) => p[1])), maxY: Math.max(...all.map((p) => p[1])) },
   };
 }
@@ -316,9 +331,115 @@ function screenMap(s, args = {}) {
   return page;
 }
 
+// Draw the same packed meshes as Android into a transparent layer. The canvas
+// renderer stays usable during loading and on devices without WebGL 2.
+async function campusLayer() {
+  const layer = document.createElement("canvas");
+  const gl = layer.getContext("webgl2", { antialias: true });
+  if (!gl) return null;
+  const response = await fetch("data/structures.bin");
+  if (!response.ok) return null;
+  const buffer = await response.arrayBuffer();
+  const view = new DataView(buffer);
+  const n = view.getUint32(4, true);
+  if (view.getUint32(0, true) !== 0x33544956 || n > 1024) return null;
+  const parts = Array.from({length: n}, (_, i) => {
+    const k = 8 + 56 * i;
+    return { first: view.getUint32(k+4, true), count: view.getUint32(k+8, true),
+      coarse: view.getUint32(k+12, true), x: view.getFloat32(k+16, true),
+      y: view.getFloat32(k+20, true), height: view.getFloat32(k+28, true),
+      medium: view.getUint32(k+32,true), fine: view.getUint32(k+36,true),
+      ox: view.getFloat32(k+40,true), oy: view.getFloat32(k+44,true),
+      hw: view.getFloat32(k+48,true), hd: view.getFloat32(k+52,true) };
+  });
+  const program = gl.createProgram();
+  function shader(type, text) {
+    const shader = gl.createShader(type);
+    gl.shaderSource(shader, text);
+    gl.compileShader(shader);
+    if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) throw Error(gl.getShaderInfoLog(shader));
+    gl.attachShader(program, shader);
+    gl.deleteShader(shader);
+  }
+  shader(gl.VERTEX_SHADER, `#version 300 es
+precision highp float;
+layout(location=0) in vec3 aPosition;
+layout(location=1) in vec4 aPaint;
+uniform mat4 uM;
+uniform vec3 uOrigin;
+uniform float uNight;
+uniform vec4 uAccent;
+out vec3 vPaint;
+void main() {
+    vec3 p = aPosition / 160.0;
+    p.xy = p.xy * vec2(1.00001, 0.99348) + uOrigin.xy;
+    vec3 evening = aPaint.rgb * vec3(0.34,0.31,0.28) + vec3(0.043,0.036,0.032);
+    float rooms = fract(sin(dot(floor((p + vec3(1.4,1.4,0.05)) / vec3(3.8,3.8,3.65)),vec3(6.13,43.87,19.7)) + uOrigin.x) * 4375.82);
+    evening = mix(evening, vec3(0.99,0.76,0.42), aPaint.a * (rooms > 0.68 ? 0.8 : 0.025));
+    vPaint = mix(mix(aPaint.rgb, evening, uNight), uAccent.rgb, uOrigin.z * 0.42);
+    gl_Position = uM * vec4(p,1.0);
+}
+`);
+  shader(gl.FRAGMENT_SHADER, `#version 300 es
+precision highp float;
+in vec3 vPaint;
+out vec4 o;
+void main() { o = vec4(vPaint,1.0); }
+`);
+  gl.linkProgram(program);
+  if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw Error(gl.getProgramInfoLog(program));
+  gl.useProgram(program);
+  gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+  gl.bufferData(gl.ARRAY_BUFFER, new Uint8Array(buffer, 8 + 56*n), gl.STATIC_DRAW);
+  gl.enableVertexAttribArray(0);
+  gl.vertexAttribPointer(0, 3, gl.SHORT, false, 10, 0);
+  gl.enableVertexAttribArray(1);
+  gl.vertexAttribPointer(1, 4, gl.UNSIGNED_BYTE, true, 10, 6);
+  gl.enable(gl.DEPTH_TEST);
+  const loc = name => gl.getUniformLocation(program, name);
+  const origin = loc("uOrigin"), night = loc("uNight"), matrix = loc("uM");
+  const accentLocation = loc("uAccent");
+  return (cam, width, height, dark, selected, ratio, accent) => {
+    if (gl.isContextLost()) return null;
+    const w = Math.round(width * ratio), h = Math.round(height * ratio);
+    if (layer.width !== w || layer.height !== h) { layer.width = w; layer.height = h; }
+    gl.viewport(0, 0, w, h);
+    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+    const c = Math.cos(cam.rot), s = Math.sin(cam.rot), k = 1 - 0.4 * cam.tilt, z = 0.85 * cam.tilt;
+    const a = cam.scale * 2 / width, b = cam.scale * 2 / height;
+    const dx = -cam.x*c + cam.y*s, dy = -cam.x*s - cam.y*c;
+    gl.uniformMatrix4fv(matrix, false, [
+      c*a, s*k*b, s*z/4096, 0, -s*a, c*k*b, c*z/4096, 0,
+      0, z*b, -k/4096, 0, dx*a, dy*k*b, dy*z/4096, 1,
+    ]);
+    gl.uniform1f(night, dark ? 1 : 0);
+    if (dark) {
+      const rgb = /^#[0-9a-f]{6}$/i.test(accent) ? accent : "#d44a3f";
+      gl.uniform4f(accentLocation, ...[1, 3, 5].map(i => parseInt(rgb.slice(i, i + 2), 16) / 255), 1);
+    } else gl.uniform4f(accentLocation, 0.08, 0.67, 0.71, 1);
+    for (const part of parts) {
+      const {x, y, ox, oy, hw, hd} = part;
+      if (Math.abs((x+ox)*c-(y+oy)*s+dx) > 1/a+Math.abs(c)*hw+Math.abs(s)*hd) continue;
+      const cy = ((x+ox)*s+(y+oy)*c+dy)*k;
+      const limit = 1/b + (Math.abs(s)*hw+Math.abs(c)*hd)*k + 1;
+      if (cy > limit || cy+z*part.height < -limit) continue;
+      const active = selected?.shape && inRing(selected.shape, x, y);
+      gl.uniform3f(origin, x, y, active ? 1 : 0);
+      const count = active || cam.scale >= 1.9 ? part.count : cam.scale >= 1.15 ? part.fine :
+        cam.scale >= 0.6 || part.coarse < 12 ? part.medium : part.coarse;
+      gl.drawArrays(gl.TRIANGLES, part.first, count);
+    }
+    return layer;
+  };
+}
+
 function mapScreen(map, s, args, ui) {
   const { canvas, field, results, chips, buttons, cards } = ui;
   const ctx = canvas.getContext("2d");
+  let models;
+  CampusMap.layer ||= campusLayer().catch(() => null);
+  CampusMap.layer.then(layer => { models = layer; request(); });
+  const roadGroups = [[map.roads.filter(r => r.props.hw === 'service'), 3.8], [map.roads.filter(r => r.props.hw !== 'service'), 5.6]];
   const namedBuildings = map.solids.filter((b) => b.name).sort((a, b) => ringArea(b.shape) - ringArea(a.shape));
   let w = 1;
   let h_ = 1;
@@ -343,10 +464,10 @@ function mapScreen(map, s, args, ui) {
     return {
       night, screens: document.documentElement.dataset.contrast !== "1",
       paper: v("--paper"), ink: v("--ink"), rule: v("--rule"), muted: v("--muted"), accent: v("--accent"), second: v("--second"), on: v("--on"),
-      outside: c("#0B0C0E", "#DCD3C1"), land: c("#15171A", "#EFE8DA"), grass: c("#1A2A1D", "#D3D9B4"), wood: c("#14231A", "#BCC89B"),
-      water: c("#123039", "#86A9AE"), shore: c("#2C5C68", "#5E8890"), road: c("#2B2D32", "#FBF7EE"), casing: c("#08090A", "#C9BFA9"),
-      footway: c("#6B5547", "#B98670"), railInk: c("#4A4A4D", "#8C8A82"), roof: c("#2D2F34", "#E6E2DA"), roofClass: c("#36383E", "#DCD7CD"), paint: c("#3A352C", "#DCCDB0"),
-      wallLit: c("#3B3D43", "#E6E0D3"), wallShade: c("#1C1D21", "#B9B2A3"), windowInk: c("#F0C674", "#57554F"), edge: c("#4C4E55", "#8F8A7E"),
+      outside: c("#0A0A0B", "#DCD3C1"), land: c("#191817", "#EFE8DA"), grass: c("#293329", "#D3D9B4"), wood: c("#20291E", "#BCC89B"),
+      water: c("#24484A", "#86A9AE"), shore: c("#45706B", "#5E8890"), road: c("#484440", "#FBF7EE"), casing: c("#100F0F", "#C9BFA9"),
+      footway: c("#6B5547", "#B98670"), railInk: c("#514B47", "#8C8A82"), roof: c("#342F2B", "#E6E2DA"), roofClass: c("#403A34", "#DCD7CD"), paint: c("#3A352C", "#DCCDB0"),
+      wallLit: c("#443F3B", "#E6E0D3"), wallShade: c("#242120", "#B9B2A3"), windowInk: c("#F0C674", "#57554F"), edge: c("#59534E", "#8F8A7E"),
       crown: c("#2A4628", "#557A40"), crownLit: c("#3B5F35", "#729A56"), shadow: c("rgba(0,0,0,.5)", "rgba(47,53,40,.2)"),
       hostel: v("--hostel"), food: v("--food"),
     };
@@ -484,8 +605,11 @@ function mapScreen(map, s, args, ui) {
     stroke(map.rail, c.railInk, Math.max(2, cam.scale * 2.6));
     stroke(map.rail, c.land, Math.max(1, cam.scale * 1.2), [2, Math.max(3, cam.scale * 3)]);
     if (cam.scale > 0.55) stroke(map.paths, c.footway, Math.max(0.8, cam.scale * 1.1), [Math.max(2, cam.scale * 2), Math.max(3, cam.scale * 3)]);
-    stroke(map.roads, c.casing, Math.max(2.6, cam.scale * 7.4));
-    stroke(map.roads, c.road, Math.max(1.4, cam.scale * 5.6));
+    for (const border of [true, false]) {
+      for (const [roads, metres] of roadGroups) {
+        stroke(roads, border ? c.casing : c.road, Math.max(1.6, cam.scale * metres) + (border ? 0.9 : 0));
+      }
+    }
     ctx.strokeStyle = c.edge;
     ctx.lineWidth = 1.2;
     ctx.beginPath();
@@ -526,8 +650,9 @@ function mapScreen(map, s, args, ui) {
 
     // Trees and buildings by depth, far first, so near ones stand in front.
     const depth = (x, y) => x * Math.sin(cam.rot) + y * Math.cos(cam.rot);
+    const layer = models?.(cam, w, h_, c.night, picked?.solid || picked?.block, Math.min(2, ratio), c.accent);
     const things = [];
-    for (const b of map.solids) if (onScreen(b)) things.push([depth(b.cx, b.cy), b]);
+    if (!layer) for (const b of map.solids) if (onScreen(b)) things.push([depth(b.cx, b.cy), b]);
     const treesNow = cam.scale > 0.32;
     if (treesNow) for (const t of map.trees) {
       const x = px(t[0], t[1]);
@@ -615,6 +740,7 @@ function mapScreen(map, s, args, ui) {
       ctx.fill();
     }
 
+    if (layer) ctx.drawImage(layer, 0, 0, w, h_);
     drawPins(c);
     if (me) mark([me.x, me.y], c.second, null, c);
     drawLabels(c);
@@ -853,7 +979,8 @@ function mapScreen(map, s, args, ui) {
         const [gx, gy] = ground(sx, sy + lifted);
         if (inRing(b.shape, gx, gy)) {
           const poi = findPoi(map, b.name || "") || map.pois.find((p) => inRing(b.shape, p.x, p.y)) || null;
-          hit = { x: b.cx, y: b.cy, title: b.name || poi?.name || "Building", solid: b, block: b.prp, poi };
+          if (!b.name && !poi) break;
+          hit = { x: b.cx, y: b.cy, title: b.name || poi.name, solid: b, block: b.prp, poi };
           break;
         }
       }
@@ -960,6 +1087,19 @@ function mapScreen(map, s, args, ui) {
       h("div.row", null, h("div.grow", null, h("div.strong", null, p.title), small([p.floor, map.categories[poi?.cat || p.solid?.cat]?.label].filter(Boolean).join(" · "))), button("Close", () => { picked = null; drawCards(); request(); })),
       poi?.desc && !/OSM|OpenStreetMap/.test(poi.desc) ? small(poi.desc) : null,
       poi?.hours ? small(`Open ${poi.hours}`) : null,
+      poi?.id === "n14023756609" || p.title === "Just Bake" ? button("View menu", () => {
+        const dialog = document.createElement("dialog");
+        dialog.setAttribute("aria-label", "Just Bake menu");
+        dialog.style.cssText = "padding:10px;border:0;border-radius:14px;width:min(640px,90vw);background:Canvas;color:CanvasText";
+        const frame = document.createElement("iframe");
+        frame.title = "Just Bake menu";
+        frame.src = "data/just-bake/index.html";
+        frame.style.cssText = "display:block;border:0;width:100%;height:78vh;margin-top:8px";
+        dialog.append(button("Close menu", () => dialog.close()), frame);
+        dialog.onclose = () => dialog.remove();
+        document.body.append(dialog);
+        dialog.showModal();
+      }) : null,
       inside.length ? [h("div.label", { style: { marginTop: "8px" } }, p.block ? "Inside" : "Also in this building"), inside.slice(0, 10).map((q) => h("button.linkrow", { type: "button", onclick: () => choose({ x: q.x, y: q.y, title: q.name, poi: q, block: null }) }, h("div.row", null, h("span.small.strong.grow", null, q.name), q.cat !== poi?.cat ? small(map.categories[q.cat]?.label || "") : null))), inside.length > 10 ? small(`+ ${inside.length - 10} more`) : null] : null,
       floors.length ? [h("div.label", { style: { marginTop: "6px" } }, "Floors"), h("div.chips", null, floors.map((f) => h("span.badge", { class: p.floor === f.label ? "on" : "" }, `${/^ground/i.test(f.label) ? "G" : parseInt(f.label, 10) || f.level} · ${f.rooms || "–"}`)))] : null,
       h("div.row", { style: { marginTop: "9px" } }, button("Route here", () => { routing = { to: p, from: null }; route = null; drawCards(); }, "solid")));
@@ -1066,12 +1206,12 @@ function miniMap(canvas, venue, onSpot) {
     const X = (p) => W / 2 + (p[0] - cx) * k;
     const Y = (p, z = 0) => H * 0.42 - (p[1] - cy + z) * k;
     const ring = (r, z) => r.forEach((p, i) => (i ? x.lineTo(X(p), Y(p, z)) : x.moveTo(X(p), Y(p, z))));
-    x.fillStyle = night ? "#15171A" : "#EFE8DA";
+    x.fillStyle = night ? "#191817" : "#EFE8DA";
     x.fillRect(0, 0, W, H);
     const fill = (list, col) => { x.fillStyle = col; x.beginPath(); for (const a of list) { ring(a.rings[0]); x.closePath(); } x.fill(); };
-    fill(map.green, night ? "#1A2A1D" : "#D3D9B4");
-    fill(map.water, night ? "#123039" : "#86A9AE");
-    x.strokeStyle = night ? "#2B2D32" : "#FBF7EE";
+    fill(map.green, night ? "#293329" : "#D3D9B4");
+    fill(map.water, night ? "#24484A" : "#86A9AE");
+    x.strokeStyle = night ? "#484440" : "#FBF7EE";
     x.lineWidth = 6 * k;
     x.lineCap = "round";
     x.beginPath();

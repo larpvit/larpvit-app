@@ -65,14 +65,22 @@ fun Snapshot.catStarts(today: LocalDate): List<Pair<String, LocalDate>> {
  * exam days and each course's last teaching day come from the calendar, and the 75%
  * line is checked in integer arithmetic on the percentage rounded up, as VIT counts it.
  */
-fun Snapshot.afterLeave(dates: Set<LocalDate>, at: LocalDateTime): List<LeaveImpact> {
+fun Snapshot.afterLeave(
+    dates: Set<LocalDate>,
+    at: LocalDateTime,
+    // Each exception flips the all-subjects choice for this course and date.
+    exceptions: Map<String, Set<LocalDate>> = emptyMap(),
+): List<LeaveImpact> {
     val week = weekOf(this)
     val cal = effectiveCalendar()
     val today = at.toLocalDate()
-    val chosen = dates.filter { !it.isBefore(today) }.toSet()
-    val last = chosen.maxOrNull()
+    val common = dates.filter { !it.isBefore(today) }.toSet()
+    // Compare all courses on the same evening, including subject-only leave.
+    val last = (common + exceptions.values.flatten()).filter { !it.isBefore(today) }.maxOrNull()
     val cats = catStarts(today)
     return attendance.map { row ->
+        val flips = exceptions[row.key].orEmpty().filter { !it.isBefore(today) }.toSet()
+        val chosen = (common - flips) + (flips - common)
         val meetings = meetingsFor(row, week)
         val end = cal?.endFor(isLabType(row.classType))
         fun counted(d: LocalDate) = if (end != null && d.isAfter(end)) 0 else countOn(meetings, cal, d, at)

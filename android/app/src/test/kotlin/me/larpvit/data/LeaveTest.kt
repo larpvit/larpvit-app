@@ -44,6 +44,34 @@ class LeaveTest {
 
     private val monday = LocalDateTime.of(2026, 10, 26, 7, 0)
 
+    @Test fun subjectCalendarCanAttendOnLeaveAndSkipAnotherDay() {
+        val theory = row(30, 40)
+        val mon = monday.toLocalDate()
+        val wed = mon.plusDays(2)
+        val plan = me.larpvit.ui.SubjectLeave()
+        plan.toggle(mon)
+        plan.subject = theory.key
+        plan.toggle(mon)
+        plan.toggle(wed)
+        assertFalse(plan.selected(mon))
+        assertTrue(plan.selected(wed))
+        val s = snap(theory)
+        val result = s.afterLeave(plan.common, monday, plan.exceptions)
+        val t = result.single { it.row.key == theory.key }
+        assertEquals(1, t.missed)
+        assertEquals(31, t.after.attended)
+        assertEquals(42, t.after.total)
+        assertEquals(1, result.single { it.row.key == labRow.key }.missed)
+        plan.subject = ""
+        plan.toggle(mon)
+        assertEquals(setOf(wed), plan.days)
+        val only = s.afterLeave(plan.common, monday, plan.exceptions)
+        assertEquals(0, only.single { it.row.key == labRow.key }.missed)
+        assertEquals(1, only.single { it.row.key == theory.key }.missed)
+        plan.clear()
+        assertTrue(plan.days.isEmpty())
+    }
+
     @Test
     fun aSaturdayOnWednesdaysOrderMissesWednesdaysClass() {
         val i = snap(row(30, 39)).afterLeave(setOf(LocalDate.of(2026, 10, 31)), monday).first { it.row.classId == "VL1A" }

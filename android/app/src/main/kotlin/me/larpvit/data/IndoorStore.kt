@@ -12,7 +12,7 @@ import me.larpvit.map.IndoorSpot
 import java.io.File
 
 /**
- * Floor plans for TT, SJT and PRP (Atlas by VinnovateIT). The room index and every plan ship in
+ * Floor plans for TT, SJT and PRP. The room index and every plan ship in
  * the app (assets/indoor), so rooms resolve and plans open offline. Nothing is downloaded.
  */
 class IndoorStore(private val context: Context) {

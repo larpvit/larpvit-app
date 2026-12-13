@@ -108,11 +108,28 @@ class Scene(val map: CampusMap) {
     val trees: FloatArray = run {
         val out = ArrayList<Float>()
         val rnd = java.util.Random(7)
+        val clearance = roads + paths + walls
+        fun free(x: Float, y: Float): Boolean {
+            for (way in clearance) {
+                val line = way.shape
+                for (i in 1 until line.size) {
+                    val a = line.x[i - 1]
+                    val b = line.y[i - 1]
+                    val dx = line.x[i] - a
+                    val dy = line.y[i] - b
+                    val t = (((x - a) * dx + (y - b) * dy) / max(0.01f, dx * dx + dy * dy)).coerceIn(0f, 1f)
+                    val ex = x - a - t * dx
+                    val ey = y - b - t * dy
+                    if (ex * ex + ey * ey < 30f) return false
+                }
+            }
+            return water.none { it.contains(x, y) }
+        }
         green.forEachIndexed { gi, g ->
             val kind = greenKinds[gi]
             val wood = kind == "wood" || kind == "forest"
-            if (!wood && kind != "scrub") return@forEachIndexed
-            val step = if (wood) 6.5f else 11f
+            if (!wood && kind != "scrub" && kind != "grass") return@forEachIndexed
+            val step = if (wood) 6.5f else if (kind == "grass") 16f else 11f
             val x0 = g.x.min(); val x1 = g.x.max(); val y0 = g.y.min(); val y1 = g.y.max()
             val near = buildings.filter { b -> b.shape.x.max() > x0 && b.shape.x.min() < x1 && b.shape.y.max() > y0 && b.shape.y.min() < y1 }
             var x = x0
@@ -121,7 +138,7 @@ class Scene(val map: CampusMap) {
                 while (y < y1) {
                     val px = x + (rnd.nextFloat() - 0.5f) * step * 0.8f
                     val py = y + (rnd.nextFloat() - 0.5f) * step * 0.8f
-                    if (g.contains(px, py) && near.none { it.shape.contains(px, py) }) {
+                    if (g.contains(px, py) && near.none { it.shape.contains(px, py) } && free(px, py)) {
                         out += px; out += py; out += if (wood) 2.8f + rnd.nextFloat() * 1.8f else 1.9f + rnd.nextFloat() * 1.2f
                     }
                     y += step

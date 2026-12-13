@@ -1351,10 +1351,11 @@ function aboutSettings(_, redraw) {
     settingsCard("Privacy", small(`Your password stays in this ${App.device}'s keychain and your data is encrypted on this ${App.device}. There's no server, account or analytics. Money, passwords and course registration stay on VTOP; anything else larpVIT sends goes only after you've seen it and confirmed.`),
       settingRow("Privacy policy", "All of it, on larpVIT's site.", "Read", link("https://app.larpvit.me/privacy/"))),
     settingsCard("Credits",
-      settingRow("Campus map", "Shared under the MIT licence.", "Jeman", link("https://www.linkedin.com/in/jemankalita/")),
+      settingRow("Source code", "AGPL-3.0-only", "GitHub", link("https://github.com/larpvit/larpvit-app")),
+      settingRow("Campus map idea", "Jeman", "LinkedIn", link("https://www.linkedin.com/in/jemankalita/")),
       settingRow("Faculty reviews by No8AM", "Student ratings and reviews, as of 1 November 2026.", "No8AM", link("https://no8am.site/")),
       settingRow("Map data", "© OpenStreetMap contributors, under the Open Database Licence.", "OSM", link("https://www.openstreetmap.org/copyright")),
-      small("Font: Syne Mono, under the SIL Open Font Licence. Apache-2.0. Not affiliated with VIT.")),
+      small("Font: Syne Mono, under the SIL Open Font Licence. Not affiliated with VIT.")),
     settingsCard("Debugging",
       toggleRow("Save VTOP pages", "Keeps the last raw page of each kind in Downloads/larpVIT/vtop-pages so a broken parser can be fixed. Your username and tokens are scrubbed.", pages, () => { localStore.set("savePages", pages ? "0" : "1"); api("save_pages", { on: !pages }).catch(() => {}); redraw(); })),
   ];

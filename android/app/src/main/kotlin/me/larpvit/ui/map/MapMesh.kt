@@ -10,7 +10,7 @@ import kotlin.math.sqrt
  * (so windows, archways and edges are worked out per pixel), and every line as a run of
  * segments the shader widens on the screen. Nothing here depends on the camera or the theme.
  */
-class MapMesh(scene: Scene, private val density: Float) {
+class MapMesh(scene: Scene, private val density: Float, val models: CampusModels? = null) {
     class Range(val first: Int, val count: Int)
 
     private class Floats(cap: Int = 4096) {
@@ -63,12 +63,13 @@ class MapMesh(scene: Scene, private val density: Float) {
     private val wi = Ints(8192)
     private var wallVerts = 0
 
-    private fun walls(sh: Shape, height: Float, id: Float, tone: Int, inner: Boolean, arches: List<Passage>) {
+    private fun walls(sh: Shape, height: Float, id: Float, tone: Int, inner: Boolean, arches: List<Passage>, open: Boolean = false) {
         val n = sh.size
-        if (n < 3 || height <= 0f) return
+        if (n < (if (open) 2 else 3) || height <= 0f) return
         // Away from the solid: outwards for the outline, into the hole for a courtyard.
         val ccw = (sh.turn > 0) != inner
-        for (i in 0 until n) {
+        val ends = if (open) n - 1 else n
+        for (i in 0 until ends) {
             val k = (i + 1) % n
             val ex = sh.x[k] - sh.x[i]
             val ey = sh.y[k] - sh.y[i]
@@ -186,25 +187,29 @@ class MapMesh(scene: Scene, private val density: Float) {
         val prpOn = scene.prpBlocks.isNotEmpty()
         val solids = ArrayList<Solid>()
         for (b in scene.buildings) {
-            if (prpOn && b.cat == "prp") continue
+            if ((prpOn && b.cat == "prp") || b.cat == "sport") continue
             val tone = when (markOf(b.cat)) { Mark.Block -> 1; Mark.Hostel -> 2; Mark.Food -> 4; else -> 0 }
             solids += Solid(b.shape, b.holes, b.height, tone, b.index.toFloat(), b.arches)
         }
         scene.prpBlocks.forEachIndexed { i, (_, sh, height) -> solids += Solid(sh, emptyList(), height, 3, (PRP_BASE + i).toFloat(), emptyList()) }
 
-        roofs = fillRange { for (s in solids) polygon(s.shape, s.holes, s.height, s.id, s.tone.toFloat()) }
+        for (fence in scene.walls) if (fence.kind == "wall") {
+            walls(fence.shape, 2.55f, -100f, 0, false, emptyList(), open = true)
+        }
+        val exteriors = if (models == null) solids else emptyList()
+        roofs = fillRange { for (s in exteriors) polygon(s.shape, s.holes, s.height, s.id, s.tone.toFloat()) }
         // Shadows from the outline alone, lifted to the roof: the shader throws them along the ground.
-        shadows = fillRange { for (s in solids) polygon(s.shape, emptyList(), s.height, s.id, 0f) }
-        for (s in solids) {
+        shadows = fillRange { for (s in solids) if (models == null || s.id.toInt() !in 165..176 && s.id.toInt() !in 126..127) polygon(s.shape, emptyList(), s.height, s.id, 0f) }
+        for (s in exteriors) {
             walls(s.shape, s.height, s.id, s.tone, inner = false, s.arches)
             for (h in s.holes) walls(h, s.height, s.id, s.tone, inner = true, emptyList())
         }
 
-        val roadM = { kind: String -> when (kind) { "residential", "unclassified", "tertiary", "secondary" -> 7f; "service" -> 4.5f; else -> 5f } }
+        val roadM = { kind: String -> when (kind) { "residential", "unclassified", "tertiary", "secondary" -> 5.6f; "service" -> 3.8f; else -> 4.6f } }
         shore = lineRange { scene.water.forEach { line(it, true, 0f, px(1.2f)) } }
-        casing = lineRange { scene.roads.forEach { line(it.shape, false, 0f, w(roadM(it.kind), dp(2f), dp(26f), dp(1.4f))) } }
-        road = lineRange { scene.roads.forEach { line(it.shape, false, 0f, w(roadM(it.kind), dp(2f), dp(26f))) } }
-        footway = lineRange { scene.paths.forEach { if (it.kind != "steps") line(it.shape, false, 0f, px(1.2f)) } }
+        casing = lineRange { scene.roads.forEach { line(it.shape, false, 0f, w(roadM(it.kind), dp(1.6f), dp(24f), dp(0.9f))) } }
+        road = lineRange { scene.roads.forEach { line(it.shape, false, 0f, w(roadM(it.kind), dp(1.6f), dp(24f))) } }
+        footway = lineRange { scene.paths.forEach { if (it.kind != "steps") line(it.shape, false, 0f, w(1.85f, dp(1f), dp(10f))) } }
         steps = lineRange { scene.paths.forEach { if (it.kind == "steps") line(it.shape, false, 0f, px(2.6f)) } }
         fences = lineRange { scene.walls.forEach { if (it.kind != "rail") line(it.shape, false, 0f, px(1f)) } }
         rail = lineRange { scene.walls.forEach { if (it.kind == "rail") line(it.shape, false, 0f, w(3.2f, dp(2.4f), 1e5f)) } }
