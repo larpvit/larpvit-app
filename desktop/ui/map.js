@@ -311,7 +311,7 @@ function screenMap(s, args = {}) {
   const chips = h("div.chips.mapchips");
   const buttons = h("div.mapbuttons");
   const cards = h("div.mapcards");
-  const page = h("div.mappage", null, canvas, h("div.maptop", null, h("div", { style: { position: "relative" } }, field, results), chips), buttons, cards, h("div.mapcredit", null, "Map by Jeman · © OpenStreetMap"));
+  const page = h("div.mappage", null, canvas, h("div.maptop", null, h("div", { style: { position: "relative" } }, field, results), chips), buttons, cards, h("div.mapcredit", null, "© OpenStreetMap contributors"));
   CampusMap.load().then((map) => mapScreen(map, s, args, { page, canvas, field, results, chips, buttons, cards }), () => cards.replaceChildren(h("div.card", null, "Couldn't open the map.")));
   return page;
 }
@@ -319,6 +319,7 @@ function screenMap(s, args = {}) {
 function mapScreen(map, s, args, ui) {
   const { canvas, field, results, chips, buttons, cards } = ui;
   const ctx = canvas.getContext("2d");
+  const namedBuildings = map.solids.filter((b) => b.name).sort((a, b) => ringArea(b.shape) - ringArea(a.shape));
   let w = 1;
   let h_ = 1;
   const cam = { x: 0, y: 0, scale: 0.4, rot: 0, tilt: localStore.get("mapFlat", "0") === "1" ? 0 : 1 };
@@ -487,9 +488,8 @@ function mapScreen(map, s, args, ui) {
     stroke(map.roads, c.road, Math.max(1.4, cam.scale * 5.6));
     ctx.strokeStyle = c.edge;
     ctx.lineWidth = 1.2;
-    ctx.setLineDash([6, 5]);
     ctx.beginPath();
-    for (const b of map.boundary) path(b.rings[0]);
+    for (const b of map.boundary) { path(b.rings[0]); ctx.closePath(); }
     ctx.stroke();
     ctx.setLineDash([]);
 
@@ -711,8 +711,11 @@ function mapScreen(map, s, args, ui) {
     if (picked) put(picked.title, px(picked.x, picked.y), py(picked.x, picked.y) - 20);
     if (chip) for (const p of pinsNow()) if (cam.scale > 0.75) put(p.name, px(p.x, p.y), py(p.x, p.y) - 13);
     if (cam.scale > 0.5) {
-      const big = [...map.solids].filter((b) => b.name).sort((a, b) => ringArea(b.shape) - ringArea(a.shape));
-      for (const b of big.slice(0, cam.scale > 1.1 ? 150 : 40)) put(b.name, px(b.cx, b.cy), py(b.cx, b.cy, raisedHeight(b)));
+      const limit = Math.min(namedBuildings.length, cam.scale > 1.1 ? 150 : 40);
+      for (let i = 0; i < limit; i++) {
+        const b = namedBuildings[i];
+        put(b.name, px(b.cx, b.cy), py(b.cx, b.cy, raisedHeight(b)));
+      }
     }
   }
   const raisedHeight = (b) => (cam.tilt > 0.02 ? b.height : 0);

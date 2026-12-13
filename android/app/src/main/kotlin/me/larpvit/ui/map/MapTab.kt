@@ -253,7 +253,7 @@ private fun MapScreen(scene: Scene, snapshot: Snapshot, onBack: (() -> Unit)?) {
     // The campus itself is on the GPU ([MapGlView]): its triangles are built once, off the main
     // thread, and every frame after only moves the camera. Pins, labels and you are drawn over it.
     // A phone without OpenGL ES 3 draws the whole campus on the canvas instead, slower.
-    val useGl = remember { glMapSupported(context) }
+    var useGl by remember { mutableStateOf(glMapSupported(context)) }
     val mesh by produceState<MapMesh?>(null, scene, density, useGl) {
         if (useGl) value = withContext(Dispatchers.Default) { runCatching { MapMesh(scene, density) }.getOrNull() }
     }
@@ -361,7 +361,7 @@ private fun MapScreen(scene: Scene, snapshot: Snapshot, onBack: (() -> Unit)?) {
         LaunchedEffect(flat) {
             if (motion) tiltAnim.animateTo(if (flat) 0f else 1f, spring(dampingRatio = 0.85f, stiffness = 300f)) else tiltAnim.snapTo(if (flat) 0f else 1f)
         }
-        val fly = remember { Animatable(0f) }
+        var flight by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
 
         /**
          * Glides the camera to a point (and a zoom and a heading), the way the app's other moves
@@ -380,12 +380,13 @@ private fun MapScreen(scene: Scene, snapshot: Snapshot, onBack: (() -> Unit)?) {
             if (turn > PI.toFloat()) turn -= 2 * PI.toFloat()
             if (turn < -PI.toFloat()) turn += 2 * PI.toFloat()
             val far = hypot(to.x - from.x, to.y - from.y) * max(from.scale, to.scale) > w * 0.6f
-            scope.launch {
+            flight?.cancel()
+            flight = scope.launch {
                 if (!motion) {
                     camera = to
                     return@launch
                 }
-                fly.snapTo(0f)
+                val fly = Animatable(0f)
                 val spec: androidx.compose.animation.core.AnimationSpec<Float> =
                     if (cinematic) tween(1800, easing = CubicBezierEasing(0.65f, 0f, 0.35f, 1f)) else spring(dampingRatio = 0.9f, stiffness = 140f)
                 fly.animateTo(1f, spec) {
@@ -554,27 +555,30 @@ private fun MapScreen(scene: Scene, snapshot: Snapshot, onBack: (() -> Unit)?) {
         val phase = loop(motion && route != null, 1400, "route")
         val pulse = loop(motion && meXY != null, 1800, "me")
 
-        val overlay = { live: Boolean ->
+        val remaining = remember(routePts, progress) {
+            progress?.let { p -> routePts?.let { Guide.ahead(it, p) } } ?: routePts
+        }
+        val baseOverlay = remember(pick, scene, remaining, meXY, pinCats) {
             Overlay(
                 selectedBuilding = (pick as? Pick.Block)?.b?.index ?: (pick as? Pick.Place)?.let { p -> scene.buildingAt(p.x, p.y)?.index },
                 selectedPrp = (pick as? Pick.Prp)?.block?.id ?: (pick as? Pick.Venue)?.spot?.prp?.id,
                 selectedPoi = (pick as? Pick.Place)?.p?.poi?.id ?: (pick as? Pick.Venue)?.spot?.poi?.id,
-                route = progress?.let { p -> routePts?.let { Guide.ahead(it, p) } } ?: routePts,
-                routePhase = if (live) phase.value else 0f,
+                route = remaining,
                 me = meXY,
-                mePulse = if (live) pulse.value else 0f,
                 pinCats = pinCats,
             )
         }
-        val glMesh = mesh
-        // The GPU map draws from the overlay's draw below, so map and pins land in the same frame.
+        val glMesh = if (useGl) mesh else null
         var glView by remember { mutableStateOf<MapGlView?>(null) }
         if (glMesh != null) {
             androidx.compose.runtime.key(glMesh, inks) {
                 androidx.compose.ui.viewinterop.AndroidView(
-                    factory = { MapGlView(it, glMesh, painter, inks, density).also { v -> glView = v } },
+                    factory = { MapGlView(it, glMesh, painter, inks, density) { useGl = false }.also { v -> glView = v } },
                     modifier = Modifier.fillMaxSize(),
-                    onRelease = { v -> if (glView === v) glView = null },
+                    onRelease = { v ->
+                        v.release()
+                        if (glView === v) glView = null
+                    },
                 )
             }
         }
@@ -588,7 +592,8 @@ private fun MapScreen(scene: Scene, snapshot: Snapshot, onBack: (() -> Unit)?) {
                         touched = true
                         // Moving the map yourself stops it following you; Re-centre brings it back.
                         if (navigating) follow = false
-                        val c = camera
+                        flight?.cancel()
+                        val c = camera.copy(tilt = tiltAnim.value)
                         val (gx, gy) = painter.ground(centroid.x, centroid.y, c, w, h)
                         var n = c.copy(scale = (c.scale * zoom).coerceIn(minScale, maxScale), rot = c.rot - rotation * PI.toFloat() / 180f)
                         val (nx, ny) = painter.ground(centroid.x + pan.x, centroid.y + pan.y, n, w, h)
@@ -599,7 +604,7 @@ private fun MapScreen(scene: Scene, snapshot: Snapshot, onBack: (() -> Unit)?) {
                 .pointerInput(scene, w, h, pinCats) {
                     detectTapGestures(
                         onTap = { pos ->
-                            val hit = painter.hit(pos.x, pos.y, camera.copy(tilt = tiltAnim.value), w, h)
+                            val hit = painter.hit(pos.x, pos.y, glView?.displayedCamera ?: camera.copy(tilt = tiltAnim.value), w, h)
                             select(
                                 when (hit) {
                                     is ScenePoi -> Pick.Place(hit)
@@ -612,19 +617,20 @@ private fun MapScreen(scene: Scene, snapshot: Snapshot, onBack: (() -> Unit)?) {
                         },
                         onDoubleTap = { pos ->
                             touched = true
-                            val (gx, gy) = painter.ground(pos.x, pos.y, camera, w, h)
+                            val (gx, gy) = painter.ground(pos.x, pos.y, camera.copy(tilt = tiltAnim.value), w, h)
                             flyTo(gx, gy, camera.scale * 1.8f)
                         },
                     )
                 },
         ) {
-            val o = overlay(true)
+            val o = baseOverlay.copy(routePhase = phase.value, mePulse = pulse.value)
             val cam = camera.copy(tilt = tiltAnim.value)
-            if (glMesh != null) glView?.render(cam, overlay(false))
+            val gpu = if (glMesh != null) glView else null
+            gpu?.render(cam, baseOverlay)
             drawIntoCanvas {
                 val c = it.nativeCanvas
                 if (glMesh == null) painter.drawStatic(c, size.width, size.height, cam, o)
-                painter.drawLive(c, size.width, size.height, cam, o, letters = glMesh != null)
+                painter.drawLive(c, size.width, size.height, gpu?.displayedCamera ?: cam, o, letters = glMesh != null)
             }
         }
 
@@ -1272,7 +1278,7 @@ private fun SearchPanel(scene: Scene, me: Location?, onClose: () -> Unit, onPick
             }
         }
         // The map's licence asks for this line; it lives here, out of the map's way.
-        BasicText("Campus map by Jeman · map data © OpenStreetMap contributors", style = RisoType.small.copy(fontSize = 10.sp, color = inks.rule), modifier = Modifier.padding(top = 6.dp))
+        BasicText("Map data © OpenStreetMap contributors", style = RisoType.small.copy(fontSize = 10.sp, color = inks.rule), modifier = Modifier.padding(top = 6.dp))
     }
 }
 

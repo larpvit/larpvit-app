@@ -1305,7 +1305,7 @@ function computerSettings(s, redraw) {
       small(App.mobile ? "Open the file in Calendar to add the semester." : "Phones add classes to the calendar directly. A computer has no shared calendar for larpVIT to write to, so this is a file your calendar app imports.")),
     settingsCard("Stored here",
       settingRow("Downloads", "Files you've opened and saved. They read offline.", "Open", () => go("downloads")),
-      here().map ? settingRow("Campus map", "Jeman's map of the campus, built into this app.", null) : null),
+      here().map ? settingRow("Campus map", "Offline map built into this app.", null) : null),
   ];
 }
 
@@ -1337,7 +1337,7 @@ function aboutSettings(_, redraw) {
     settingsCard("Privacy", small(`Your password stays in this ${App.device}'s keychain and your data is encrypted on this ${App.device}. There's no server, account or analytics. Money, passwords and course registration stay on VTOP; anything else larpVIT sends goes only after you've seen it and confirmed.`),
       settingRow("Privacy policy", "All of it, on larpVIT's site.", "Read", link("https://app.larpvit.me/privacy/"))),
     settingsCard("Credits",
-      settingRow("Campus map by Jeman", "Shared under the MIT licence.", "Jeman", link("https://www.linkedin.com/in/jemankalita/")),
+      settingRow("Campus map", "Shared under the MIT licence.", "Jeman", link("https://www.linkedin.com/in/jemankalita/")),
       settingRow("Faculty reviews by No8AM", "Student ratings and reviews, as of 1 November 2026.", "No8AM", link("https://no8am.site/")),
       settingRow("Map data", "© OpenStreetMap contributors, under the Open Database Licence.", "OSM", link("https://www.openstreetmap.org/copyright")),
       small("Font: Syne Mono, under the SIL Open Font Licence. Apache-2.0. Not affiliated with VIT.")),

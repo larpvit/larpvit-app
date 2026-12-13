@@ -30,7 +30,7 @@ import kotlin.math.sqrt
 data class Camera(val x: Float, val y: Float, val scale: Float, val rot: Float, val tilt: Float)
 
 /** What to draw on top of the campus this frame. */
-class Overlay(
+data class Overlay(
     val selectedBuilding: Int? = null,
     val selectedPrp: String? = null,
     val selectedPoi: String? = null,
@@ -57,7 +57,6 @@ class MapPainter(context: Context, private val scene: Scene, private val inks: I
     private val typeface: Typeface = runCatching {
         ResourcesCompat.getFont(context, me.larpvit.design.R.font.syne_mono)
     }.getOrNull() ?: Typeface.MONOSPACE
-    internal val typefaceMono: Typeface get() = typeface
 
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -86,16 +85,6 @@ class MapPainter(context: Context, private val scene: Scene, private val inks: I
     private val routePath = Path()
     private var routeOn = false
 
-    // Jeman's signature: his campus map is what this one is drawn from.
-    private val display: Typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
-    private val sign = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER }
-    private val signMatrix = Matrix()
-
-    /** South of the campus, under the teaching blocks: out of the way, there when you look around. */
-    internal val signAt: Pair<Float, Float> = run {
-        val core = scene.pois.filter { it.poi.cat in setOf("academic", "lecture", "admin") }
-        (if (core.isEmpty()) scene.midX else core.map { it.x }.average().toFloat()) to scene.extent[1] - 150f
-    }
     // A model of the campus in the theme you read it in. At night the ground goes dark and the
     // windows light up; by day it is printed on cream. On top, the Riso hand: halftone in the
     // shade of every wall and over the water, the accent kept for where you are going.
@@ -173,7 +162,6 @@ class MapPainter(context: Context, private val scene: Scene, private val inks: I
 
     private val dashPath = DashPathEffect(floatArrayOf(dp(5f), dp(4f)), 0f)
     private val dashSteps = DashPathEffect(floatArrayOf(dp(1.6f), dp(2.2f)), 0f)
-    private val dashEdge = DashPathEffect(floatArrayOf(dp(7f), dp(5f)), 0f)
 
     init {
         // One dot per cell, repeated: the halftone screen, in the text ink.
@@ -343,9 +331,9 @@ class MapPainter(context: Context, private val scene: Scene, private val inks: I
                 canvas.drawPath(path, stroke)
             }
         }
-        // The campus edge, a quiet dashed rule.
-        stroke.pathEffect = dashEdge
-        stroke.color = argb(edge, 0.55f)
+        // The campus edge, a quiet solid rule.
+        stroke.pathEffect = null
+        stroke.color = argb(edge, 0.42f)
         stroke.strokeWidth = dp(1.2f)
         path.reset()
         scene.boundary.forEach { ring(path, it) }
@@ -394,8 +382,6 @@ class MapPainter(context: Context, private val scene: Scene, private val inks: I
             canvas.drawPath(path, fill)
         }
 
-        // Jeman's campus map, signed on the ground south of the campus.
-        drawSignature(canvas)
         drawTrees(canvas)
 
         // The route lies on the ground: printed before the buildings, so they stand on it and
@@ -467,40 +453,6 @@ class MapPainter(context: Context, private val scene: Scene, private val inks: I
             fill.color = argb(inks.second)
             canvas.drawCircle(px, py, dp(6.5f), fill)
         }
-    }
-
-    /**
-     * "campus map by jeman", lettered on the ground like a field marking: tens of metres
-     * tall, lying flat, leaning with the view, in the two inks.
-     */
-    private fun drawSignature(canvas: Canvas) {
-        val (ox, oy) = signAt
-        val px = sx(ox, oy)
-        val py = sy(ox, oy)
-        val reach = 160f * s
-        if (px < -reach || px > w + reach || py < -reach || py > h + reach) return
-        // Text space (metres, x east, y down the page) onto the ground plane, then the screen.
-        signMatrix.setValues(floatArrayOf(cosR * s, sinR * s, px, -sinR * s * squash, cosR * s * squash, py, 0f, 0f, 1f))
-        canvas.save()
-        canvas.concat(signMatrix)
-        sign.typeface = display
-        sign.textSize = 46f
-        sign.style = Paint.Style.FILL
-        // Ink B a little off register under ink A, like everything else on the sheet.
-        sign.color = argb(inks.b, 0.22f)
-        canvas.drawText("jeman", 1.3f, 1.3f, sign)
-        sign.color = argb(inks.a, 0.36f)
-        canvas.drawText("jeman", 0f, 0f, sign)
-        sign.style = Paint.Style.STROKE
-        sign.strokeWidth = max(0.5f, dp(1.1f) / s)
-        sign.color = argb(inks.a, 0.75f)
-        canvas.drawText("jeman", 0f, 0f, sign)
-        sign.style = Paint.Style.FILL
-        sign.typeface = typeface
-        sign.textSize = 8.5f
-        sign.color = argb(inks.text, 0.6f)
-        canvas.drawText("campus map by", 0f, -39f, sign)
-        canvas.restore()
     }
 
     /** The route in ink A over an ink edge with paper dashes running to the end; [ghost] is the faint copy over buildings. */
@@ -732,6 +684,8 @@ class MapPainter(context: Context, private val scene: Scene, private val inks: I
 
     /** The pins drawn last time, so a tap only ever finds a pin you can see. */
     private val shown = ArrayList<ScenePoi>()
+    private val placed = FloatArray(pinOrder.size * 2)
+    private val named = scene.buildings.filter { it.name.isNotBlank() }.sortedByDescending { it.footprint }
 
     private fun pinned(p: ScenePoi, cats: Set<String>?): Boolean {
         val c = p.poi.cat
@@ -746,21 +700,32 @@ class MapPainter(context: Context, private val scene: Scene, private val inks: I
         val cats = o.pinCats
         shown.clear()
         val gap = dp(if (cats != null) 9f else 12f)
-        val placed = ArrayList<Long>()
+        val gapSquared = gap * gap
         for (p in pinOrder) {
             if (p.poi.id != o.selectedPoi && !pinned(p, cats)) continue
             val px = sx(p.x, p.y)
             val py = sy(p.x, p.y)
             if (px < -dp(20f) || px > w + dp(20f) || py < -dp(20f) || py > h + dp(20f)) continue
             val sel = p.poi.id == o.selectedPoi
-            if (!sel && placed.any { v -> hypot(Float.fromBits((v shr 32).toInt()) - px, Float.fromBits(v.toInt()) - py) < gap }) continue
-            placed += (px.toRawBits().toLong() shl 32) or (py.toRawBits().toLong() and 0xffffffffL)
+            var crowded = false
+            if (!sel) for (i in shown.indices) {
+                val dx = placed[2 * i] - px
+                val dy = placed[2 * i + 1] - py
+                if (dx * dx + dy * dy < gapSquared) {
+                    crowded = true
+                    break
+                }
+            }
+            if (crowded) continue
+            placed[shown.size * 2] = px
+            placed[shown.size * 2 + 1] = py
             shown += p
         }
         // Small from afar, a little bigger close up, so they never swamp the buildings.
         val pinR = dp(3.4f + 1.6f * ((s / density - 0.3f) / 1.2f).coerceIn(0f, 1f))
         // Drawn back to front, so nearer pins sit over farther ones.
-        for (p in shown.sortedByDescending { depth(it.x, it.y) }) {
+        shown.sortByDescending { depth(it.x, it.y) }
+        for (p in shown) {
             val c = p.poi.cat
             val px = sx(p.x, p.y)
             val py = sy(p.x, p.y)
@@ -826,7 +791,7 @@ class MapPainter(context: Context, private val scene: Scene, private val inks: I
             return true
         }
         // The selection always gets its name, once: a place named like its building isn't labelled twice.
-        val picked = scene.pois.firstOrNull { it.poi.id == o.selectedPoi }
+        val picked = o.selectedPoi?.let { id -> scene.pois.firstOrNull { it.poi.id == id } }
         o.selectedBuilding?.let { i ->
             val b = scene.buildings.getOrNull(i) ?: return@let
             if (b.name.isNotBlank() && !b.name.equals(picked?.poi?.name, ignoreCase = true)) place(b.name, sx(b.shape.cx, b.shape.cy), sy(b.shape.cx, b.shape.cy, b.height) - dp(6f), dp(12f), true)
@@ -837,8 +802,8 @@ class MapPainter(context: Context, private val scene: Scene, private val inks: I
         // Zoom in dp per metre, so the same view shows the same names on any screen.
         val zoom = s / density
         if (zoom < 0.18f) return
-        val named = scene.buildings.filter { it.name.isNotBlank() && it.index != o.selectedBuilding }.sortedByDescending { it.footprint }
         for (b in named) {
+            if (b.index == o.selectedBuilding) continue
             // Small footprints only when zoomed in enough to have room.
             if (b.footprint * s * s < dp(900f)) continue
             place(shortName(b.name), sx(b.shape.cx, b.shape.cy), sy(b.shape.cx, b.shape.cy, b.height) + dp(4f), dp(9.5f), false)

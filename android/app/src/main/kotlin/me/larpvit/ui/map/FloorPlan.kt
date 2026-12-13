@@ -170,7 +170,7 @@ internal fun FloorPlanScreen(route: Route.Floor) {
             }
         }
         Spacer(Modifier.height(14.dp))
-        Mono(Indoor.Credit + " · map by Jeman", color = inks.muted, maxLines = 2)
+        Mono(Indoor.Credit, color = inks.muted, maxLines = 2)
     }
 }
 
