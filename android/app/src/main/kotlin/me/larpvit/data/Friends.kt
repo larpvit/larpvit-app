@@ -33,12 +33,14 @@ object WeekCode {
     fun decode(text: String): Pair<String, List<SharedClass>>? {
         val at = text.indexOf(PREFIX)
         if (at < 0) return null
-        val body = text.substring(at + PREFIX.length).trim().substringBefore(' ').substringBefore('\n')
-        val name = runCatching { URLDecoder.decode(body.substringBefore(':'), "UTF-8") }.getOrNull()?.trim().orEmpty()
-        val classes = body.substringAfter(':', "").split(',').mapNotNull { c ->
+        // A real week is well under this; the cap stops a pasted wall of text from
+        // becoming thousands of stored classes that every screen then walks.
+        val body = text.substring(at + PREFIX.length).trim().substringBefore(' ').substringBefore('\n').take(4096)
+        val name = runCatching { URLDecoder.decode(body.substringBefore(':'), "UTF-8") }.getOrNull()?.trim().orEmpty().take(30)
+        val classes = body.substringAfter(':', "").split(',').take(200).mapNotNull { c ->
             val slot = c.substringBefore('@').trim().uppercase()
-            if (slot.isEmpty() || !Regex("[A-Z0-9+]+").matches(slot)) null else SharedClass(slot, c.substringAfter('@', "").trim().uppercase().take(8))
-        }
+            if (slot.isEmpty() || slot.length > 24 || !Regex("[A-Z0-9+]+").matches(slot)) null else SharedClass(slot, c.substringAfter('@', "").trim().uppercase().take(8))
+        }.distinct()
         return if (name.isEmpty() && classes.isEmpty()) null else name.ifEmpty { "Friend" } to classes
     }
 }
