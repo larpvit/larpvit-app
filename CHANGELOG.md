@@ -2,6 +2,12 @@
 
 Downloads are on the [releases page](https://github.com/larpvit/larpvit-app/releases). larpVIT updates itself after the first install.
 
+## 0.11.1 — 2026-12-14
+
+- **Android backups** now validate attachment names on restore and when loading existing notes. Restore checks available storage, limits the number of entries and caps each JSON file at 10 MiB. Only restore backups you trust.
+- **VTOP** checks redirects against the selected campus and read-only rules on Android and desktop.
+- **Release security** pins GitHub Actions to specific commits. Please use [private reporting](https://github.com/larpvit/larpvit-app/security/advisories/new) for security issues.
+
 ## 0.11.0 — 2026-12-14
 
 - **Chennai campus map** opens from Campus on Android and Map on desktop. Search 54 places, including Men's Hostel F Block, Amul, Dakshin and North Square food outlets. D1 and D2 still find the renamed D and E blocks. The 29 building models are provisional. Walking directions and indoor plans are still being checked.

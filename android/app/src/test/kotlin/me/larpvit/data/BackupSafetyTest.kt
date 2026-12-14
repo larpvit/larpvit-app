@@ -1,0 +1,62 @@
+package me.larpvit.data
+
+import java.io.ByteArrayOutputStream
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
+import org.junit.Assert.*
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+
+class BackupSafetyTest {
+    @get:Rule val temp = TemporaryFolder()
+    private val manifest = "larpvit.json" to """{"at":1,"files":true}"""
+    private fun archive(vararg files: Pair<String, String>) = ByteArrayOutputStream().apply {
+        ZipOutputStream(this).use { zip ->
+            for ((name, text) in files) {
+                zip.putNextEntry(ZipEntry(name))
+                zip.write(text.toByteArray())
+                zip.closeEntry()
+            }
+        }
+    }.toByteArray().inputStream()
+
+    private fun book(name: String) = "points/book.json" to
+        """{"files":[{"id":"1","course":"ABC","date":"2026-01-01","start":1,"kind":"file","file":"$name","name":"memo","mime":"text/plain","created":1}]}"""
+
+    @Test fun onlyFlatAttachmentsWithContentAreRestored() {
+        val contents = archive(manifest, book("note.txt"), "points/note.txt" to "hello")
+        val valid = Backup.unpack(contents, temp.newFolder())
+        assertEquals("note.txt", valid.files.single().file)
+        assertTrue(Backup.unpack(archive(manifest, book("note.txt")), temp.newFolder()).files.isEmpty())
+        for (name in listOf(".", "..", "../outside", "sub/file", "/absolute", "book.json", "book.json.tmp", "")) {
+            assertThrows(IllegalArgumentException::class.java) {
+                Backup.unpack(archive(manifest, book(name)), temp.newFolder())
+            }
+            assertTrue(PointsBook(files = listOf(valid.files.single().copy(file = name))).safeAttachments(temp.newFolder()).files.isEmpty())
+        }
+        assertNull(attachmentFile(temp.newFolder(), "sub\\file"))
+    }
+
+    @Test fun largeBackupsDependOnAvailableStorage() {
+        val mib = 1024L * 1024
+        assertEquals(0L, Backup.restoreBudget(32 * mib))
+        assertEquals(100L * mib, Backup.restoreBudget(264 * mib))
+        assertTrue(Backup.restoreBudget(5 * 1024 * mib) >= 2 * 1024 * mib)
+        assertEquals(Backup.restoreBudget(5 * 1024 * mib), Backup.restoreBudget(Long.MAX_VALUE))
+    }
+
+    @Test fun limitsIncludeUnknownEntriesAndEachJsonFile() {
+        for (name in listOf("larpvit.json", "points/book.json", "yours.json", "extra")) {
+            val input = archive(name to (" ".repeat(512) + "{}"))
+            val error = assertThrows(IllegalArgumentException::class.java) {
+                Backup.unpack(input, temp.newFolder(), maxJson = 256)
+            }
+            assertTrue(error.message.orEmpty().contains("size limit"))
+        }
+        val contents = arrayOf(manifest, "points/a" to "12345", "points/b" to "67890")
+        assertThrows(IllegalArgumentException::class.java) { Backup.unpack(archive(*contents), temp.newFolder(), maxEntries = 2) }
+        assertThrows(IllegalArgumentException::class.java) { Backup.unpack(archive(*contents), temp.newFolder(), maxTotal = manifest.second.length + 9L) }
+        Backup.unpack(archive(*contents), temp.newFolder(), maxEntries = 3, maxTotal = manifest.second.length + 10L)
+    }
+}

@@ -48,7 +48,8 @@ class VtopClient(
     private val cookies = MemoryCookieJar()
     private val http = OkHttpClient.Builder()
         .cookieJar(cookies)
-        .addInterceptor(ReadOnlyGuard(base.host))
+        .addInterceptor(ReadOnlyGuard(base))
+        .addNetworkInterceptor(ReadOnlyGuard(base, network = true))
         .apply { fake?.let { addInterceptor(it) } }
         .apply { netLog?.let { eventListenerFactory { call -> NetLog(call.request().url.encodedPath, it) } } }
         .connectTimeout(15, TimeUnit.SECONDS)
@@ -1112,17 +1113,35 @@ internal class WritePermit(private val path: String, val consent: UserConsent) {
  * hostel leave, night slips…) only with a [WritePermit] from a confirmed tap; the ones it never makes
  * (payments, passwords, registration) never. Anything else fails before it leaves the phone.
  */
-private class ReadOnlyGuard(private val host: String) : Interceptor {
+internal class ReadOnlyGuard(private val base: HttpUrl, private val network: Boolean = false) : Interceptor {
     override fun intercept(chain: Interceptor.Chain): Response {
         val request = chain.request()
         val url = request.url
-        if (url.host != host) throw IOException("blocked: larpVIT only talks to $host")
-        val path = url.encodedPath
-        if (NEVER.any { path.contains(it, ignoreCase = true) }) throw IOException("blocked: larpVIT never does this")
-        if (WRITES.any { path.endsWith(it) } && request.tag(WritePermit::class.java)?.allows(path) != true) {
+        val initial = !network || url == chain.call().request().url
+        validate(url, if (initial) request.tag(WritePermit::class.java) else null)
+        val response = chain.proceed(request)
+        // Validate before OkHttp opens a connection for a redirect. No permit carries over.
+        if (network && response.isRedirect) {
+            val target = response.header("Location")?.let { url.resolve(it) }
+            try {
+                if (target != null) validate(target, null)
+            } catch (e: IOException) {
+                response.close()
+                throw e
+            }
+        }
+        return response
+    }
+
+    private fun validate(url: HttpUrl, permit: WritePermit?) {
+        if (url.host != base.host || url.port != base.port || url.scheme != base.scheme ||
+            url.username.isNotEmpty() || url.password.isNotEmpty()) throw IOException("blocked: unexpected VTOP origin")
+        val path = url.pathSegments.joinToString("/", prefix = "/")
+        if (path.any { it == '%' || it == '\\' } || url.pathSegments.any { '/' in it } ||
+            NEVER.any { path.contains(it, ignoreCase = true) }) throw IOException("blocked: larpVIT never does this")
+        if (WRITES.any { path.contains(it, ignoreCase = true) } && permit?.allows(path) != true) {
             throw IOException("blocked: write endpoint")
         }
-        return chain.proceed(request)
     }
 
     companion object {

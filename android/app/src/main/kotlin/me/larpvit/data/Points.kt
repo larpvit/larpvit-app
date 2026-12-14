@@ -100,7 +100,7 @@ class PointsStore(private val context: Context, private val scope: CoroutineScop
     val book: StateFlow<PointsBook> = _book
 
     private fun load(): PointsBook = runCatching {
-        BookJson.decodeFromString(PointsBook.serializer(), bookFile.readText())
+        BookJson.decodeFromString(PointsBook.serializer(), bookFile.readText()).safeAttachments(dir)
     }.getOrDefault(PointsBook())
 
     private fun save(next: PointsBook) {
@@ -175,7 +175,7 @@ class PointsStore(private val context: Context, private val scope: CoroutineScop
     /** Gone for good: out of the book and off the phone. */
     fun purge(ids: Collection<String>) {
         val b = _book.value
-        b.files.filter { it.id in ids }.forEach { File(dir, it.file).delete() }
+        b.files.filter { it.id in ids }.forEach { attachmentFile(dir, it.file)?.delete() }
         save(b.copy(points = b.points.filterNot { it.id in ids }, files = b.files.filterNot { it.id in ids }))
     }
 
@@ -198,7 +198,7 @@ class PointsStore(private val context: Context, private val scope: CoroutineScop
             } ?: "${kind}-${System.currentTimeMillis()}"
             val id = UUID.randomUUID().toString()
             val ext = name.substringAfterLast('.', "").take(8).ifEmpty { if (mime.startsWith("image/")) "jpg" else "bin" }
-            val stored = "$id.$ext"
+            val stored = "$id." + (ext.takeIf { it.all(Char::isLetterOrDigit) } ?: "bin")
             resolver.openInputStream(uri)?.use { input -> File(dir, stored).outputStream().use { input.copyTo(it) } } ?: return@runCatching null
             val a = Attachment(id, course, date, start, kind, stored, name, mime, System.currentTimeMillis())
             change { it.copy(files = it.files + a) }
@@ -213,13 +213,13 @@ class PointsStore(private val context: Context, private val scope: CoroutineScop
         return a
     }
 
-    fun fileOf(a: Attachment): File = File(dir, a.file)
+    fun fileOf(a: Attachment): File = requireNotNull(attachmentFile(dir, a.file)) { "Invalid attachment name." }
 
     /** A fresh file in the points folder to write into: a camera shot, a scan. */
     fun newFile(ext: String): File = File(dir, "${UUID.randomUUID()}.$ext")
 
     /** Replaces the book with [next] (a restore), keeping files already here. */
-    fun replace(next: PointsBook) = save(next)
+    fun replace(next: PointsBook) = save(next.safeAttachments(dir))
 
     /** Sets every future bell ringing again (after a restore). */
     fun rearm() {
@@ -231,3 +231,14 @@ class PointsStore(private val context: Context, private val scope: CoroutineScop
 
     fun refresh() = _book.update { load() }
 }
+
+/** All attachments live directly beside the book and may never address the book itself. */
+internal fun attachmentFile(dir: File, name: String): File? {
+    if (name.isBlank() || name == "." || name == ".." || name.any { it == '/' || it == '\\' || it.isISOControl() } ||
+        name.equals("book.json", true) || name.equals("book.json.tmp", true)) return null
+    val file = File(dir, name)
+    if (java.nio.file.Files.isSymbolicLink(file.toPath()) || file.isDirectory) return null
+    return file.takeIf { it.canonicalFile.parentFile == dir.canonicalFile }
+}
+
+internal fun PointsBook.safeAttachments(dir: File) = copy(files = files.filter { attachmentFile(dir, it.file) != null })
