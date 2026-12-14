@@ -874,10 +874,11 @@ function screenScanner(s, args) {
   if (!Scan.name) Scan.name = target ? target.title.replace(/[^\w -]/g, "").trim() || "Scan" : "Scan";
   let camera = null;
   let stream = null;
+  let cancelCameraWatch = null;
   let cropping = null;
   let result = null;
   let working = false;
-  const stop = () => { stream?.getTracks().forEach((t) => t.stop()); stream = null; camera = null; };
+  const stop = () => { cancelCameraWatch?.(); cancelCameraWatch = null; stream?.getTracks().forEach((t) => t.stop()); stream = null; camera = null; };
   const addImage = (image) => { Scan.pages.push({ id: Scan.nextId++, image, turn: 0, filter: 0, quad: null }); };
   const input = h("input", { type: "file", hidden: true, multiple: true, accept: "image/*", onchange: async (e) => {
     for (const f of e.target.files) {
@@ -895,6 +896,7 @@ function screenScanner(s, args) {
       stream = await navigator.mediaDevices.getUserMedia({ video: { width: { ideal: 2560 }, height: { ideal: 1440 } } });
       camera = h("video", { autoplay: true, muted: true, playsinline: true, style: { width: "100%", maxHeight: "60vh", background: "#111" } });
       camera.srcObject = stream;
+      cancelCameraWatch = stopWhenRemoved(camera, stop);
       draw();
     } catch {
       toast("No camera larpVIT can use. Add pictures from files instead.");
