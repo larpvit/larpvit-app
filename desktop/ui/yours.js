@@ -663,7 +663,7 @@ function screenFriends(s, args = {}) {
     note = previous ? "Week updated." : "Added " + name + ".";
     return true;
   };
-  const stopCamera = () => { if (scanner) { clearInterval(scanner.timer); scanner.stream.getTracks().forEach((t) => t.stop()); scanner = null; } };
+  const stopCamera = () => { if (scanner) { clearInterval(scanner.timer); scanner.cancel?.(); scanner.stream.getTracks().forEach((t) => t.stop()); scanner = null; } };
   const picture = h("input", { type: "file", accept: "image/*", hidden: true, onchange: async (e) => {
     const f = e.target.files[0];
     e.target.value = "";
@@ -680,6 +680,7 @@ function screenFriends(s, args = {}) {
       video.srcObject = stream;
       const c = h("canvas");
       const timer = setInterval(async () => {
+        if (!video.isConnected) { stopCamera(); return; }
         if (!video.videoWidth) return;
         c.width = video.videoWidth;
         c.height = video.videoHeight;
@@ -691,7 +692,7 @@ function screenFriends(s, args = {}) {
           draw();
         }
       }, 700);
-      scanner = { stream, video, timer };
+      scanner = { stream, video, timer, cancel: stopWhenRemoved(video, stopCamera) };
       draw();
     } catch {
       note = "No camera larpVIT can use. Pick a picture of the code, or paste it.";
