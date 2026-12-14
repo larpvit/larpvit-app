@@ -74,6 +74,16 @@ class PlanningTest {
     }
 
     @Test
+    fun anOversizedWeekCodeIsCapped() {
+        val many = (1..5000).joinToString(",") { "A1@SJT" }
+        val decoded = WeekCode.decode("LARPVIT1:" + "N".repeat(500) + ":" + many)
+        assertEquals(30, decoded!!.first.length)
+        assertEquals(listOf(SharedClass("A1", "SJT")), decoded.second)
+        val distinct = (1..500).joinToString(",") { "L$it@SJT" }
+        assertEquals(200, WeekCode.decode("LARPVIT1:Asha:$distinct")!!.second.size)
+    }
+
+    @Test
     fun freeTimeIsTheGapsBetweenEveryonesClasses() {
         // Monday: you have A1 (8:00–8:50), they have D1 (10:00–10:50); both free 8:50–10:00 and after 10:50.
         val windows = freeTogether(mapOf("You" to listOf(SharedClass("A1", "SJT")), "Asha" to listOf(SharedClass("D1", "PRP"))), day = 1)
