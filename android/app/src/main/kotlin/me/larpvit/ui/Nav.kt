@@ -52,6 +52,8 @@ sealed class Route(val id: String) {
     data object Corrections : Route("corrections")
     data object ExamBoard : Route("examboard")
     data class FreeGap(val date: Long, val start: Int, val end: Int) : Route("gap|$date|$start|$end")
+    data class Overview(val code: String) : Route("overview|$code")
+    data class FriendWeek(val friend: Long) : Route("friend|$friend")
     data object Friends : Route("friends")
     data object Planner : Route("planner")
     data object MessMenu : Route("messmenu")
@@ -109,6 +111,8 @@ sealed class Route(val id: String) {
                 "a" -> if (p.size >= 3) Assignment(p[1], p[2]) else null
                 "c" -> if (p.size >= 2) Course(id.removePrefix("c|")) else null
                 "set" -> if (p.size >= 2) SettingsPage(p[1]) else null
+                "overview" -> p.getOrNull(1)?.let { Overview(it) }
+                "friend" -> p.getOrNull(1)?.toLongOrNull()?.let { FriendWeek(it) }
                 "gap" -> runCatching { FreeGap(p[1].toLong(), p[2].toInt(), p[3].toInt()) }.getOrNull()
                 "fr" -> if (p.size >= 2) FacultyReview(p[1]) else null
                 "floor" -> if (p.size == 4) Floor(p[1], p[2], p[3]) else null

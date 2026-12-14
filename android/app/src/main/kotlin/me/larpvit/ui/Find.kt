@@ -1,5 +1,7 @@
 package me.larpvit.ui
 
+import me.larpvit.ui.map.showOnMap
+
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -125,7 +127,7 @@ internal fun FindScreen(route: Route) {
                 IconGlyph(RisoIcon.Search, inks.muted)
                 Spacer(Modifier.padding(start = 10.dp))
                 Box(Modifier.weight(1f)) {
-                    if (q.isEmpty()) Words("Courses, points, screens…", size = 17.sp, color = inks.muted)
+                    if (q.isEmpty()) Words("Courses, friends, rooms…", size = 17.sp, color = inks.muted)
                     BasicTextField(
                         q, { q = it }, Modifier.fillMaxWidth().focusRequester(focus).semantics { contentDescription = "Search everything" },
                         textStyle = RisoType.body.copy(fontSize = 17.sp, fontWeight = FontWeight.Medium, color = inks.text),
@@ -171,19 +173,41 @@ internal fun FindScreen(route: Route) {
             }
         }
 
-        val courses = snapshot?.attendance.orEmpty().filter { it.courseName.has(query) || it.courseCode.has(query) }
+        val friends = state.friends.filter { !it.plan && it.name.has(query) }
+        if (friends.isNotEmpty()) {
+            any = true
+            ListHead(null, "Friends")
+            friends.take(8).forEach { f -> LinkRow(f.name, "Free time") { nav.go(Route.FriendWeek(f.id)) } }
+        }
+        val timetable = snapshot?.timetable.orEmpty()
+        val rooms = (timetable.map { it.venue } + snapshot?.exams.orEmpty().map { it.venue } +
+            snapshot?.faculty.orEmpty().map { it.cabin }).distinct().filter {
+            it.replace(Regex("[^a-zA-Z0-9]"), "").has(query.replace(Regex("[^a-zA-Z0-9]"), "").ifBlank { query })
+        }
+        if (rooms.isNotEmpty()) {
+            any = true
+            ListHead(null, "Rooms")
+            rooms.take(8).forEach { room ->
+                if (here.hasMap) LinkRow(room, "Map") { nav.showOnMap(repo, room) }
+                else Words(room, size = 16.sp)
+            }
+        }
+        val teachers = timetable.map { it.faculty }.distinct().filter { it.has(query) }
+        if (teachers.isNotEmpty()) {
+            any = true
+            ListHead(null, "Faculty")
+            teachers.take(8).forEach { teacher -> LinkRow(teacher, "Faculty") {
+                repo.facultyFocus.value = teacher; repo.academicsFocus.value = StudyTab.Faculty; nav.tab(Tab.Study)
+            } }
+        }
+        val courses = (timetable.map { it.courseCode to it.courseName } +
+            snapshot?.attendance.orEmpty().map { it.courseCode to it.courseName } +
+            snapshot?.marks.orEmpty().map { it.courseCode to it.courseName }).distinctBy { it.first }
+            .filter { it.first.has(query) || it.second.has(query) }
         if (courses.isNotEmpty()) {
             any = true
             ListHead(null, "Courses")
-            courses.forEach { r ->
-                RuledRow(onClick = { repo.attendanceFocus.value = r.key; nav.tab(Tab.Attendance) }, padding = 12.dp, description = "${r.courseName}, ${r.spoken}") {
-                    Column(Modifier.weight(1f)) {
-                        Words(r.courseName, size = 15.sp, medium = true, maxLines = 1)
-                        Mono("${r.courseCode} · ${r.classType}")
-                    }
-                    me.larpvit.design.Figure("${r.shown}", 20.sp)
-                }
-            }
+            courses.forEach { (code, name) -> LinkRow(name, code) { nav.go(Route.Overview(code)) } }
         }
 
         val points = book.livePoints.filter { it.text.has(query) }.sortedByDescending { it.created }

@@ -263,7 +263,7 @@ function planFor(week, at, cal) {
 }
 
 // Classes of this row's course still to come, from now to the last theory or lab day.
-function remainingFor(row, week, cal, at) {
+function remainingFor(row, week, cal, at, target = null) {
   if (!cal) return null;
   const end = Rules.isLab(row.classType) ? cal.lastLab : cal.lastTheory;
   if (!end) return null;
@@ -276,8 +276,9 @@ function remainingFor(row, week, cal, at) {
     if (!wd) continue;
     const today = Dates.iso(d) === Dates.iso(at);
     count += meetings.filter((m) => m.day === wd && (!today || m.start > minute)).length;
+    if (target && count >= target) return d;
   }
-  return count;
+  return target ? null : count;
 }
 
 const facultyKey = (name) => (name || "").toUpperCase().replace(/^(DR|PROF|MR|MRS|MS)\.?\s*/, "").replace(/[^A-Z ]/g, " ").trim().replace(/\s+/g, " ");
@@ -285,4 +286,105 @@ const matchKey = (name) => facultyKey(name).split(" ").sort().join(" ");
 const titleCase = (s) => (s || "").toLowerCase().replace(/(^|[\s(.-])(\p{L})/gu, (m, a, b) => a + b.toUpperCase());
 const clubName = (s) => titleCase(s).replace(/\(([^()]+)\)/g, (m, x) => `(${x.toUpperCase()})`).replace(/\bVit\b/g, "VIT");
 
-if (typeof module !== "undefined") module.exports = { Rules, parseSlots, splitSlots, Dates, calendarOf, planFor, remainingFor, weekOf, facultyKey, matchKey, clubName, revisionPlan };
+// Each candidate starts at the beginning of at least one person's free interval.
+function rankedBreaks(spans) {
+  const best = new Map();
+  for (const start of new Set(spans.map((w) => w.start))) {
+    const active = spans.filter((w) => w.start <= start && w.end >= start + 30);
+    for (const end of new Set(active.map((w) => w.end))) {
+      const members = active.filter((w) => w.end >= end);
+      const key = members.map((w) => w.id).join(",");
+      const prev = best.get(key);
+      if (!prev || end - start > prev.end - prev.start) best.set(key, { start, end, members });
+    }
+  }
+  return [...best.values()].sort((a, b) => b.members.length - a.members.length || b.end - b.start - (a.end - a.start));
+}
+
+function scheduleChanges(old, s) {
+  if (!old || old.semester.id !== s.semester.id) return [];
+  const list = [];
+  function compare(label, a, b) {
+    if (b && b !== "-" && a !== b) list.push("+ " + label + " · " + (a || "pending") + " → " + b);
+  }
+  for (const c of s.timetable) {
+    const p = old.timetable.find((x) => c.classId && x.classId === c.classId) ||
+      old.timetable.find((x) => x.courseCode === c.courseCode && x.courseType === c.courseType);
+    if (p) for (const k of ["venue", "slot", "faculty"]) compare(c.courseCode + " " + k, p[k], c[k]);
+  }
+  for (const e of s.exams) {
+    const p = old.exams.find((x) => x.courseCode === e.courseCode && x.type === e.type && x.classId === e.classId);
+    if (p || old.exams.length) for (const k of p ? ["seat", "date", "time", "venue"] : ["seat"])
+      compare(e.courseCode + " " + e.type + " " + k, p?.[k], e[k]);
+  }
+  for (const c of s.assignments) {
+    const prev = old.assignments.find((x) => x.classId === c.classId && x.courseCode === c.courseCode);
+    for (const a of c.items) {
+      const p = prev?.items.find((x) => a.code ? x.code === a.code : x.title === a.title);
+      if (p) compare(c.courseCode + " " + a.title + " due", p.due, a.due);
+    }
+  }
+  const before = calendarOf(old.calendar);
+  const label = (d) => d.instructional ? "Day " + d.order : d.type;
+  for (const day of calendarOf(s.calendar)?.days || []) {
+    const p = before?.day(day.date);
+    if (p) compare(Dates.short(day.date), label(p), label(day));
+  }
+  return list;
+}
+
+function revisionOptions(block, now, exams, occupied, meetings) {
+  const options = [], until = exams.find(({ e }) => e === block.e)?.d;
+  for (let i = 0; i < 7; i++) {
+    const day = Dates.addDays(now, i);
+    if (!until || day >= until || exams.some(({ d }) => +d === +day)) continue;
+    const busy = meetings(day);
+    for (const [a, b] of [[540, 735], [840, 1215]]) {
+      for (let t = a; t <= b; t += 15) {
+        if (!i && t < now.getHours() * 60 + now.getMinutes() + 5) continue;
+        if (busy.some((m) => t < m.end + 10 && t + 55 > m.start)) continue;
+        if (occupied.some((m) => +m.day === +day && t < m.start + 45 && t + 45 > m.start)) continue;
+        options.push({ day, start: t });
+        break;
+      }
+    }
+  }
+  return options;
+}
+
+function redistributeSkipped(blocks, now, exams, meetings) {
+  const reserved = [...blocks], moves = {};
+  for (const block of blocks.filter((b) => b.status === "Skipped")) {
+    const next = revisionOptions(block, now, exams, reserved, meetings).find((o) =>
+      o.day > block.day || (+o.day === +block.day && o.start > block.start));
+    if (!next) continue;
+    reserved.push(next);
+    moves[block.id] = { move: { day: Dates.iso(next.day), start: next.start } };
+  }
+  return moves;
+}
+
+function revisionAgenda(now, exams, meetings, actions) {
+  const key = (b) => [Dates.iso(b.day), b.e.courseCode, b.e.type, b.e.date, b.start < 840].join("|");
+  const blocks = new Map();
+  for (const [id, value] of Object.entries(actions)) {
+    if (!value.move) continue;
+    const [, code, type, date] = id.split("|");
+    const exam = exams.find(({ e }) => e.courseCode === code && e.type === type && e.date === date);
+    const day = Dates.parse(value.move.day), start = value.move.start;
+    if (!exam || !day || day < Dates.addDays(now, 0) || day >= exam.d || exams.some(({ d }) => +d === +day)) continue;
+    if (meetings(day).some((m) => start < m.end + 10 && start + 55 > m.start)) continue;
+    blocks.set(id, { day, start, e: exam.e });
+  }
+  // Plan once from the day's first visit. A session should still be visible after it starts.
+  const anchor = new Date(actions.anchor);
+  const firstVisit = Number.isFinite(+anchor) && Dates.iso(anchor) === Dates.iso(now) && anchor <= now ? anchor : now;
+  for (const b of revisionPlan(firstVisit, exams, meetings)) {
+    if (blocks.has(key(b)) || [...blocks.values()].some((m) => +m.day === +b.day && Math.abs(m.start - b.start) < 45)) continue;
+    blocks.set(key(b), b);
+  }
+  return [...blocks].map(([id, b]) => ({ ...b, id, status: actions[id]?.status }))
+    .sort((a, b) => Number(!!a.status) - Number(!!b.status) || a.day - b.day || a.start - b.start);
+}
+
+if (typeof module !== "undefined") module.exports = { redistributeSkipped, revisionAgenda, rankedBreaks, scheduleChanges, revisionOptions, Rules, parseSlots, splitSlots, Dates, calendarOf, planFor, remainingFor, weekOf, facultyKey, matchKey, clubName, revisionPlan };

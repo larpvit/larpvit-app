@@ -2,6 +2,15 @@
 
 Downloads are on the [releases page](https://github.com/larpvit/larpvit-app/releases). larpVIT updates itself after the first install.
 
+## 0.10.0 — 2026-12-14
+
+- **Friends** shows who shares at least 30 minutes of a break. Compare a saved group over the next seven days, see partial overlaps when everyone is busy at different times, and find a meeting block on the Vellore map. Manage names, updated weeks and groups separately.
+- **Week and Today** show when friends have time between classes. Tap a gap in Week or enable Breaks on Today in Look for friends and nearby deadlines.
+- **Course overview** brings attendance, faculty, the next class, notes, materials, marks, assignments and exams together. Search for courses, friends, faculty and rooms.
+- **Revision** lets you finish, skip or move a session before its exam. Reschedule skipped sessions together into later openings. Your choices stay on this device.
+- **Attendance** estimates the earliest date you can get back to 75% when the semester calendar is available. Check your classes and exams on a club event date before registering.
+- **Sync** highlights changes to rooms, faculty, slots, exam seats and times, assignment deadlines and calendar day orders.
+
 ## 0.9.0 — 2026-12-13
 
 - **Indoor maps on Android** give PRP, SJT and TT more space. Switch between 2D and 2.5D, zoom in or pick a room number from the row below the plan.

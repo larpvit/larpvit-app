@@ -204,7 +204,13 @@ internal fun WeekTab(snapshot: Snapshot) {
             // A gap of half an hour or more before the next class.
             classes.getOrNull(i + 1)?.let { next ->
                 val gap = next.meeting.start - m.end
-                if (gap >= 30) FreeRow(m.end, gap) { nav.go(Route.FreeGap(date.toEpochDay(), m.end, next.meeting.start)) }
+                if (gap >= 30) {
+                    val friends = ui.friends.filterNot { it.plan }
+                    val count = remember(friends, date, m, gap) { me.larpvit.data.breakMatches(friends, m.day, m.end, m.end + gap).size }
+                    FreeRow(m.end, gap, if (friends.isEmpty()) "Find a friend" else "$count friends · 30 min+") {
+                        nav.go(Route.FreeGap(date.toEpochDay(), m.end, next.meeting.start))
+                    }
+                }
             }
         }
     }
@@ -291,7 +297,7 @@ private fun ClassRow(slot: ClassSlot, live: Boolean, done: Boolean, upcoming: Bo
 
 /** A free stretch between classes, on a dashed rule. */
 @Composable
-private fun FreeRow(from: Int, minutes: Int, onFind: () -> Unit) {
+private fun FreeRow(from: Int, minutes: Int, hint: String, onFind: () -> Unit) {
     val timeWidth = with(androidx.compose.ui.platform.LocalDensity.current) { 17.sp.toDp() * 3.1f }
     val inks = LocalInks.current
     Row(
@@ -308,7 +314,7 @@ private fun FreeRow(from: Int, minutes: Int, onFind: () -> Unit) {
     ) {
         Mono(clock(from), Modifier.width(timeWidth).padding(top = 1.dp))
         val length = if (minutes >= 60) "${minutes / 60}h" + if (minutes % 60 > 0) " ${minutes % 60}m" else "" else "$minutes min"
-        Mono("$length free · Find a friend →", color = inks.a, maxLines = 2)
+        Mono("$length free · $hint →", color = inks.a, maxLines = 2)
     }
 }
 

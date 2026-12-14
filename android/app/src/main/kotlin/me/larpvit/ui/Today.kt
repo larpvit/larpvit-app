@@ -1,5 +1,7 @@
 package me.larpvit.ui
 
+import androidx.compose.runtime.setValue
+
 import me.larpvit.ui.map.showOnMap
 import me.larpvit.data.hint
 import me.larpvit.data.remainingFor
@@ -129,6 +131,22 @@ internal fun TodayScreen(state: UiState, snapshot: Snapshot) {
         val risk = if (exempt) null else rows.filter { it.atRisk }.minByOrNull { it.percent }
         val plan = remember(snapshot, now) { planFor(weekOf(snapshot), now, snapshot.calendar) }
 
+        if (snapshot.changes.isNotEmpty()) {
+            var expanded by androidx.compose.runtime.saveable.rememberSaveable(snapshot.changes) { androidx.compose.runtime.mutableStateOf(false) }
+            LinkRow("Latest changes", if (expanded) "Hide" else snapshot.changes.size.toString()) { expanded = !expanded }
+            if (expanded) snapshot.changes.forEach { Words(it, size = 15.sp) }
+        }
+        if (look.breakHints) {
+            val minute = now.hour * 60 + now.minute
+            plan.today.zipWithNext().firstOrNull { (a, b) -> minute >= a.meeting.end && b.meeting.start - minute >= 30 }?.let { (a, b) ->
+                val count = me.larpvit.data.breakMatches(state.friends, a.meeting.day, minute, b.meeting.start).size
+                LinkRow("Free until ${me.larpvit.data.clock(b.meeting.start)}", "$count friends free") {
+                    nav.go(Route.FreeGap(today.toEpochDay(), minute, b.meeting.start))
+                }
+                val due = snapshot.assignments.flatMap { it.items }.count { !it.hasSubmission && it.dueDay() in listOf(today, today.plusDays(1)) }
+                if (due > 0) LinkRow("Due by tomorrow", due.toString()) { repo.academicsFocus.value = StudyTab.Tasks; nav.tab(Tab.Study) }
+            }
+        }
         var first = true
         look.blocks.forEach { block ->
             when (block) {

@@ -156,6 +156,7 @@ internal fun LookScreen(route: Route) {
         Toggled("Haptics", if (look.haptics == null) "As your phone has it" else null, look.haptics != false) {
             repo.updateLook { it.copy(haptics = it.haptics == false) }
         }
+        Toggled("Breaks on Today", "Friends and deadlines between classes", look.breakHints) { repo.updateLook { it.copy(breakHints = !it.breakHints) } }
         Toggled("Hide notes from screenshots", "Points and class pages", look.hideNotes) { repo.updateLook { it.copy(hideNotes = !it.hideNotes) } }
     }
 }

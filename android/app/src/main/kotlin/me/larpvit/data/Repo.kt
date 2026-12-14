@@ -551,15 +551,43 @@ class Repo(private val context: Context) {
         _state.update { it.copy(corrections = next) }
     }
 
+    fun revisionActions(term: String): Map<String, String> {
+        val text = prefs.getString("revision.$term", null)?.let(Vault::decrypt) ?: return emptyMap()
+        val obj = org.json.JSONObject(text)
+        return obj.keys().asSequence().associateWith { obj.getString(it) }
+    }
+
+    fun saveRevisionActions(term: String, actions: Map<String, String>) {
+        prefs.edit().putString("revision.$term", Vault.encrypt(org.json.JSONObject(actions).toString())).apply()
+    }
+
     /** Adds the week in [code] (a QR code or a pasted message); false if there's no week in it. */
-    fun addFriend(code: String): Boolean {
+    fun addFriend(code: String, replaceId: Long? = null): Boolean {
         val (name, classes) = WeekCode.decode(code) ?: return false
+        if (classes.isEmpty() || classes.any { me.larpvit.vtop.SlotTimes.meetings(it.slot).isEmpty() }) return false
         val now = _state.value.friends
-        // The same name again replaces their old week: a new semester, a changed class.
-        val next = now.filterNot { it.name.equals(name, ignoreCase = true) } + Friend(System.currentTimeMillis(), name, classes)
-        saveFriends(next)
+        val old = now.find { it.id == replaceId }
+        if (replaceId != null && old == null) return false
+        val stamp = System.currentTimeMillis()
+        val id = old?.id ?: maxOf(stamp, (now.maxOfOrNull { it.id } ?: 0L) + 1)
+        val base = old?.name ?: name
+        var label = base
+        var i = 2
+        while (label.equals("You", true) || now.any { it.id != id && it.name.equals(label, true) }) label = "$base ${i++}"
+        saveFriends(now.filterNot { it.id == id } + Friend(id, label, classes, old?.groups.orEmpty(), stamp, name.endsWith(" · plan")))
         return true
     }
+
+    fun renameFriend(id: Long, name: String): Boolean {
+        val now = _state.value.friends
+        if (name.isBlank() || name.equals("You", true) || now.any { it.id != id && it.name.equals(name, true) }) return false
+        saveFriends(now.map { if (it.id == id) it.copy(name = name) else it })
+        return true
+    }
+
+    fun saveGroup(group: String, ids: List<Long>) = saveFriends(_state.value.friends.map {
+        it.copy(groups = if (it.id in ids) it.groups + group else it.groups - group)
+    })
 
     fun removeFriend(id: Long) = saveFriends(_state.value.friends.filterNot { it.id == id })
 
@@ -894,7 +922,7 @@ class Repo(private val context: Context) {
             }
 
             // Since you last looked: new marks first, then attendance moves; else keep the last list.
-            val changes = Snapshot.marksDiff(old?.marks, full.marks) + Snapshot.diff(old, attendance)
+            val changes = scheduleChanges(old, full) + Snapshot.marksDiff(old?.marks, full.marks) + Snapshot.diff(old, attendance)
             full = full.copy(syncedAt = System.currentTimeMillis(), changes = changes.ifEmpty { old?.changes.orEmpty() })
             prefs.edit().putString(K_CACHE, Vault.encrypt(full.toJson())).apply()
             saveSession()

@@ -294,3 +294,44 @@ data class Snapshot(
         }
     }
 }
+
+/** Compare only matched records. Missing sections can be temporary sync failures. */
+internal fun scheduleChanges(old: Snapshot?, next: Snapshot): List<String> = buildList {
+    if (old == null || old.semester.id != next.semester.id) return@buildList
+    fun change(label: String, before: String, after: String) {
+        if (before.trim() != after.trim() && after.trim() !in listOf("", "-")) {
+            add("$label · ${before.ifBlank { "pending" }} → $after")
+        }
+    }
+    for (c in next.timetable) {
+        val p = old.timetable.singleOrNull { it.classId == c.classId && c.classId.isNotBlank() }
+            ?: old.timetable.singleOrNull { it.courseCode == c.courseCode && it.courseType == c.courseType } ?: continue
+        change("${c.courseCode} room", p.venue, c.venue)
+        change("${c.courseCode} slot", p.slot, c.slot)
+        change("${c.courseCode} faculty", p.faculty, c.faculty)
+    }
+    for (e in next.exams) {
+        val p = old.exams.singleOrNull { it.courseCode == e.courseCode && it.type == e.type && it.classId == e.classId }
+        val label = "${e.courseCode} ${e.type}"
+        if (p == null && old.exams.isEmpty()) continue
+        change("$label seat", p?.seat.orEmpty(), e.seat)
+        if (p != null) {
+            change("$label room", p.venue, e.venue)
+            change("$label date", p.date, e.date)
+            change("$label time", p.time, e.time)
+        }
+    }
+    for (c in next.assignments) {
+        val previous = old.assignments.singleOrNull { it.classId == c.classId && it.courseCode == c.courseCode } ?: continue
+        for (a in c.items) {
+            val p = previous.items.singleOrNull { if (a.code.isBlank()) it.title == a.title else it.code == a.code } ?: continue
+            change("${c.courseCode} ${a.title} due", p.due, a.due)
+        }
+    }
+    val days = old.calendar?.days.orEmpty().associateBy { it.date }
+    for (day in next.calendar?.days.orEmpty()) {
+        val p = days[day.date] ?: continue
+        fun CalDay.label() = if (instructional) "Day $dayOrder" else type
+        change("${day.date}", p.label(), day.label())
+    }
+}

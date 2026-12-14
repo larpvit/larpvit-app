@@ -172,6 +172,7 @@ function screenClass(s, args) {
     page.replaceChildren(...[
       h("div.title", null, h("h1", null, r?.courseName || Points.courseLabel(code)), iconButton("back", "Back", () => window.history.back())),
       h("div.sub", null, [code, r ? (Rules.isLab(r.classType) ? "Lab" : "Theory") : null, course?.venue, course?.slot, course?.faculty ? titleCase(course.faculty) : null].filter(Boolean).join(" · ")),
+      button("Course overview", () => go("overview", { code })),
       r ? h("div.todaygrid", { style: { marginTop: "14px" } },
         h("div.tile", { class: Rules.atRisk(r) && !Rules.exempt(s) ? "accent dots" : "" }, h("div.tilebody", null,
           h("div.label", null, r.marked ? `Attendance · counting ${r.marked} you marked` : "Attendance"),

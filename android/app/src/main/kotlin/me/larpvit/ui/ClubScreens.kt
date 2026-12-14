@@ -148,6 +148,7 @@ private fun ListingCard(e: ClubListing, modifier: Modifier, onReply: (Reply) -> 
         InkText(e.title, style = RisoType.title.copy(fontSize = 17.sp), maxLines = 3)
         InkText(clubName(e.club), style = RisoType.small, maxLines = 2)
         InkText(listOf(eventDays(e.dates), e.time).filter { it.isNotBlank() }.joinToString(" · "), style = RisoType.small)
+        eventDates(e.dates).distinct().forEach { EventSchedule(it) }
         if (e.venue.isNotBlank()) InkText(e.venue, style = RisoType.small)
         registrationEnds(e.registration)?.let { InkText("Registration till $it", style = RisoType.small.copy(color = LocalInks.current.rule)) }
         if (more && e.description.isNotBlank()) {
@@ -197,6 +198,7 @@ private fun HomePageEvents(events: List<me.larpvit.vtop.ClubEvent>) {
     val today = LocalDate.now()
     val f = DateTimeFormatter.ofPattern("EEEE d MMMM", Locale.ENGLISH)
     events.groupBy { it.date }.toSortedMap(compareBy(nullsLast()) { it }).forEach { (day, list) ->
+        if (day != null) EventSchedule(day)
         GroupLabel(
             when {
                 day == null -> "Coming up"
@@ -226,8 +228,9 @@ private val vtopDay = DateTimeFormatterBuilder().parseCaseInsensitive().appendPa
 private val shortDay = DateTimeFormatter.ofPattern("EEE d MMM", Locale.ENGLISH)
 
 /** "11-Dec-2026 - 12-Dec-2026" → "Fri 11 Dec to Sat 12 Dec"; one day stays one. */
+private fun eventDates(s: String) = Regex("""\d{2}-[A-Za-z]{3}-\d{4}""").findAll(s).mapNotNull { runCatching { LocalDate.parse(it.value, vtopDay) }.getOrNull() }.toList()
 internal fun eventDays(s: String): String {
-    val days = Regex("""\d{2}-[A-Za-z]{3}-\d{4}""").findAll(s).mapNotNull { runCatching { LocalDate.parse(it.value, vtopDay) }.getOrNull() }.toList()
+    val days = eventDates(s)
     return when {
         days.isEmpty() -> s
         days.size == 1 || days[0] == days[1] -> days[0].format(shortDay)
@@ -238,3 +241,17 @@ internal fun eventDays(s: String): String {
 /** "2026-10-27 - 2026-12-11" → "Fri 11 Dec". */
 private fun registrationEnds(s: String): String? =
     Regex("""\d{4}-\d{2}-\d{2}""").findAll(s).lastOrNull()?.let { runCatching { LocalDate.parse(it.value).format(shortDay) }.getOrNull() }
+
+@Composable
+private fun EventSchedule(day: LocalDate) {
+    val state by LocalRepo.current.state.collectAsState()
+    val s = state.snapshot ?: return
+    var show by remember(day) { mutableStateOf(false) }
+    LinkRow("Check ${day.format(shortDay)}", if (show) "Hide" else "My day") { show = !show }
+    if (!show) return
+    val slots = me.larpvit.data.classesOn(me.larpvit.data.weekOf(s), day, s.calendar)
+    val exams = s.exams.filter { it.day() == day }
+    if (slots.isEmpty() && exams.isEmpty()) InkText("No scheduled classes or exams found.", style = RisoType.small)
+    slots.forEach { InkText("${me.larpvit.data.clock(it.meeting.start)}–${me.larpvit.data.clock(it.meeting.end)} · ${it.course.courseName}", style = RisoType.small) }
+    exams.forEach { InkText("${it.type} · ${it.time} · ${it.courseName}", style = RisoType.body) }
+}

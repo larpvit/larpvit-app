@@ -679,7 +679,7 @@ function screenEvents(s) {
           e.participation ? fileRow("Participation certificate", null, "eventCertificate", { eventId: e.id, winner: "false" }, `ev_${e.id}`) : null,
           e.winner ? fileRow("Winner certificate", null, "eventCertificate", { eventId: e.id, winner: "true" }, `evw_${e.id}`) : null)))] : null,
         h("h2", null, "Open for registration"),
-        open.length ? h("div.grid2", null, open.map((e) => listingCard(e, (rep) => { reply = rep; draw(true); }))) : empty("No club event is taking registrations right now."),
+        open.length ? h("div.grid2", null, open.map((e) => listingCard(s, e, (rep) => { reply = rep; draw(true); }))) : empty("No club event is taking registrations right now."),
         shut.length ? [h("h2", null, "Registration over"), h("div.card.events", null, shut.map((e, i) => [i ? h("hr.hair") : null, h("div.row", null, h("div.grow", null, h("div.strong", null, e.title), small([clubName(e.club), eventDays(e.dates)].filter(Boolean).join(" · "))), h("span.badge", null, sentence(e.state || "Closed")))]))] : null,
         p.board.length || general.length ? [h("h2", null, "Certificates"), h("div.card.events", null,
           p.board.map((b) => fileRow(`${sentence(b.position)}, ${clubName(b.club)}`, b.year, "boardCertificate", { associationId: b.associationId, generatedYear: b.generatedYear, roleId: b.roleId }, `evb_${b.associationId}_${b.generatedYear}_${b.roleId}`)),
@@ -692,7 +692,18 @@ function screenEvents(s) {
   return page;
 }
 
-function listingCard(e, onreply) {
+function eventSchedule(s, dates) {
+  const week = weekOf(s, App.slots), cal = calendarOf(s.calendar);
+  return [...new Set((dates || "").match(/\d{2}-[A-Za-z]{3}-\d{4}/g))].map((date) => {
+    const day = Dates.vtop(date);
+    if (!day) return null;
+    const items = classesOn(week, day, cal).map((c) => Dates.clock(c.meeting.start) + "–" + Dates.clock(c.meeting.end) + " · " + c.course.courseName);
+    for (const e of s.exams) if (+Dates.vtop(e.date) === +day) items.push([e.type, e.time, e.courseName].join(" · "));
+    return h("details", null, h("summary.linkrow", null, "Check " + Dates.short(day)), items.length ? items.map((line) => small(line)) : small("No classes or exams found."));
+  });
+}
+
+function listingCard(s, e, onreply) {
   const box = h("div", { style: { marginTop: "10px" } });
   const ask = () => box.replaceChildren(sendReview("Register for this on VTOP?", [["Event", e.title], ["Club", clubName(e.club)], ["When", [eventDays(e.dates), e.time].filter(Boolean).join(" · ")]], "Register", async () => {
     onreply(await api("vtop_send", { action: "event", args: { eventId: e.id } }));
@@ -701,7 +712,7 @@ function listingCard(e, onreply) {
   plain();
   return h("div.card.events", null,
     h("div.strong", { style: { fontSize: "17px" } }, e.title), small(clubName(e.club)),
-    small([eventDays(e.dates), e.time].filter(Boolean).join(" · ")), e.venue ? small(e.venue) : null,
+    small([eventDays(e.dates), e.time].filter(Boolean).join(" · ")), e.venue ? small(e.venue) : null, eventSchedule(s, e.dates),
     e.registration ? small(`Registration: ${e.registration}`) : null,
     e.description ? h("details", { style: { marginTop: "6px" } }, h("summary.small.strong", { style: { cursor: "pointer" } }, "More"), small(e.description)) : null,
     box);

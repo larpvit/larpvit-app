@@ -144,7 +144,16 @@ function screenHome(s) {
   const serious = s.feeds.remarks.filter((r) => /debar|revok/i.test(r.remark));
   const pending = s.feeds.feedback.filter((f) => !f.done);
   const open = s.feeds.windows.filter((w) => w.open);
-  const changes = (Yours.data.changes || []).slice(0, 6);
+  const changes = Yours.data.changes || [];
+  const gap = Yours.data.breakHints && plan.done > 0 && !plan.now && !plan.inDays && plan.next?.meeting.start - plan.minute >= 30;
+  const hints = () => {
+    const end = plan.next.meeting.start;
+    const count = new Set(freeInGap(currentFriends(), plan.next.meeting.day, plan.minute, end).map((w) => w.id)).size;
+    const soon = due.filter(({ d }) => Dates.between(today, d) <= 1);
+    return h("div.row.wrap", null, button("Free until " + Dates.clock(end) + " · " + count + " friends free",
+      () => go("friends", { date: Dates.iso(today), start: plan.minute, end })),
+      soon.length ? button(soon.length + " due by tomorrow", () => go("academics", { tab: 1 })) : null);
+  };
 
   const page = h("div.page");
   const kept = h("div");
@@ -170,6 +179,7 @@ function screenHome(s) {
       App.mobile ? h("span.phoneonly", null, avatar(44, () => go("settings"))) : null),
     h("h1.greeting", { style: { margin: "6px 0 18px" } }, first ? `${greeting(now.getHours())}, ${first}.` : greeting(now.getHours())),
 
+    gap ? hints() : null,
     h("div.todaygrid", null,
       todayPicture(s),
       worst
@@ -223,7 +233,7 @@ function screenHome(s) {
       pending.length ? h("div.indexrow", null, h("div.indexhead", { style: { cursor: "default" } }, h("span.label", { style: { width: "110px" } }, "Feedback"), h("div.grow", null, h("div.strong", null, `${pending.length} form${pending.length > 1 ? "s" : ""} pending`), small("A pending mandatory one can lock VTOP's menus.")))) : null,
       s.feeds.proctorNote ? h("div.indexrow", null, h("div.indexhead", { style: { cursor: "default" } }, h("span.label", { style: { width: "110px" } }, "Proctor"), h("div.grow", null, s.feeds.proctorNote))) : null)] : null,
 
-    changes.length ? [h("h2", null, "Since you last looked"), h("div.index", null, changes.map((c) => h("div.indexrow", null, h("div.indexhead", { style: { cursor: "default", padding: "10px 0" } }, h("span.mono", { class: c.startsWith("−") ? "accent" : "", style: { width: "20px" } }, c[0]), h("div.grow", null, c.slice(2))))))] : null,
+    changes.length ? [h("h2", null, "Latest changes"), h("div.index", null, changes.map((c) => h("div.indexrow", null, h("div.indexhead", { style: { cursor: "default", padding: "10px 0" } }, h("span.mono", { class: c.startsWith("−") ? "accent" : "", style: { width: "20px" } }, c[0]), h("div.grow", null, c.slice(2))))))] : null,
   ].flat(Infinity).filter(Boolean));
   return page;
 }
@@ -286,6 +296,7 @@ function screenAttendance(s) {
     const key = Rules.key(r);
     const left = remainingFor(r, week, cal, now);
     const bad = Rules.atRisk(r) && !exempt;
+    const recovery = bad && remainingFor(r, week, cal, now, Rules.mustAttend(r));
     const remark = s.feeds.remarks.find((x) => x.code === r.courseCode && (!x.type || Rules.isLab(x.type) === Rules.isLab(r.classType)));
     const days = (s.history[key] || []).slice().sort((a, b) => Dates.vtop(a.date) - Dates.vtop(b.date));
     const mine = new Set((Yours.data.corrections || []).filter((c) => c.course === key && Corrections.state(c, s) === "waiting").map((c) => `${c.date}|${c.slot}`));
@@ -299,6 +310,8 @@ function screenAttendance(s) {
       isOpen ? h("div.indexbody", null,
         attendanceBar(r),
         h("div.label.right", null, "75 line"),
+        recovery ? small("Earliest 75% · " + Dates.short(recovery) + " if you attend every class") : null,
+        button("Course overview", () => go("overview", { code: r.courseCode })),
         h("div.strong", { style: { fontSize: "1.1rem", margin: "10px 0 4px" } }, `${Rules.hint(r, left).replace(/^./, (c) => c.toUpperCase())}.`),
         remark && /debar|revok/i.test(remark.remark) ? h("div.err", null, `VTOP: ${remark.remark}`) : null,
         days.length ? [h("div.label", { style: { marginTop: "14px" } }, `Last ${Math.min(12, days.length)} classes`),
@@ -331,12 +344,38 @@ function screenAcademics(s, args = {}) {
 
 const num = (n) => (n == null ? "–" : Number.isInteger(n) ? String(n) : String(+n.toFixed(2)));
 
-function marksTab(s) {
+function screenOverview(s, { code }) {
+  const courses = s.timetable.filter((c) => c.courseCode === code);
+  const rows = s.attendance.filter((r) => r.courseCode === code);
+  const marks = s.marks.filter((c) => c.courseCode === code);
+  const tasks = s.assignments.filter((c) => c.courseCode === code).flatMap((c) =>
+    c.items.map((a) => button(a.title + " · " + (a.updated ? "Submitted" : a.due), () => go("assignment", { classId: c.classId, code: a.code }))));
+  const now = new Date(), week = weekOf(s, App.slots), cal = calendarOf(s.calendar);
+  let next;
+  for (let i = 0; i < 31 && !next; i++) {
+    const day = Dates.addDays(now, i);
+    const slot = classesOn(week, day, cal).find((x) => x.course.courseCode === code && (i || x.meeting.start >= now.getHours() * 60 + now.getMinutes()));
+    if (slot) next = "Next · " + Dates.short(day) + " · " + Dates.clock(slot.meeting.start) + " · " + slot.course.venue;
+  }
+  return h("div.page.stack", null, pageTitle(courses[0]?.courseName || rows[0]?.courseName || marks[0]?.courseName || code, code),
+    next ? h("div.strong", null, next) : null,
+    h("div.row.wrap", null, courses.map((c) => button([c.faculty, c.slot, c.venue].filter(Boolean).join(" · ") || code,
+      () => go("academics", { tab: 5, faculty: c.faculty }))),
+      rows.map((r) => button(r.classType + " · " + Rules.shown(r), () => go("klass", { key: Rules.key(r) })))),
+    h("div.row.wrap", null, button("Class notes · " + Points.forCourse(code).length, () => go("klass", { code })),
+      button("Materials", () => go("academics", { tab: 4, code }))), pastPapers(code),
+    tasks.length ? [h("h2", null, "Tasks"), tasks] : null,
+    s.exams.filter((e) => e.courseCode === code).map((e) => examCard(e, Dates.vtop(e.date), now)),
+    marks.length ? marksTab({ ...s, marks }, true) : null);
+}
+
+function marksTab(s, overview = false) {
   if (!s.marks.length) return empty(`No marks for ${s.semester.name} yet.`);
   return h("div.grid2", null, s.marks.map((c) => {
     const total = c.items.reduce((t, m) => t + (m.weighted ?? 0), 0);
     const of = c.items.filter((m) => m.scored != null).reduce((t, m) => t + (m.weightage ?? 0), 0);
     return h("div.card.exams", null,
+      overview === true ? null : button("Course overview", () => go("overview", { code: c.courseCode })),
       h("div.row", null,
         h("div.grow", null, h("div.strong", null, c.courseName), small(`${c.courseCode} · ${c.courseType}`)),
         h("div.right", null, h("div.big", null, num(+total.toFixed(2))), small(`of ${num(of)}`))),
@@ -366,17 +405,47 @@ function revisionCard(s, upcoming) {
   const now = new Date();
   if (!upcoming.some(({ d }) => d > now)) return null;
   const week = weekOf(s, App.slots), cal = calendarOf(s.calendar);
-  const blocks = revisionPlan(now, upcoming, (day) => classesOn(week, day, cal).map((x) => x.meeting));
-  const row = ({ day, start, e }) => h("button.linkrow", { type: "button",
-    onclick: () => go("academics", { tab: 4, code: e.courseCode }) },
-    h("div.row.wrap", null, h("div.strong", null, Dates.short(day), " · ", Dates.clock(start), "–", Dates.clock(start + 45)),
-      h("div.grow", null, e.courseCode, " · ", e.courseName), small("Materials →")));
-  return h("div.card", null, h("div.strong", null, "Revision plan"),
+  const meetings = (day) => classesOn(week, day, cal).map((x) => x.meeting);
+  const actions = (Yours.data.revision ||= {})["term:" + s.semester.id] ||= {};
+  if (!actions.anchor || Dates.iso(new Date(actions.anchor)) !== Dates.iso(now) || actions.anchor > +now) {
+    actions.anchor = +now;
+    Yours.save().catch(() => toast("Could not save today’s plan."));
+  }
+  const blocks = revisionAgenda(now, upcoming, meetings, actions);
+  const skipped = blocks.filter((b) => b.status === "Skipped").length;
+  const redistribute = async () => {
+    const changes = redistributeSkipped(blocks, now, upcoming, meetings);
+    Object.assign(actions, changes);
+    await Yours.save();
+    card.replaceWith(revisionCard(s, upcoming));
+    toast("Rescheduled " + Object.keys(changes).length + " of " + skipped + " skipped sessions.");
+  };
+  const record = async (id, patch) => {
+    actions[id] = { ...actions[id], ...patch };
+    await Yours.save();
+    card.replaceWith(revisionCard(s, upcoming));
+  };
+  const row = (b) => {
+    const { day, start, e, id, status } = b;
+    const options = revisionOptions(b, now, upcoming, blocks, meetings);
+    return h("div", null, h("button.linkrow", { type: "button", onclick: () => go("overview", { code: e.courseCode }) },
+      h("div.row.wrap", null, h("div.strong", null, Dates.short(day), " · ", Dates.clock(start), "–", Dates.clock(start + 45)),
+        h("div.grow", null, e.courseCode, " · ", e.courseName), small("Course →"))),
+      status ? button(status + " · Undo", () => record(id, { status: null })) :
+        h("div.row.wrap", null, button("Done", () => record(id, { status: "Completed" })),
+          button("Skip", () => record(id, { status: "Skipped" })),
+          h("details", null, h("summary.linkrow", null, "Move"),
+            options.length ? options.map((o) => button(Dates.short(o.day) + " · " + Dates.clock(o.start),
+              () => record(id, { move: { day: Dates.iso(o.day), start: o.start } }))) : small("No other free slot before this exam"))));
+  };
+  const card = h("div.card", null, h("div.strong", null, "Revision plan"),
+    small(Object.values(actions).filter((a) => a.status === "Completed").length + " completed this term"),
     small(blocks.length ? "Next 7 days · 45 minutes each" : "No available sessions in the next seven days"),
     !s.timetable.length ? small("No timetable yet. Check for clashes.") : null,
+    skipped ? button("Reschedule skipped · " + skipped, redistribute) : null,
     blocks.slice(0, 2).map(row),
-    blocks.length > 2 ? h("details", null, h("summary", { style: { cursor: "pointer" } },
-      `${blocks.length - 2} more sessions`), blocks.slice(2).map(row)) : null);
+    blocks.length > 2 ? h("details", null, h("summary.linkrow", null, (blocks.length - 2) + " more sessions"), blocks.slice(2).map(row)) : null);
+  return card;
 }
 
 function examsTab(s) {
@@ -515,7 +584,14 @@ function dayView(s, week, cal, picked, onpick) {
       kept ? h("span.kept", null, icon("note", 16), h("span.mono", null, String(kept))) : null));
     const next = classes[i + 1];
     const gap = next ? next.meeting.start - m.end : 0;
-    if (gap >= 30) rows.push(h("div.freerow", null, h("span.mono.when", null, Dates.clock(m.end)), h("span.mono", null, `Free · ${gap >= 60 ? `${Math.floor(gap / 60)} h${gap % 60 ? ` ${gap % 60}` : ""}` : `${gap} min`}`)));
+    if (gap >= 30) {
+      const friends = currentFriends();
+      const count = new Set(freeInGap(friends, m.day, m.end, next.meeting.start).map((w) => w.id)).size;
+      rows.push(h("button.freerow", { type: "button", style: { width: "100%" },
+        onclick: () => go("friends", { date: iso, start: m.end, end: next.meeting.start }) },
+        h("span.mono.when", null, Dates.clock(m.end)), h("span.mono", null, howLong(gap) + " free · " +
+          (friends.length ? count + " free ≥30 min" : "Find a friend") + " →")));
+    }
   });
   return h("div", null, strip, legend, dayNote ? h("div.mono.accent", { style: { marginTop: "8px" } }, dayNote) : null,
     h("div.dayrule"),

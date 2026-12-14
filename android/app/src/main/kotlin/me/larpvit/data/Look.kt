@@ -57,6 +57,7 @@ data class Look(
     /** Text size on top of the phone's own: 1 is as the phone has it. */
     val textScale: Float = 1f,
     /** The tab bar's outline as a hand-inked line rather than cut corners. */
+    val breakHints: Boolean = false,
     val inkedBar: Boolean = false,
 ) {
     val accentOf: Accent get() = Accent.of(accent)

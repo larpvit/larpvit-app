@@ -260,6 +260,7 @@ internal fun ClassPageScreen(route: Route.ClassPage) {
             )
             Spacer(Modifier.height(6.dp))
             Figure(name, 32.sp, maxLines = 2)
+            LinkRow("Course overview", route.code) { nav.go(Route.Overview(route.code)) }
             Spacer(Modifier.height(12.dp))
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 IconBox(RisoIcon.Back, "Previous class", {

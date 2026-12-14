@@ -561,3 +561,24 @@ button.settingrow:hover:not(:disabled) .strong { text-decoration: underline; }
 .updatecard .words .strong, .updatecard .words .small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .updatecard .bar { position: absolute; left: 0; bottom: 0; height: 3px; background: var(--accent); transition: width .2s; }
 .notes { padding: 8px 0 4px; display: grid; gap: 4px; }
+
+/* Friends uses the same ruled rows as Week, including the people picker. */
+.friends { max-width: 800px; overflow-wrap: anywhere; }
+.friends > .row, .friends > .chips, .friends > .btn { margin-block: 12px; }
+.friends .linkrow { min-height: 48px; border-bottom: 1px solid var(--rule); padding: 11px 0; }
+.friends summary.linkrow { display: flex; gap: 12px; align-items: center; }
+.friends summary.linkrow::after { content: "+"; margin-left: auto; color: var(--muted); }
+.friends details[open] > summary.linkrow::after { content: "−"; }
+.friends details > .small { padding: 6px 0; }
+.friends .breakgroup > summary { border-bottom: 2px solid var(--ink); }
+.friends .breakgroup details { padding-left: 16px; }
+.friends .linkrow[aria-pressed=true] .small { color: var(--ink); font-weight: 700; }
+.friends .row.wrap .field { flex: 1 1 200px; min-width: 0; }
+button.freerow { background: transparent; border: 0; border-bottom: 1px dashed var(--rule); cursor: pointer; color: var(--accent); }
+button.freerow:hover, .friends .linkrow:hover { background: var(--surface); }
+.friends > .small { margin-block: 10px; }
+.friends summary .mono { min-width: 90px; }
+@media (max-width: 440px) {
+  .friends summary.linkrow { gap: 6px; }
+  .friends summary .mono { min-width: 0; max-width: 64px; }
+}

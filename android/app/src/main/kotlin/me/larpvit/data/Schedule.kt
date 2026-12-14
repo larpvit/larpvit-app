@@ -302,3 +302,18 @@ fun captureTarget(week: Map<Int, List<ClassSlot>>, at: LocalDateTime, calendar: 
     val next = plan.next ?: return null
     return CaptureAt(next.course.courseCode, plan.nextDate ?: date, next.meeting.start, next.course.courseName)
 }
+
+fun Snapshot.recoveryDate(row: AttendanceRow, at: LocalDateTime): LocalDate? {
+    if (!row.atRisk || attendanceExempt) return null
+    val cal = effectiveCalendar() ?: return null
+    val end = cal.endFor(isLabType(row.classType)) ?: return null
+    val meetings = meetingsFor(row)
+    var left = row.mustAttend
+    var date = at.toLocalDate()
+    while (date <= end) {
+        left -= countOn(meetings, cal, date, at)
+        if (left <= 0) return date
+        date = date.plusDays(1)
+    }
+    return null
+}

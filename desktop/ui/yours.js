@@ -556,9 +556,89 @@ function freeTogether(people, day, minutes = 30) {
 
 const howLong = (m) => (m < 60 ? `${m} min` : m % 60 === 0 ? `${m / 60} h` : `${Math.floor(m / 60)} h ${m % 60} min`);
 
-function screenFriends(s) {
-  const page = h("div.page");
-  let chosen = null;
+function savedWeeks() {
+  return (Yours.data.friends || []).map((f) => ({ ...f, classes: WeekCode.decode(f.week)?.classes || [],
+    plan: f.plan ?? f.name.endsWith(" · plan") })).sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
+}
+const currentFriends = () => savedWeeks().filter((f) => !f.plan && f.classes.length);
+function freeInGap(friends, day, start, end) {
+  return friends.flatMap((f) => freeTogether({ friend: f.classes }, day).map((w) => ({
+    id: f.id, name: f.name, start: Math.max(w.start, start), end: Math.min(w.end, end), from: w.comingFrom[0]?.[1],
+    next: f.classes.flatMap((c) => splitSlots(c.slot).flatMap((p) => (App.slots.get(p) || [])
+      .filter((m) => m.day === day && m.start >= w.end).map((m) => ({ start: m.start, block: c.block }))))
+      .sort((a, b) => a.start - b.start)[0]?.block,
+  })).filter((w) => w.end - w.start >= 30));
+}
+function meetingPoint(blocks) {
+  const box = h("div");
+  if (here().map) CampusMap.load().then((map) => {
+    const spots = blocks.filter(Boolean).map((find) => ({ find, p: resolveVenue(map, find) })).filter((x) => x.p);
+    if (spots.length < 2) return;
+    const cost = ({ p }) => spots.reduce((n, q) => n + Math.hypot(q.p.x - p.x, q.p.y - p.y), 0);
+    const { find } = spots.sort((a, b) => cost(a) - cost(b))[0];
+    box.append(button("Meet at " + find + " · Map", () => go("map", { find })), small("Shortest total straight-line distance among known starting blocks"));
+  }).catch(() => {});
+  return box;
+}
+function breakResults(s, args, selected, together) {
+  if (!selected.length) return small("Choose at least one current timetable.");
+  if (!s.timetable.length) return small("Sync your timetable first.");
+  const now = new Date(), week = weekOf(s, App.slots), cal = calendarOf(s.calendar);
+  const time = (w) => Dates.clock(w.start) + " – " + Dates.clock(w.end);
+  const results = [];
+  for (let i = 0; i < 7; i++) {
+    const date = !together && args.date ? Dates.parse(args.date) : Dates.addDays(now, i);
+    if (!date) return small("Choose a date in Week.");
+    const day = cal ? cal.timetableDay(date) : Dates.weekday(date);
+    if (!day || (day === 7 && (together || !args.date))) continue;
+    const minute = i === 0 ? now.getHours() * 60 + now.getMinutes() : 0;
+    if (!together) {
+      const classes = classesOn(week, date, cal);
+      const gap = args.date ? args : classes.slice(1).map((c, j) => ({ start: Math.max(minute, classes[j].meeting.end), end: c.meeting.start }))
+        .find((w) => w.end - w.start >= 30);
+      if (!gap) continue;
+      const spans = freeInGap(selected, day, gap.start, gap.end);
+      const count = new Set(spans.map((w) => w.id)).size;
+      const unavailable = selected.filter((f) => !spans.some((w) => w.id === f.id));
+      const byTime = new Map();
+      for (const w of spans) {
+        if (!byTime.has(time(w))) byTime.set(time(w), []);
+        byTime.get(time(w)).push(w);
+      }
+      const person = (w, grouped) => h("details", null,
+        h("summary.linkrow", null, h("span.strong.grow", null, w.name), grouped ? null : time(w)),
+        small([w.from && "From " + w.from, w.next && "Next " + w.next].filter(Boolean).join(" · ") || "No nearby class details"));
+      const sections = [...byTime].sort((a, b) => b[1].length - a[1].length);
+      return [h("h2", null, Dates.short(date), " · ", time(gap)), small(count + " of " + selected.length + " free for at least 30 min"),
+        sections.map(([range, rows], i) => count > 6 && rows.length > 1
+          ? h("details.breakgroup", { open: i === 0 }, h("summary.linkrow", null, h("b.grow", null, range === time(gap) ? "Whole break" : range), rows.length + " friends"),
+            rows.map((w) => person(w, true)))
+          : rows.map((w) => person(w, false))),
+        unavailable.length ? h("details", null, h("summary.linkrow", null, "No shared half hour · " + unavailable.length), unavailable.map((f) => small(f.name))) : null];
+    }
+    for (const w of freeTogether({ You: sharedWeek(s) }, day)) {
+      const spans = freeInGap(selected, day, Math.max(w.start, minute), w.end);
+      for (const b of rankedBreaks(spans)) results.push({ ...b, date, from: w.comingFrom[0]?.[1] });
+    }
+  }
+  if (!together) return small("No breaks between classes in the next seven days.");
+  if (!results.length) return small("No shared half hour in the next seven days.");
+  const full = results.filter((w) => w.members.length === selected.length);
+  const rows = full.length ? full : results.sort((a, b) => b.members.length - a.members.length || b.end - b.start - (a.end - a.start)).slice(0, 5);
+  return [h("h2", null, full.length ? "Free together" : "Most people free"), rows.map((w) =>
+    h("details", null, h("summary.linkrow", null,
+        h("span.mono", null, w.date.toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" })),
+        h("span.strong.grow", null, time(w)), small(w.members.length + "/" + selected.length)),
+      w.from ? small("You · from " + w.from) : null,
+      w.members.map((m) => small(m.name + (m.from ? " · from " + m.from : ""))), meetingPoint([w.from, ...w.members.map((m) => m.from)])))];
+}
+
+function screenFriends(s, args = {}) {
+  const page = h("div.page.friends");
+  let sharing = false, query = "";
+  let chosen = args.friend ? [args.friend] : null;
+  let mode = currentFriends().length ? 0 : 2, updating = null, picking = false, group = "";
+  const save = async () => { await Yours.save(); draw(); };
   let note = "";
   let pasting = false;
   let scanner = null;
@@ -570,9 +650,17 @@ function screenFriends(s) {
   const addFriend = async (text) => {
     const w = WeekCode.decode(text);
     if (!w || !w.classes.length) return false;
-    Yours.data.friends.push({ id: Date.now(), name: w.name, week: WeekCode.encode(w.name, w.classes) });
+    if (w.classes.some((c) => !splitSlots(c.slot).some((p) => App.slots.get(p)?.length))) return false;
+    const all = Yours.data.friends;
+    const previous = all.find((f) => f.id === updating);
+    let name = previous?.name || w.name, i = 2;
+    while (!previous && (name.toLowerCase() === "you" || all.some((f) => f.name.toLowerCase() === name.toLowerCase()))) name = w.name + " " + i++;
+    const entry = previous || { id: Math.max(Date.now(), ...all.map((f) => f.id + 1)) };
+    Object.assign(entry, { name, updated: Date.now(), plan: w.name.endsWith(" · plan"), week: WeekCode.encode(w.name, w.classes) });
+    if (!previous) all.push(entry);
+    updating = null;
     await Yours.save();
-    note = `Added ${w.name}.`;
+    note = previous ? "Week updated." : "Added " + name + ".";
     return true;
   };
   const stopCamera = () => { if (scanner) { clearInterval(scanner.timer); scanner.stream.getTracks().forEach((t) => t.stop()); scanner = null; } };
@@ -613,45 +701,87 @@ function screenFriends(s) {
   const draw = () => {
     const name = localStore.get("shareName", "") || defaultName;
     const mine = sharePlan && planned.length ? planned : thisTerm;
-    const friends = Yours.data.friends.map((f) => ({ ...f, classes: WeekCode.decode(f.week)?.classes || [] }));
-    const withWhom = friends.filter((f) => !chosen || chosen.includes(f.id));
-    const people = { You: thisTerm };
-    for (const f of withWhom) people[f.name] = f.classes;
-    const days = [...new Set([1, 2, 3, 4, 5, ...Object.values(people).flat().flatMap((c) => splitSlots(c.slot).flatMap((p) => (App.slots.get(p) || []).map((m) => m.day)))])].filter((d) => d >= 1 && d <= 6).sort();
-    const cal = s ? calendarOf(s.calendar) : null;
-    const todayOrder = cal?.timetableDay(new Date()) ?? Dates.weekday(new Date());
-    const code = WeekCode.encode(mine === planned ? `${name || "Friend"} · plan` : name || "Friend", mine);
+    const friends = savedWeeks(), current = currentFriends();
+    const selected = current.filter((f) => chosen == null || chosen.includes(f.id));
+    const tabs = choiceRow(["My break", "Together", "Manage"], mode, (i) => {
+      stopCamera(); mode = i; picking = false; query = ""; note = ""; draw();
+    });
+    const header = [pageTitle("Friends"), tabs, note ? small(note) : null];
+    const searchable = (list, row) => {
+      const body = h("div");
+      const filter = (q) => body.replaceChildren(...list.filter((f) => f.name.toLowerCase().includes(q.toLowerCase())).map(row));
+      const field = search("Search friends", (q) => { query = q; filter(q); });
+      field.value = query;
+      filter(query);
+      return [field, body];
+    };
+    if (mode !== 2) {
+      const ids = selected.map((f) => f.id);
+      const groups = [...new Set(current.flatMap((f) => f.groups || []))];
+      const input = h("input.field", { placeholder: "Group name", "aria-label": "Group name", maxlength: 24, value: group, oninput: () => { group = input.value; } });
+      const controls = h("div.row.wrap", null, h("div.grow", null, h("div.strong", null, selected.length + " of " + current.length + " selected"),
+        !picking && selected.length <= 3 ? small(selected.map((f) => f.name).join(", ")) : null),
+        button(picking ? "Done" : "Choose people", () => { picking = !picking; query = ""; draw(); }));
+      const picker = () => [h("div.row.wrap", null, button("All", () => { chosen = null; group = ""; draw(); }),
+        button("Clear", () => { chosen = []; group = ""; draw(); }),
+        groups.map((g) => button(g, () => { group = g; chosen = current.filter((f) => f.groups?.includes(g)).map((f) => f.id); draw(); }))),
+        h("div.row.wrap", null, input, button(ids.length ? "Save group" : "Delete group", async () => {
+          const g = group.trim();
+          if (!g || (!ids.length && !groups.includes(g))) { note = "Enter a group name."; draw(); return; }
+          for (const f of Yours.data.friends) {
+            f.groups = (f.groups || []).filter((x) => x !== g);
+            if (ids.includes(f.id)) f.groups.push(g);
+          }
+          group = ""; picking = false; note = ""; await save();
+        })),
+        searchable(current, (f) => h("button.linkrow", { type: "button", "aria-pressed": String(ids.includes(f.id)),
+          onclick: () => { chosen = ids.includes(f.id) ? ids.filter((id) => id !== f.id) : [...ids, f.id]; draw(); } },
+          h("div.row", null, h("div.grow.strong", null, f.name), small(ids.includes(f.id) ? "Selected" : "Add"))))];
+      page.replaceChildren(...[header, controls, picking ? picker() : breakResults(s, args, selected, mode === 1),
+        small("Based on shared slots and your calendar. Exams and personal plans may differ.")].flat(Infinity).filter(Boolean));
+      return;
+    }
+    const manage = (f) => {
+      const field = h("input.field", { value: f.name, maxlength: 30, "aria-label": "Nickname" });
+      const remove = button("Remove", async () => {
+        if (remove.textContent === "Remove") { remove.textContent = "Confirm removal"; return; }
+        Yours.data.friends = Yours.data.friends.filter((x) => x.id !== f.id);
+        if (updating === f.id) updating = null;
+        await save();
+      });
+      return h("details", null, h("summary.linkrow", null,
+        h("span.strong.grow", null, f.name), small((f.plan ? "FFCS plan" : f.classes.length + (f.classes.length === 1 ? " slot" : " slots")) +
+          (f.updated ? " · " + Dates.short(new Date(f.updated)) : ""))), h("div.row.wrap", null, field, button("Save name", async () => {
+          const n = field.value.trim(), key = n.toLowerCase();
+          if (!n || key === "you" || friends.some((x) => x.id !== f.id && x.name.toLowerCase() === key)) return toast("Choose a unique name.");
+          Yours.data.friends.find((x) => x.id === f.id).name = n;
+          await save();
+        }), button("Update timetable", () => { updating = f.id; note = "Updating " + f.name + " · Scan or paste a new code."; draw(); }), remove));
+    };
+    const code = WeekCode.encode(mine === planned ? (name || "Friend").slice(0, 23) + " · plan" : name || "Friend", mine);
     const qr = h("div.qr", { role: "img", "aria-label": "Your week as a QR code, for a friend to scan" });
-    if (mine.length) api("qr_encode", { text: code }).then((m) => qr.replaceChildren(qrSvg(m)))
+    if (sharing && mine.length) api("qr_encode", { text: code }).then((m) => qr.replaceChildren(qrSvg(m)))
       .catch((e) => qr.replaceChildren(h("div.small", { style: { padding: "12px", lineHeight: 1.4, maxWidth: "340px" } }, `The QR code couldn't be drawn: ${e?.message || e}. Copy it as a message below instead.`)));
     const pasted = h("input.field", { placeholder: "Their message or code", "aria-label": "Their message or code" });
     page.replaceChildren(...[
-      pageTitle("Free time with friends", "Swap weeks by QR code and see when you're all out of class. Only your class slots and blocks are shared, computer to computer; nothing goes to a server."),
-      picture,
-      friends.length ? [h("h2", null, "Free together"),
-        h("div.chips", { style: { marginBottom: "10px" } }, friends.map((f) => {
-          const on = withWhom.includes(f);
-          return h("button.chip", { type: "button", class: on ? "on" : "", "aria-pressed": on, onclick: () => { const now = chosen || friends.map((x) => x.id); chosen = on ? now.filter((i) => i !== f.id) : [...now, f.id]; draw(); } }, f.name);
-        })),
-        h("div.grid2", null, days.map((day) => {
-          const windows = freeTogether(people, day);
-          return h("div.card.people", null, h("div.row", null, h("div.strong.grow", { style: { fontSize: "17px" } }, Dates.dayName(day)), day === todayOrder ? h("span.badge.on", null, "Today") : null),
-            windows.length ? windows.map((w) => h("div", { style: { marginTop: "8px" } }, h("div.strong", null, `${Dates.clock(w.start)} – ${Dates.clock(w.end)} · ${howLong(w.end - w.start)}`), w.comingFrom.length ? small(w.comingFrom.map(([who, block]) => `${who} from ${block || "class"}`).join(" · ")) : null)) : small("No time free together between 08:00 and 19:30."));
-        }))] : null,
-      h("h2", null, "Friends"),
-      note ? h("div.small.strong", { style: { marginBottom: "6px" } }, note) : null,
-      friends.length ? h("div.card", null, friends.map((f, i) => [i ? h("hr.hair") : null, h("div.row", null, h("div.grow", null, h("div.strong", null, f.name), small(`${f.classes.length} class${f.classes.length === 1 ? "" : "es"} a week`)), button("Remove", async () => { Yours.data.friends = Yours.data.friends.filter((x) => x.id !== f.id); await Yours.save(); draw(); }))])) : small("Scan a friend's code, or paste one they sent you, to see when you're both free."),
-      scanner ? h("div.card", { style: { marginTop: "10px" } }, scanner.video, h("div", { style: { marginTop: "8px" } }, button("Stop the camera", () => { stopCamera(); draw(); }))) : null,
-      h("div.row.wrap", { style: { marginTop: "10px" } }, scanner ? null : button("Scan with the camera", scan, "solid"), button("From a picture", () => picture.click()), button("Paste a code they sent", () => { pasting = !pasting; draw(); })),
-      pasting ? h("div.row", { style: { marginTop: "8px" } }, pasted, button("Add", async () => { if (await addFriend(pasted.value)) pasting = false; else note = "No larpVIT week in that. It starts with LARPVIT1:"; draw(); }, "solid")) : null,
-      h("h2", null, "Your code"),
-      planned.length ? [choiceRow(["This semester", "FFCS plan"], sharePlan ? 1 : 0, (i) => { sharePlan = i === 1; draw(); }),
-        sharePlan ? small(`Your FFCS plan's slots, for friends planning next semester with you. It shows to them as "${name || "Friend"} · plan".`) : null] : null,
-      !mine.length ? small("Your code shows here once your timetable has synced.") : [
-        h("label", null, label("Shown to friends as"), h("input.field", { value: name, maxlength: 30, style: { maxWidth: "340px" }, onchange: (e) => { localStore.set("shareName", e.target.value.slice(0, 30)); draw(); } })),
-        qr,
-        small(`${mine.length} classes: their slots and blocks, and the name above. Nothing else.`),
-        h("div", { style: { marginTop: "8px" } }, copyButton("Copy it as a message", () => `My week on larpVIT, for free time together. Paste this into larpVIT, under Free time with friends: ${code}`)),
+      header, picture,
+      button(sharing ? "Back to saved friends" : "Share my QR code", () => { stopCamera(); sharing = !sharing; draw(); }),
+      !sharing ? [
+        updating ? button("Cancel update", () => { updating = null; note = ""; draw(); }) : null,
+        scanner ? h("div.card", { style: { marginTop: "10px" } }, scanner.video, h("div", { style: { marginTop: "8px" } }, button("Stop the camera", () => { stopCamera(); draw(); }))) : null,
+        h("div.row.wrap", { style: { marginTop: "10px" } }, scanner ? null : button("Scan with the camera", scan, "solid"), button("From a picture", () => picture.click()), button("Paste a code they sent", () => { pasting = !pasting; draw(); })),
+        pasting ? h("div.row", { style: { marginTop: "8px" } }, pasted, button(updating ? "Update" : "Add", async () => { if (await addFriend(pasted.value)) pasting = false; else note = "No larpVIT week in that. It starts with LARPVIT1:"; draw(); }, "solid")) : null,
+        h("h2", null, "Saved friends"), searchable(friends, manage),
+      ] : [
+        h("h2", null, "Your code"),
+        planned.length ? [choiceRow(["This semester", "FFCS plan"], sharePlan ? 1 : 0, (i) => { sharePlan = i === 1; draw(); }),
+          sharePlan ? small(`Your FFCS plan's slots, for friends planning next semester with you. It shows to them as "${name || "Friend"} · plan".`) : null] : null,
+        !mine.length ? small("Your code shows here once your timetable has synced.") : [
+          h("label", null, label("Shown to friends as"), h("input.field", { value: name, maxlength: 30, style: { maxWidth: "340px" }, onchange: (e) => { localStore.set("shareName", e.target.value.slice(0, 30)); draw(); } })),
+          qr,
+          small(`${mine.length} classes: their slots and blocks, and the name above. Nothing else.`),
+          h("div", { style: { marginTop: "8px" } }, copyButton("Copy it as a message", () => `My week on larpVIT, for free time together. Paste this into larpVIT, under Free time with friends: ${code}`)),
+        ],
       ],
     ].flat(Infinity).filter(Boolean));
   };
@@ -1257,6 +1387,9 @@ function screenSettingsPage(s, args) {
 
 function lookSettings(_, redraw) {
   return [
+    settingsCard("Today", toggleRow("Breaks on Today", "Friends and deadlines between classes", !!Yours.data.breakHints, async () => {
+      Yours.data.breakHints = !Yours.data.breakHints; await Yours.save(); redraw();
+    })),
     settingsCard("Accent", h("div", { style: { marginTop: "10px" } }, accentRow(redraw)), small("The one colour: at-risk tiles, what's next, the rail's mark. A second ink is mixed from it.")),
     settingsCard("Day or night", h("div", { style: { marginTop: "10px" } }, themeRow(redraw)), small("Night is near-black with grey steps; day is cream paper.")),
     settingsCard("Text", h("div", { style: { marginTop: "10px" } }, textSizeRow(redraw)), contrastRow(redraw)),

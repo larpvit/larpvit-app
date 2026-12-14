@@ -42,6 +42,7 @@ import me.larpvit.data.key
 import me.larpvit.data.percent
 import me.larpvit.data.spoken
 import me.larpvit.data.shown
+import me.larpvit.data.recoveryDate
 import me.larpvit.data.remainingFor
 import me.larpvit.data.remarkFor
 import me.larpvit.design.AttendanceStrip
@@ -117,6 +118,7 @@ internal fun AttendanceTab(snapshot: Snapshot) {
             val isOpen = open == row.key
             CourseIndexRow(
                 row, isOpen, exempt,
+                recovery = remember(snapshot, row, now) { snapshot.recoveryDate(row, now)?.format(DayLong) },
                 remaining = remember(snapshot, row, now) { snapshot.remainingFor(row, now) },
                 history = snapshot.history[row.key].orEmpty(),
                 remark = snapshot.feeds.remarkFor(row)?.takeIf { it.remark.isNotBlank() }?.let { it.remark to it.serious },
@@ -134,6 +136,7 @@ private fun CourseIndexRow(
     row: AttendanceRow,
     open: Boolean,
     exempt: Boolean,
+    recovery: String?,
     remaining: Int?,
     history: List<AttendanceDay>,
     remark: Pair<String, Boolean>?,
@@ -178,6 +181,8 @@ private fun CourseIndexRow(
                 Mono("75 line", Modifier.fillMaxWidth().padding(top = 2.dp), align = TextAlign.End)
                 Spacer(Modifier.height(10.dp))
                 Words(advice.replaceFirstChar { it.uppercase() } + ".", size = 15.sp, bold = true)
+                recovery?.let { Words("Earliest 75% · $it if you attend every class", size = 15.sp) }
+                LinkRow("Course overview", row.courseCode) { nav.go(Route.Overview(row.courseCode)) }
                 if (remark != null && !(marked.isNotEmpty() && !risky)) {
                     Spacer(Modifier.height(6.dp))
                     Words("VTOP: ${remark.first}", size = 13.sp, bold = remark.second, color = if (remark.second) inks.a else inks.muted)

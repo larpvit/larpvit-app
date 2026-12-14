@@ -1,5 +1,11 @@
 package me.larpvit.ui
 
+import me.larpvit.data.key
+
+import me.larpvit.data.shown
+
+import me.larpvit.data.effectiveCalendar
+
 import me.larpvit.design.Segments
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.foundation.relocation.bringIntoViewRequester
@@ -152,7 +158,11 @@ private fun MarksSegment(snapshot: Snapshot) {
     // Courses with marks first, then the rest, each group in VTOP's order.
     val courses = snapshot.marks.sortedBy { it.items.none { m -> m.weighted != null } }
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        courses.forEach { CourseMarksCard(it) }
+        val nav = LocalNav.current
+        courses.forEach {
+            CourseMarksCard(it)
+            LinkRow("Course overview", it.courseCode) { nav.go(Route.Overview(it.courseCode)) }
+        }
     }
 }
 
@@ -399,28 +409,73 @@ private fun ExamsSegment(snapshot: Snapshot) {
         }
     }
     if (upcoming.any { it.second > today }) {
-        val blocks = remember(snapshot, now) {
-            val week = me.larpvit.data.weekOf(snapshot)
-            me.larpvit.data.revisionPlan(now, upcoming) { day ->
-                me.larpvit.data.classesOn(week, day, snapshot.calendar).map { it.meeting }
+        val term = snapshot.semester.id
+        var actions by remember(term) { mutableStateOf(repo.revisionActions(term)) }
+        val anchor = me.larpvit.data.revisionAnchor(actions["anchor"], now)
+        LaunchedEffect(term, today) {
+            if (actions["anchor"] != anchor.toString()) {
+                actions = actions + ("anchor" to anchor.toString())
+                repo.saveRevisionActions(term, actions)
             }
+        }
+        val week = remember(snapshot) { me.larpvit.data.weekOf(snapshot) }
+        val calendar = remember(snapshot) { snapshot.effectiveCalendar() }
+        val meetings = { day: LocalDate -> me.larpvit.data.classesOn(week, day, calendar).map { it.meeting } }
+        val blocks = remember(snapshot, anchor, actions) {
+            val base = me.larpvit.data.revisionPlan(anchor, upcoming, meetings)
+            me.larpvit.data.revisedBlocks(base, actions, now, upcoming, meetings)
         }
         ListHead(null, "Revision plan")
         var expanded by rememberSaveable { mutableStateOf(false) }
+        var moving by rememberSaveable { mutableStateOf("") }
+        var outcome by remember(today) { mutableStateOf("") }
+        fun record(key: String, action: String) {
+            outcome = ""
+            actions = if (action.isEmpty()) actions - key else actions + (key to action)
+            repo.saveRevisionActions(term, actions)
+            moving = ""
+        }
+        val completed = actions.count { it.key.startsWith("status|") && it.value == "Done" }
+        Words("45 min each · $completed completed this term", size = 14.sp)
+        val skipped = blocks.keys.count { actions["status|$it"] == "Skip" }
+        if (skipped > 0) LinkRow("Reschedule skipped", skipped.toString()) {
+            val updated = me.larpvit.data.redistributeSkipped(blocks, actions, now, upcoming, meetings)
+            val left = blocks.keys.count { updated["status|$it"] == "Skip" }
+            outcome = if (left == 0) "All skipped sessions rescheduled." else "$left still skipped. No later slot available."
+            actions = updated
+            repo.saveRevisionActions(term, actions)
+            moving = ""
+        }
+        if (outcome.isNotEmpty()) Words(outcome, size = 14.sp)
         if (blocks.isEmpty()) Mono("No available sessions in the next seven days")
-        else {
-            Words("Next 7 days · 45 min each · Tap for notes", size = 14.sp)
-            if (snapshot.timetable.isEmpty()) Mono("No timetable yet. Check for clashes.")
-            val format = DateTimeFormatter.ofPattern("EEE d MMM", Locale.ENGLISH)
-            blocks.take(if (expanded) blocks.size else 2).forEach { block ->
-                val e = block.exam
-                LinkRow(e.courseCode, block.day.format(format),
-                    preview = "${me.larpvit.data.clock(block.start)}–${me.larpvit.data.clock(block.start + 45)} · ${e.courseName}") {
-                    nav.go(cover(e, requireNotNull(e.day())))
+        if (snapshot.timetable.isEmpty()) Mono("No timetable yet. Check for clashes.")
+        val ordered = blocks.entries.sortedWith(compareBy({ actions["status|${it.key}"] != null }, { it.value.day }, { it.value.start }))
+        ordered.take(if (expanded) ordered.size else 2).forEach { (key, block) ->
+            val e = block.exam
+            val status = actions["status|$key"]
+            LinkRow(e.courseCode, block.day.format(DayLong),
+                preview = "${me.larpvit.data.clock(block.start)}–${me.larpvit.data.clock(block.start + 45)} · ${e.courseName}") {
+                nav.go(cover(e, requireNotNull(e.day())))
+            }
+            if (status == "Done" || status == "Skip") LinkRow(if (status == "Done") "Completed" else "Skipped", "Undo") { record("status|$key", "") }
+            else {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SmallChip("Done", false) { record("status|$key", "Done") }
+                    SmallChip("Skip", false) { record("status|$key", "Skip") }
+                    SmallChip("Move", moving == key) { moving = if (moving == key) "" else key }
+                }
+                if (moving == key) {
+                    val choices = me.larpvit.data.alternatives(block, now, upcoming, blocks.values.toList(), meetings)
+                    if (choices.isEmpty()) Mono("No other free slot before this exam")
+                    choices.forEach { option ->
+                        LinkRow(option.day.format(DayLong), me.larpvit.data.clock(option.start)) {
+                            record(key, "${option.day}/${option.start}")
+                        }
+                    }
                 }
             }
-            if (blocks.size > 2) InkButton(if (expanded) "Show less" else "All ${blocks.size} sessions", { expanded = !expanded }, quiet = true)
         }
+        if (blocks.size > 2) InkButton(if (expanded) "Show less" else "All ${blocks.size} sessions", { expanded = !expanded }, quiet = true)
     }
     if (upcoming.size > 1) {
         ListHead(null, "More exams")
@@ -879,5 +934,56 @@ private fun SegmentBar(items: List<String>, selected: Int, counts: Map<Int, Int>
                 .background(androidx.compose.ui.graphics.Brush.horizontalGradient(listOf(androidx.compose.ui.graphics.Color.Transparent, inks.paper))))
         }
         InkButton("All", { menu = true }, quiet = true, modifier = Modifier.padding(start = 5.dp))
+    }
+}
+
+@Composable
+internal fun CourseOverview(route: Route.Overview) {
+    val repo = LocalRepo.current
+    val nav = LocalNav.current
+    val state by repo.state.collectAsState()
+    val s = state.snapshot ?: return
+    val code = route.code
+    val campus by repo.campus.state.collectAsState()
+    val courses = s.timetable.filter { it.courseCode == code }
+    val name = courses.firstOrNull()?.courseName ?: s.attendance.firstOrNull { it.courseCode == code }?.courseName ?: code
+    val now = currentMinute()
+    val upcoming = remember(s, code, now) {
+        val week = me.larpvit.data.weekOf(s)
+        val cal = s.effectiveCalendar()
+        (0L..30L).firstNotNullOfOrNull { offset ->
+            val date = now.toLocalDate().plusDays(offset)
+            me.larpvit.data.classesOn(week, date, cal).firstOrNull { it.course.courseCode == code &&
+                (offset > 0 || it.meeting.start >= now.hour * 60 + now.minute) }?.let { date to it }
+        }
+    }
+    RouteScreen(route, name, code) {
+        upcoming?.let { (date, slot) ->
+            LinkRow("Next · ${date.format(DayLong)}", me.larpvit.data.clock(slot.meeting.start), preview = slot.course.venue) {
+                nav.go(Route.ClassPage(code, date.toString(), slot.meeting.start))
+            }
+        }
+        courses.forEach { c ->
+            LinkRow(c.faculty.ifBlank { "Faculty" }, c.slot, preview = c.venue) {
+                repo.facultyFocus.value = c.faculty; repo.academicsFocus.value = StudyTab.Faculty; nav.tab(Tab.Study)
+            }
+        }
+        s.attendance.filter { it.courseCode == code }.forEach { r ->
+            LinkRow("Attendance · ${r.classType}", r.shown, preview = "${r.attended} of ${r.total}") {
+                repo.attendanceFocus.value = r.key; nav.tab(Tab.Attendance)
+            }
+        }
+        LinkRow("Notes and attachments", "All term") { nav.go(Route.Revision(code, "", now.toLocalDate().toString(), "")) }
+        val files = campus.courses.filter { it.semesterId == s.semester.id && it.code == code }
+        if (files.isEmpty()) LinkRow("Course materials", "Browse") { repo.academicsFocus.value = StudyTab.Files; nav.tab(Tab.Study) }
+        files.forEach { c -> LinkRow("Materials", c.type) { nav.go(Route.Course(c.key)) } }
+        PastPapers(code)
+        s.assignments.filter { it.courseCode == code }.forEach { c ->
+            c.items.forEach { a ->
+                LinkRow(a.title, if (a.hasSubmission) "Submitted" else a.due) { nav.go(Route.Assignment(c.classId, a.code)) }
+            }
+        }
+        s.exams.filter { it.courseCode == code }.forEach { ExamCard(it, now.toLocalDate()) }
+        s.marks.filter { it.courseCode == code }.forEach { CourseMarksCard(it) }
     }
 }

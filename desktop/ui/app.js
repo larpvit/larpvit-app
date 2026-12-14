@@ -56,7 +56,7 @@ const NAV = [["home", "Today", "sun"], ["attendance", "Attendance", "check"], ["
 
 /** Which tab a screen lives under, for the rail. */
 const UNDER = {
-  examboard: "academics", course: "academics", assignment: "academics", grades: "academics", curriculum: "academics", search: "academics", scanner: "academics", downloads: "academics", otherexams: "academics", paperseeing: "academics", feedback: "academics", notes: "academics",
+  overview: "academics", examboard: "academics", course: "academics", assignment: "academics", grades: "academics", curriculum: "academics", search: "academics", scanner: "academics", downloads: "academics", otherexams: "academics", paperseeing: "academics", feedback: "academics", notes: "academics",
   corrections: "attendance", leave: "attendance", klass: "attendance",
   ffcs: "week", ffcsresult: "week", friends: "week", allocation: "week",
   map: "map",
@@ -107,7 +107,7 @@ const SCREENS = {
   rules: screenRules, money: screenMoney, emergency: screenEmergency, moodle: screenMoodle, gate: screenGate, signins: screenSignIns, ffcsresult: screenRegistered, hostel: screenHostel,
   reviews: screenReviews, review: screenReview, settings: screenSettings, settingsPage: screenSettingsPage, ffcs: screenFfcsModes, leave: screenLeave, mess: screenMess, library: screenLibrary,
   assignment: screenAssignment, scanner: screenScanner, bonafide: screenBonafide, feedback: screenCourseFeedback, paperseeing: screenPaperSeeing,
-  examboard: screenExamBoard, otherexams: screenOtherExams, corrections: screenCorrections, friends: screenFriends, course: screenCourse, search: screenSearch,
+  examboard: screenExamBoard, otherexams: screenOtherExams, corrections: screenCorrections, friends: screenFriends, overview: screenOverview, course: screenCourse, search: screenSearch,
   downloads: screenDownloads, activities: screenActivities, allocation: screenAllocation, grades: screenSemesterGrades, people: screenPeople,
   notifications: screenNotifications, colours: screenColours, displaycard: screenDisplayCard, coursenames: screenCourseNames, notes: screenNotes, klass: screenClass,
 };
@@ -116,7 +116,7 @@ const SCREENS = {
 const STANDALONE = new Set(["emergency", "moodle", "map", "library", "more", "reviews", "review", "settings", "settingsPage", "mess", "ffcs", "hostel", "events", "scanner", "bonafide", "feedback", "paperseeing", "downloads", "activities", "allocation", "people", "notifications", "colours", "displaycard", "coursenames"]);
 
 /** Screens that redraw when a sync brings new data; the rest keep your place, your forms above all. */
-const LIVE = new Set(["home", "attendance", "academics", "week", "examboard", "corrections", "course"]);
+const LIVE = new Set(["overview", "home", "attendance", "academics", "week", "examboard", "corrections", "course"]);
 
 function go(route, args, keep) {
   // Notes live under Study, as on the phone.
@@ -223,7 +223,12 @@ async function sync(everything) {
 /** Home's "Since you last looked": new marks, and each course whose count moved. An empty sync keeps the last list. */
 App.noteChanges = (old, s) => {
   if (!old) return;
-  const list = [];
+  if (old.semester.id !== s.semester.id) {
+    Yours.data.changes = [];
+    Yours.save().catch(() => {});
+    return;
+  }
+  const list = scheduleChanges(old, s);
   if (old.marks.length) {
     const seen = new Set(old.marks.flatMap((c) => c.items.filter((m) => m.scored != null).map((m) => `${c.classId}|${m.title}`)));
     for (const c of s.marks) for (const m of c.items) if (m.scored != null && !seen.has(`${c.classId}|${m.title}`)) list.push(`+ Mark: ${c.courseName} · ${m.title} · ${num(m.scored)}/${m.max != null ? num(m.max) : "?"}`);
@@ -258,7 +263,7 @@ App.tick = () => {
 const Palette = {
   open() {
     if (document.querySelector(".palette")) return;
-    const input = h("input", { placeholder: "A screen, a course, a note…", "aria-label": "Search larpVIT", spellcheck: "false" });
+    const input = h("input", { placeholder: "Courses, rooms, friends, notes…", "aria-label": "Search larpVIT", spellcheck: "false" });
     const hits = h("div.hits", { role: "listbox" });
     let at = 0;
     let found = [];
@@ -270,7 +275,16 @@ const Palette = {
       for (const [, items] of hubGroups(s)) for (const [r, t, note] of items) out.push([t, note, () => go(r)]);
       if (here().map) out.push(["Map", "The campus", () => go("map")]);
       out.push(["Settings", "Look, alerts, sync", () => go("settings")], ["Notes", "What you kept in class", () => go("notes")], ["Plan a leave", "What days away cost", () => go("leave")]);
-      if (s) for (const r of s.attendance) out.push([r.courseName, `${Rules.isLab(r.classType) ? "Lab" : "Theory"} · ${Rules.shown(r)}`, () => go("klass", { key: Rules.key(r) })]);
+      if (s) {
+        const courses = new Map([...s.timetable, ...s.attendance, ...s.marks].map((c) => [c.courseCode, c.courseName]));
+        for (const [code, name] of courses) out.push([name, code + " · Course", () => go("overview", { code })]);
+        for (const f of currentFriends()) out.push([f.name, "Friends", () => go("friends", { friend: f.id })]);
+        for (const name of new Set(s.timetable.map((c) => c.faculty).filter(Boolean)))
+          out.push([name, "Faculty", () => go("academics", { tab: 5, faculty: name })]);
+        const rooms = [...s.timetable, ...s.exams].map((c) => c.venue).concat(s.faculty.map((f) => f.cabin));
+        if (here().map) for (const find of new Set(rooms.filter(Boolean)))
+          out.push([find, "Room · " + norm(find), () => go("map", { find })]);
+      }
       for (const p of Points.all()) out.push([p.text, `Kept · ${Points.courseLabel(p.course)}`, () => go("klass", { code: p.course })]);
       return out;
     };

@@ -310,6 +310,8 @@ private fun RouteHost(route: Route) = when (route) {
     Route.CourseNames -> CourseNamesScreen(route)
     Route.Corrections -> CorrectionsScreen(route)
     Route.ExamBoard -> ExamBoardScreen(route)
+    is Route.Overview -> CourseOverview(route)
+    is Route.FriendWeek -> FriendsScreen(route)
     is Route.FreeGap -> FriendsScreen(route)
     Route.Friends -> FriendsScreen(route)
     Route.Planner -> PlannerScreen(route)

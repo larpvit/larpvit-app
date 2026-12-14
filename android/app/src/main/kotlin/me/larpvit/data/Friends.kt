@@ -14,7 +14,9 @@ data class SharedClass(val slot: String, val block: String)
  * A friend's week, from the code they showed or sent you. Only slots and blocks travel: no
  * registration number, courses or faculty. Kept encrypted on this phone, nowhere else.
  */
-data class Friend(val id: Long, val name: String, val classes: List<SharedClass>)
+data class Friend(val id: Long, val name: String, val classes: List<SharedClass>,
+    val groups: Set<String> = emptySet(), val updated: Long = 0, val plan: Boolean = false,
+)
 
 /**
  * The code a week travels as, in a QR code or a message:
@@ -80,12 +82,40 @@ fun teachingDays(people: Collection<List<SharedClass>>): List<Int> =
     ((1..5) + people.flatten().flatMap { c -> SlotTimes.meetings(c.slot).map { it.day } }).filter { it in 1..6 }.distinct().sorted()
 
 internal fun friendsToJson(list: List<Friend>): String = JSONArray(list.map { f ->
-    JSONObject().put("id", f.id).put("name", f.name).put("week", WeekCode.encode(f.name, f.classes))
+    JSONObject().put("groups", JSONArray(f.groups)).put("updated", f.updated).put("plan", f.plan).put("id", f.id).put("name", f.name).put("week", WeekCode.encode(f.name, f.classes))
 }).toString()
 
 internal fun friendsFromJson(text: String?): List<Friend> = runCatching {
     val a = JSONArray(text ?: return emptyList())
     List(a.length()) { a.getJSONObject(it) }.mapNotNull { o ->
-        WeekCode.decode(o.getString("week"))?.let { (_, classes) -> Friend(o.getLong("id"), o.getString("name"), classes) }
+        WeekCode.decode(o.getString("week"))?.let { (_, classes) -> Friend(o.getLong("id"), o.getString("name"), classes,
+            o.optJSONArray("groups")?.let { a -> List(a.length()) { a.getString(it) }.toSet() }.orEmpty(),
+            o.optLong("updated"), o.optBoolean("plan", o.getString("name").endsWith(" · plan"))) }
     }
 }.getOrDefault(emptyList())
+
+/** Actual overlaps, including multiple separate breaks for the same person. */
+data class BreakMatch(val friend: Friend, val windows: List<FreeWindow>, val next: String?)
+
+fun breakMatches(friends: List<Friend>, day: Int, start: Int, end: Int): List<BreakMatch> =
+    friends.filter { !it.plan && it.classes.isNotEmpty() }.mapNotNull { f ->
+        val windows = freeTogether(mapOf(f.name to f.classes), day).mapNotNull {
+            it.copy(start = maxOf(start, it.start), end = minOf(end, it.end)).takeIf { w -> w.end - w.start >= 30 }
+        }
+        if (windows.isEmpty()) null else BreakMatch(f, windows, f.classes.flatMap { c ->
+            SlotTimes.meetings(c.slot).filter { it.day == day && it.start >= windows.first().end }.map { it.start to c.block }
+        }.minByOrNull { it.first }?.second)
+    }.sortedByDescending { m -> m.windows.maxOf { it.end - it.start } }
+
+data class SharedBreak(val date: java.time.LocalDate, val start: Int, val end: Int, val members: List<Friend>)
+
+/** Every maximal common interval starts at our gap boundary or somebody's class end. */
+fun sharedBreaks(date: java.time.LocalDate, matches: List<BreakMatch>): List<SharedBreak> {
+    val spans = matches.flatMap { m -> m.windows.map { m.friend to it } }
+    return spans.map { it.second.start }.distinct().flatMap { start ->
+        val active = spans.filter { it.second.start <= start && it.second.end >= start + 30 }
+        active.map { it.second.end }.distinct().map { end ->
+            SharedBreak(date, start, end, active.filter { it.second.end >= end }.map { it.first })
+        }
+    }.groupBy { it.members.map(Friend::id) }.values.map { choices -> choices.maxBy { it.end - it.start } }
+}

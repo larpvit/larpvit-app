@@ -17,12 +17,15 @@
 
 <br><br>
 
-<img src="docs/screenshots/today.png" alt="Today" width="15.5%">
-<img src="docs/screenshots/attendance.png" alt="Attendance" width="15.5%">
-<img src="docs/screenshots/week.png" alt="Week" width="15.5%">
-<img src="docs/screenshots/month.png" alt="Month" width="15.5%">
-<img src="docs/screenshots/map.png" alt="Campus map" width="15.5%">
-<img src="docs/screenshots/campus.png" alt="Campus" width="15.5%">
+<img src="docs/screenshots/today.png" alt="Today with attendance and next class" width="23.5%">
+<img src="docs/screenshots/attendance.png" alt="Attendance and course overview shortcut" width="23.5%">
+<img src="docs/screenshots/week.png" alt="Week with shared break counts" width="23.5%">
+<img src="docs/screenshots/month.png" alt="December academic calendar" width="23.5%">
+<br>
+<img src="docs/screenshots/friends.png" alt="Free time for a selected group of friends" width="23.5%">
+<img src="docs/screenshots/campus.png" alt="Campus services and next class" width="23.5%">
+<img src="docs/screenshots/map.png" alt="3D campus map focused on Silver Jubilee Tower" width="23.5%">
+<img src="docs/screenshots/indoor.png" alt="Indoor directions to SJT 210" width="23.5%">
 
 </div>
 
@@ -44,19 +47,19 @@
 03 ─ STUDY ──────────────────────────────────────────────────────────
 ```
 
-**Marks, grades, CGPA and notes.** Embedded courses get one grade for theory and lab. Keep a one-line point in any class (a reminder, a photo or a file), all gathered in a Notes library you can share as a PDF.
+**Marks, grades, CGPA and notes.** Open a course for its classes, tasks, materials and marks. Plan revision around exams and reschedule missed sessions. Embedded courses get one grade for theory and lab. Keep a one-line point in any class (a reminder, a photo or a file), all gathered in a Notes library you can share as a PDF.
 
 ```
 04 ─ WEEK ───────────────────────────────────────────────────────────
 ```
 
-**Day, grid or month.** Tap a day for its classes and the points you kept. Skip mode shows what missing a day does to each course before you miss it. Free time with friends by QR code, and FFCS for next semester.
+**Day, grid or month.** Tap a day for its classes and the points you kept. Skip mode shows what missing a day does to each course before you miss it. Swap weeks by QR code, save groups and see who’s free during a break. Plan next semester with FFCS.
 
 ```
 05 ─ CAMPUS ─────────────────────────────────────────────────────────
 ```
 
-**A map you'd actually look at.** Every block in 2.5D, lit windows at night, halftone shade and trees, and a walk to your next room. The mess menu with each meal's hours, hostel requests, circulars, clubs and faculty. Vellore, Chennai, VIT-AP or Bhopal: pick yours at sign-in. Chennai gets its own slot times, laundry days, Moodle deadlines and the library's catalogue; every campus gets its emergency numbers.
+**A map you'd actually look at.** Explore the Vellore campus in 3D, walk or cycle to your next block, then open the indoor plan for PRP, SJT or TT on Android. The mess menu with each meal's hours, hostel requests, circulars, clubs and faculty. Vellore, Chennai, VIT-AP or Bhopal: pick yours at sign-in. Chennai gets its own slot times, laundry days, Moodle deadlines and the library's catalogue; every campus gets its emergency numbers.
 
 ```
 06 ─ YOURS ──────────────────────────────────────────────────────────
