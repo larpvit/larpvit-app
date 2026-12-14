@@ -1,7 +1,5 @@
 package me.larpvit.ui
 
-import androidx.compose.runtime.setValue
-
 import me.larpvit.ui.map.showOnMap
 import me.larpvit.data.hint
 import me.larpvit.data.remainingFor
@@ -49,7 +47,6 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import me.larpvit.data.ClassSlot
 import me.larpvit.data.HomeBlock
 import me.larpvit.data.Look
 import me.larpvit.data.Snapshot
@@ -99,7 +96,7 @@ private val Day = DateTimeFormatter.ofPattern("EEE d MMM", Locale.ENGLISH)
 
 /**
  * Today, the Riso grid: your picture with the overall figure on it and the one course at
- * risk beside it; the courses as chips; now, due and the next exam; the class after; and
+ * risk beside it; the courses as chips; now, due and the next exam; and
  * four pinned shortcuts. Hold anything to edit Home.
  */
 @Composable
@@ -131,22 +128,6 @@ internal fun TodayScreen(state: UiState, snapshot: Snapshot) {
         val risk = if (exempt) null else rows.filter { it.atRisk }.minByOrNull { it.percent }
         val plan = remember(snapshot, now) { planFor(weekOf(snapshot), now, snapshot.calendar) }
 
-        if (snapshot.changes.isNotEmpty()) {
-            var expanded by androidx.compose.runtime.saveable.rememberSaveable(snapshot.changes) { androidx.compose.runtime.mutableStateOf(false) }
-            LinkRow("Latest changes", if (expanded) "Hide" else snapshot.changes.size.toString()) { expanded = !expanded }
-            if (expanded) snapshot.changes.forEach { Words(it, size = 15.sp) }
-        }
-        if (look.breakHints) {
-            val minute = now.hour * 60 + now.minute
-            plan.today.zipWithNext().firstOrNull { (a, b) -> minute >= a.meeting.end && b.meeting.start - minute >= 30 }?.let { (a, b) ->
-                val count = me.larpvit.data.breakMatches(state.friends, a.meeting.day, minute, b.meeting.start).size
-                LinkRow("Free until ${me.larpvit.data.clock(b.meeting.start)}", "$count friends free") {
-                    nav.go(Route.FreeGap(today.toEpochDay(), minute, b.meeting.start))
-                }
-                val due = snapshot.assignments.flatMap { it.items }.count { !it.hasSubmission && it.dueDay() in listOf(today, today.plusDays(1)) }
-                if (due > 0) LinkRow("Due by tomorrow", due.toString()) { repo.academicsFocus.value = StudyTab.Tasks; nav.tab(Tab.Study) }
-            }
-        }
         var first = true
         look.blocks.forEach { block ->
             when (block) {
@@ -162,13 +143,23 @@ internal fun TodayScreen(state: UiState, snapshot: Snapshot) {
                     Spacer(Modifier.height(if (first) 14.dp else 10.dp))
                     DayTiles(snapshot, plan, today, accentNow = risk == null || HomeBlock.Attendance.id in look.hidden, hold = hold)
                 }
-                HomeBlock.Next -> NextRow(plan, today, hold)
                 HomeBlock.Pinned -> {
                     Spacer(Modifier.height(16.dp))
                     PinnedRow(look, hold)
                 }
             }
             first = false
+        }
+        if (look.breakHints) {
+            val minute = now.hour * 60 + now.minute
+            plan.today.zipWithNext().firstOrNull { (a, b) -> minute >= a.meeting.end && b.meeting.start - minute >= 30 }?.let { (a, b) ->
+                val count = me.larpvit.data.breakMatches(state.friends, a.meeting.day, minute, b.meeting.start).size
+                LinkRow("Free until ${me.larpvit.data.clock(b.meeting.start)}", "$count friends free") {
+                    nav.go(Route.FreeGap(today.toEpochDay(), minute, b.meeting.start))
+                }
+                val due = snapshot.assignments.flatMap { it.items }.count { !it.hasSubmission && it.dueDay() in listOf(today, today.plusDays(1)) }
+                if (due > 0) LinkRow("Due by tomorrow", due.toString()) { repo.academicsFocus.value = StudyTab.Tasks; nav.tab(Tab.Study) }
+            }
         }
     }
 }
@@ -349,29 +340,6 @@ private fun DayTiles(snapshot: Snapshot, plan: me.larpvit.data.TodayPlan, today:
                 Spacer(Modifier.height(4.dp))
                 Mono(exam?.let { "To ${it.first.type.ifBlank { "exam" }}" } ?: "No exams")
             }
-        }
-    }
-}
-
-/** The class after the one in the tile, in one line. */
-@Composable
-private fun NextRow(plan: me.larpvit.data.TodayPlan, today: LocalDate, hold: () -> Unit) {
-    val nav = LocalNav.current
-    val inks = LocalInks.current
-    // The tile shows what's on, or else the next class; this row shows the one after that, today.
-    val shown = plan.now ?: plan.next.takeIf { plan.nextInDays == 0 }
-    val after: ClassSlot = plan.today.firstOrNull { shown != null && it.meeting.start > shown.meeting.start } ?: return
-    Spacer(Modifier.height(8.dp))
-    Tile(
-        Modifier.fillMaxWidth(),
-        onClick = { nav.go(Route.ClassPage(after.course.courseCode, today.toString(), after.meeting.start)) },
-        onLongClick = hold,
-        description = "Then at ${clock(after.meeting.start)}: ${after.course.courseName} in ${after.course.venue}.",
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Mono("Next", color = inks.a)
-            Words("${clock(after.meeting.start)} ${after.course.courseName}", Modifier.weight(1f), size = 14.sp, medium = true, maxLines = 1)
-            Mono(after.course.venue)
         }
     }
 }

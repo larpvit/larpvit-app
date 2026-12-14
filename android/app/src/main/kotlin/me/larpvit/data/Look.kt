@@ -11,7 +11,6 @@ enum class HomeBlock(val id: String, val title: String) {
     Attendance("attendance", "Picture and attendance"),
     Courses("courses", "Courses"),
     Tiles("tiles", "Now, due, exams"),
-    Next("next", "Next class"),
     Pinned("pinned", "Pinned"),
     ;
 
@@ -76,10 +75,10 @@ data class Look(
         fun fromJson(s: String?): Look {
             val saved = s?.let { runCatching { LookJson.decodeFromString(serializer(), it) }.getOrNull() } ?: return Look()
             // 0.7.0 split the class and deadline tiles and moved the class above attendance.
-            if ("deadlines" !in saved.home) return saved
             val splitDefault = listOf("tiles", "attendance", "courses", "deadlines", "next", "pinned")
-            val order = if (saved.home == splitDefault) Look().home else saved.home - "deadlines"
-            return saved.copy(home = order, hidden = saved.hidden - "deadlines")
+            val retired = setOf("deadlines", "next")
+            val order = if (saved.home == splitDefault) Look().home else saved.home - retired
+            return saved.copy(home = order, hidden = saved.hidden - retired)
         }
     }
 }

@@ -187,6 +187,11 @@ private fun SyncSettings() {
                 }
             }
         }
+        if (snapshot != null && snapshot.changes.isNotEmpty()) {
+            var expanded by rememberSaveable { mutableStateOf(false) }
+            LinkRow("Latest changes", if (expanded) "Hide" else snapshot.changes.size.toString()) { expanded = !expanded }
+            if (expanded) snapshot.changes.forEach { InkText(it, style = RisoType.small) }
+        }
         Hairline()
         ToggleRow(
             "Sync in the background",

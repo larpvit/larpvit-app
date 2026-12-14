@@ -54,11 +54,9 @@ internal fun SubjectLeave.selector(snapshot: Snapshot, now: LocalDateTime): (Loc
         r.courseName + if (isLabType(r.classType)) " · Lab" else " · Theory"
     }
     InkButton(row?.let(label) ?: "All subjects", { choosing = true }, fillWidth = true, quiet = true)
-    InkText(when {
-        row == null -> "Choose a subject for exceptions. Changing a whole day resets its exceptions."
-        meetings.isEmpty() -> "No timetable slots for this subject."
-        else -> "Tap a class day to skip it. Tap a highlighted day to attend instead."
-    }, style = RisoType.small)
+    if (row != null && meetings.isEmpty()) {
+        InkText("No timetable slots for this subject.", style = RisoType.small)
+    }
     if (choosing) PaperSheet({ choosing = false }) {
         Column(Modifier.verticalScroll(rememberScrollState())) {
             GroupLabel("Plan leave for")

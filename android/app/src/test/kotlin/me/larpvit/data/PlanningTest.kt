@@ -27,11 +27,18 @@ class PlanningTest {
     @Test
     fun compactHomeRestoresTheDefaultAndKeepsCustomOrder() {
         val split = Look.fromJson("""{"home":["tiles","attendance","courses","deadlines","next","pinned"]}""")
-        org.junit.Assert.assertEquals(listOf("attendance", "courses", "tiles", "next", "pinned"), split.home)
+        org.junit.Assert.assertEquals(listOf("attendance", "courses", "tiles", "pinned"), split.home)
         val custom = Look.fromJson("""{"home":["attendance","pinned","tiles","deadlines","courses","next"],"hidden":["tiles","deadlines"]}""")
-        org.junit.Assert.assertEquals(listOf("attendance", "pinned", "tiles", "courses", "next"), custom.home)
+        org.junit.Assert.assertEquals(listOf("attendance", "pinned", "tiles", "courses"), custom.home)
         org.junit.Assert.assertEquals(setOf("tiles"), custom.hidden)
         org.junit.Assert.assertEquals(custom, Look.fromJson(custom.toJson()))
+    }
+
+    @Test
+    fun oldHomeDropsTheSecondClassWithoutReorderingPins() {
+        val look = Look.fromJson("""{"home":["attendance","courses","tiles","next","pinned"],"hidden":["next"]}""")
+        assertEquals(listOf("attendance", "courses", "tiles", "pinned"), look.blocks.map { it.id })
+        assertEquals(Look(), look)
     }
 
     @Test

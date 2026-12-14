@@ -2,6 +2,11 @@
 
 Downloads are on the [releases page](https://github.com/larpvit/larpvit-app/releases). larpVIT updates itself after the first install.
 
+## 0.10.1 — 2026-12-14
+
+- **Today on Android** gives Pinned more room. The main class tile stays, the extra upcoming class row is gone, and optional break hints appear below Pinned. Find Latest changes in Settings → Sync.
+- **Month and the leave planner on Android** show the subject picker without the extra instructions underneath.
+
 ## 0.10.0 — 2026-12-14
 
 - **Friends** shows who shares at least 30 minutes of a break. Compare a saved group over the next seven days, see partial overlaps when everyone is busy at different times, and find a meeting block on the Vellore map. Manage names, updated weeks and groups separately.
