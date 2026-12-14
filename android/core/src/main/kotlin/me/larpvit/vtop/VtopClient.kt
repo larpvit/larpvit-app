@@ -148,9 +148,14 @@ class VtopClient(
                     pendingOtp = Parsers.csrfOf(org.jsoup.Jsoup.parse(html)) ?: page.csrf
                     throw LoginOtpRequired()
                 }
-                Parsers.LoginOutcome.WrongCaptcha, Parsers.LoginOutcome.Unknown -> {
+                Parsers.LoginOutcome.WrongCaptcha -> {
                     // VTOP re-renders the login page on a wrong captcha; reuse it if it parses.
                     page = runCatching { Parsers.loginPage(html) }.getOrElse { newPage() }
+                }
+                Parsers.LoginOutcome.Unknown -> {
+                    // Unrecognised could be a locked or expired account page. Retrying
+                    // would resend the password, so stop instead of risking a lockout.
+                    throw UnexpectedPage("VTOP returned an unrecognised login response, so sign-in stopped instead of retrying the password.")
                 }
             }
         }
