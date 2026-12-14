@@ -509,17 +509,19 @@ const WeekCode = {
   decode(text) {
     const at = text.indexOf(WeekCode.PREFIX);
     if (at < 0) return null;
-    const body = text.slice(at + WeekCode.PREFIX.length).trim().split(/[ \n]/)[0];
+    // A real week is well under this; the cap stops a pasted wall of text from
+    // becoming thousands of stored classes that every screen then walks.
+    const body = text.slice(at + WeekCode.PREFIX.length).trim().split(/[ \n]/)[0].slice(0, 4096);
     const colon = body.indexOf(":");
     let name = "";
     try {
-      name = decodeURIComponent((colon >= 0 ? body.slice(0, colon) : body).replace(/\+/g, " ")).trim();
+      name = decodeURIComponent((colon >= 0 ? body.slice(0, colon) : body).replace(/\+/g, " ")).trim().slice(0, 30);
     } catch { /* a bad name still leaves the classes */ }
-    const classes = (colon >= 0 ? body.slice(colon + 1) : "").split(",").map((c) => {
+    const classes = (colon >= 0 ? body.slice(colon + 1) : "").split(",").slice(0, 200).map((c) => {
       const [slot, block] = c.split("@");
       const s = (slot || "").trim().toUpperCase();
-      return s && /^[A-Z0-9+]+$/.test(s) ? { slot: s, block: (block || "").trim().toUpperCase().slice(0, 8) } : null;
-    }).filter(Boolean);
+      return s && s.length <= 24 && /^[A-Z0-9+]+$/.test(s) ? { slot: s, block: (block || "").trim().toUpperCase().slice(0, 8) } : null;
+    }).filter(Boolean).filter((c, i, all) => all.findIndex((x) => x.slot === c.slot && x.block === c.block) === i);
     return !name && !classes.length ? null : { name: name || "Friend", classes };
   },
 };
