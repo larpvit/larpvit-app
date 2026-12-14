@@ -34,6 +34,24 @@ class ParsersTest {
     }
 
     @Test
+    fun attendanceVariants() {
+        for (prefix in listOf("VL", "CH")) {
+            val page = html("attendance.html").replace("VL202627", prefix + "202627")
+            val rows = Parsers.attendance(page)
+            val spaced = page.replace("','", "' ,  '").replace("Display('", "Display( '").replace("');", "' );")
+            assertEquals(rows, Parsers.attendance(spaced))
+            val other = page.replace("AttendanceDetailDataTable", "other")
+            assertTrue(Parsers.attendance("<div id='getStudentDetails'>" + other.replace("Attended", "X").replace("callStudentAttendanceDetailDisplay", "unknown") + "</div>").isEmpty())
+            val wrapped = "<div id='getStudentDetails'><table><tr><td>Profile</td></tr></table>$other</div>"
+            assertEquals(rows, Parsers.attendance(wrapped))
+            val id = prefix + "2026270100303"
+            val noLink = Parsers.attendance(page.replace("<td>A1+TA1", "<td>$id - A1+TA1")).last()
+            assertEquals(id, noLink.classId)
+            assertFalse(noLink.detail.usable)
+        }
+    }
+
+    @Test
     fun attendanceRows() {
         val rows = Parsers.attendance(html("attendance.html"))
         assertEquals(3, rows.size)

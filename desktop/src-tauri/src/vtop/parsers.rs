@@ -152,8 +152,14 @@ pub fn semesters(html: &str) -> Vec<Semester> {
 
 pub fn attendance(html: &str) -> Vec<AttendanceRow> {
     let d = parse(html);
-    let Some(t) = dfirst(&d, "#AttendanceDetailDataTable") else { return vec![] };
-    let call = re(r"callStudentAttendanceDetailDisplay\('([^']*)','([^']*)','([^']*)','([^']*)'\)");
+    let call = re(r"callStudentAttendanceDetailDisplay\s*\(\s*'([^']*)'\s*,\s*'([^']*)'\s*,\s*'([^']*)'\s*,\s*'([^']*)'\s*\)");
+    let Some(t) = dfirst(&d, "#AttendanceDetailDataTable").or_else(|| {
+        dall(&d, "#getStudentDetails table").into_iter().find(|t| {
+            let headers = all(*t, "thead, th").into_iter().map(text).collect::<Vec<_>>().join(" ").to_lowercase();
+            (headers.contains("attended") && headers.contains("total"))
+                || all(*t, "a[onclick]").into_iter().any(|a| call.is_match(attr(a, "onclick")))
+        })
+    }) else { return vec![] };
     let digits = re(r"\d+");
     all(t, "tbody tr")
         .into_iter()
@@ -178,7 +184,14 @@ pub fn attendance(html: &str) -> Vec<AttendanceRow> {
                 attended: text(c[5]).parse().unwrap_or(0),
                 total: text(c[6]).parse().unwrap_or(0),
                 vtop_percent: digits.find(&pct).and_then(|x| x.as_str().parse().ok()),
-                class_id: normalize_class_id(m.as_ref().map(|m| &m[3]).unwrap_or("")),
+                class_id: {
+                    let id = normalize_class_id(&g(3));
+                    if id.is_empty() {
+                        normalize_class_id(text(c[3]).split(" - ").next().unwrap_or_default())
+                    } else {
+                        id
+                    }
+                },
                 detail: DetailKey { semester_id: g(1), reg_no: g(2), course_id: g(3), course_type: g(4).to_uppercase() },
             })
         })

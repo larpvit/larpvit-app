@@ -140,3 +140,22 @@ fn chennai_timetable_retains_approved_courses() {
     assert_eq!(p::normalize_class_id(" ch 2026270100101 "), "CH2026270100101");
     assert_eq!(p::normalize_class_id("CH12"), "");
 }
+
+#[test]
+fn attendance_variants() {
+    for prefix in ["VL", "CH"] {
+        let page = fixture("attendance.html").replace("VL202627", &format!("{prefix}202627"));
+        let rows = run("attendance", &page);
+        let spaced = page.replace("','", "' ,  '").replace("Display('", "Display( '").replace("');", "' );");
+        assert_eq!(run("attendance", &spaced), rows);
+        let other = page.replace("AttendanceDetailDataTable", "other");
+        let unrelated = other.replace("Attended", "X").replace("callStudentAttendanceDetailDisplay", "unknown");
+        assert!(p::attendance(&format!("<div id='getStudentDetails'>{unrelated}</div>")).is_empty());
+        let wrapped = format!("<div id='getStudentDetails'><table><tr><td>Profile</td></tr></table>{other}</div>");
+        assert_eq!(run("attendance", &wrapped), rows);
+        let id = format!("{prefix}2026270100303");
+        let no_link = p::attendance(&page.replace("<td>A1+TA1", &format!("<td>{id} - A1+TA1")));
+        assert_eq!(no_link[2].class_id, id);
+        assert!(no_link[2].detail.course_id.is_empty());
+    }
+}

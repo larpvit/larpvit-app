@@ -90,11 +90,17 @@ object Parsers {
     }
 
     private val detailCall =
-        Regex("""callStudentAttendanceDetailDisplay\('([^']*)','([^']*)','([^']*)','([^']*)'\)""")
+        Regex("""callStudentAttendanceDetailDisplay\s*\(\s*'([^']*)'\s*,\s*'([^']*)'\s*,\s*'([^']*)'\s*,\s*'([^']*)'\s*\)""")
 
     /** `#AttendanceDetailDataTable`: cols [_, _, "code - name - type", _, _, attended, total, %]. */
     fun attendance(html: String): List<AttendanceRow> {
-        val table = Jsoup.parse(html).selectFirst("#AttendanceDetailDataTable") ?: return emptyList()
+        val doc = Jsoup.parse(html)
+        val table = doc.selectFirst("#AttendanceDetailDataTable")
+            ?: doc.select("#getStudentDetails table").firstOrNull { candidate ->
+                val headers = candidate.select("thead, th").text().lowercase()
+                ("attended" in headers && "total" in headers) ||
+                    candidate.select("a[onclick]").any { detailCall.containsMatchIn(it.attr("onclick")) }
+            } ?: return emptyList()
         return table.select("tbody tr").mapNotNull { tr ->
             if (tr.selectFirst("td.dataTables_empty") != null) return@mapNotNull null
             val cells = tr.select("td")
@@ -112,7 +118,9 @@ object Parsers {
                 attended = clean(cells[5].text()).toIntOrNull() ?: 0,
                 total = clean(cells[6].text()).toIntOrNull() ?: 0,
                 vtopPercent = Regex("""\d+""").find(pctText)?.value?.toIntOrNull(),
-                classId = normalizeClassId(m?.groupValues?.get(3).orEmpty()),
+                classId = normalizeClassId(m?.groupValues?.get(3).orEmpty()).ifEmpty {
+                    normalizeClassId(clean(cells[3].text()).substringBefore(" - "))
+                },
                 detail = m?.groupValues?.let { DetailKey(it[1].trim(), it[2].trim(), it[3].trim(), it[4].trim().uppercase()) } ?: DetailKey(),
             )
         }
