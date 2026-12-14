@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Report a security vulnerability privately
+    url: https://github.com/larpvit/larpvit-app/security/advisories/new
+    about: Share security concerns directly with maintainers.
+  - name: Correct the Chennai campus map
+    url: https://larpvit-map.sirmedrid.workers.dev/
+    about: Report a missing place, incorrect name or misplaced pin.
