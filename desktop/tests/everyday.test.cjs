@@ -1,6 +1,6 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { redistributeSkipped, rankedBreaks, scheduleChanges, revisionOptions, revisionAgenda, remainingFor, Dates } = require("../ui/logic.js");
+const { stopWhenRemoved, redistributeSkipped, rankedBreaks, scheduleChanges, revisionOptions, revisionAgenda, remainingFor, Dates } = require("../ui/logic.js");
 const now = new Date(2026, 11, 14, 8, 0);
 const day = (n) => Dates.addDays(now, n);
 
@@ -67,4 +67,29 @@ test("today stays anchored and skipped blocks get distinct later times", () => {
   assert.equal(Object.keys(moves).length, 2);
   assert.ok(moves[blocks[0].id].move.start >= 665);
   assert.equal(Object.keys(redistributeSkipped(blocks, later, exams, () => [{ start: 0, end: 1440 }])).length, 0);
+});
+
+test("stopWhenRemoved stops once the element leaves the document", () => {
+  let callback, disconnected = false;
+  global.MutationObserver = class {
+    constructor(cb) { callback = cb; }
+    observe() {}
+    disconnect() { disconnected = true; }
+  };
+  global.document = { documentElement: {} };
+  try {
+    const el = { isConnected: true };
+    let stops = 0;
+    const cancel = stopWhenRemoved(el, () => stops++);
+    callback();
+    assert.equal(stops, 0);
+    el.isConnected = false;
+    callback();
+    assert.equal(stops, 1);
+    assert.equal(disconnected, true);
+    cancel();
+  } finally {
+    delete global.MutationObserver;
+    delete global.document;
+  }
 });
