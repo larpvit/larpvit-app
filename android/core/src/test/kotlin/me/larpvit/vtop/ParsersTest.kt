@@ -106,6 +106,16 @@ class ParsersTest {
         val content = """<input type="hidden" id="authorizedIDX" value="REGNO"><input name="_csrf" value="c1">"""
         assertEquals(Parsers.LoginOutcome.WrongCaptcha, Parsers.loginOutcome(wrongCaptcha, "https://h/vtop/login"))
         assertEquals(Parsers.LoginOutcome.BadCredentials, Parsers.loginOutcome(badCreds, "https://h/vtop/login"))
+        // The login page always carries a captcha label, so a rejected password on a
+        // page that mentions captcha must not be classified as a wrong captcha.
+        val badCredsWithCaptchaLabel =
+            """<div class="alert alert-danger">Invalid User Id / Password</div><label>Captcha</label>"""
+        assertEquals(
+            Parsers.LoginOutcome.BadCredentials,
+            Parsers.loginOutcome(badCredsWithCaptchaLabel, "https://h/vtop/login"),
+        )
+        val locked = """<div class="alert alert-danger">Your account is locked. Contact the admin.</div>"""
+        assertEquals(Parsers.LoginOutcome.Unknown, Parsers.loginOutcome(locked, "https://h/vtop/login"))
         assertEquals(Parsers.LoginOutcome.Success, Parsers.loginOutcome(content, "https://h/vtop/content"))
         assertEquals(VtopSession("c1", "REGNO"), Parsers.session(content))
         assertNull(Parsers.session("<p>nothing</p>"))
