@@ -73,6 +73,7 @@ class LoginFlowTest {
                         when (script.removeFirst()) {
                             "captcha" -> page(loginPage("Invalid Captcha"))
                             "creds" -> page(loginPage("Invalid User Id / Password"))
+                            "locked" -> page(loginPage("Your account is locked. Contact the admin."))
                             else -> {
                                 validSession = "s${loginPosts}"
                                 MockResponse().setResponseCode(302)
@@ -139,6 +140,17 @@ class LoginFlowTest {
             client().login("REGNO", "wrong")
             fail("expected BadCredentials")
         } catch (_: BadCredentials) {
+        }
+        assertEquals(1, loginPosts)
+    }
+
+    @Test
+    fun unrecognisedLoginResponseStopsAtOnce() {
+        script = ArrayDeque(listOf("locked", "ok"))
+        try {
+            client().login("REGNO", "pw")
+            fail("expected UnexpectedPage")
+        } catch (_: UnexpectedPage) {
         }
         assertEquals(1, loginPosts)
     }
