@@ -21,6 +21,16 @@ fn main() {
         std::fs::copy(assets.join(from), data.join(to)).unwrap();
         println!("cargo:rerun-if-changed={}", assets.join(from).display());
     }
+    let chennai = data.join("chennai");
+    std::fs::create_dir_all(&chennai).unwrap();
+    for file in ["campus.json", "geo.json", "structures.bin"] {
+        let from = assets.join("campus-chennai").join(file);
+        println!("cargo:rerun-if-changed={}", from.display());
+        std::fs::copy(from, chennai.join(file)).unwrap();
+    }
+    let scenery = assets.join("campus-map/scenery.bin");
+    println!("cargo:rerun-if-changed={}", scenery.display());
+    std::fs::copy(scenery, data.join("scenery.bin")).unwrap();
     let menu = assets.join("campus-map/just-bake/index.html");
     println!("cargo:rerun-if-changed={}", menu.display());
     let dest = data.join("just-bake");

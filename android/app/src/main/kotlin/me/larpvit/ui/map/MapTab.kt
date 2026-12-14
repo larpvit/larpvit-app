@@ -6,6 +6,8 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.ui.platform.LocalView
 import me.larpvit.map.Progress
 import me.larpvit.map.Guide
+import me.larpvit.ui.openResource
+import me.larpvit.vtop.Campus
 import android.Manifest
 import android.annotation.SuppressLint
 import androidx.core.location.LocationManagerCompat
@@ -213,32 +215,32 @@ private sealed interface Pick {
  * from where you are. Your next class is a tap away.
  */
 @Composable
-internal fun MapTab(snapshot: Snapshot, onBack: (() -> Unit)? = null) {
+internal fun MapTab(snapshot: Snapshot, campus: Campus = LocalRepo.current.state.value.campus, onBack: (() -> Unit)? = null) {
     val repo = LocalRepo.current
-    val campus = repo.state.value.campus
     // Nothing links here on a campus with no map; a stray route just goes back.
     if (!campus.hasMap) {
         LaunchedEffect(Unit) { onBack?.invoke() }
         return
     }
-    val st by repo.maps.state.collectAsState()
-    LaunchedEffect(Unit) { repo.maps.ensure() }
+    val store = if (campus == Campus.Chennai) repo.chennaiMap else repo.maps
+    val st by store.state.collectAsState()
+    LaunchedEffect(store) { store.ensure() }
     val map = st.map
     if (map == null) {
         Column(Modifier.fillMaxSize().padding(Gutter), verticalArrangement = Arrangement.Center) {
             Heading("Campus map", 28.sp)
             Spacer(Modifier.height(14.dp))
-            if (st.error != null) ErrorNote(st.error!!) { repo.maps.ensure() } else LoadingPlate(lines = 4)
+            if (st.error != null) ErrorNote(st.error!!) { store.ensure() } else LoadingPlate(lines = 4)
         }
         return
     }
     val scene = remember(map) { sceneFor(map) }
-    MapScreen(scene, snapshot, onBack)
+    androidx.compose.runtime.key(campus, st.version) { MapScreen(scene, snapshot, onBack, st, store::checkForUpdates) }
 }
 
 @SuppressLint("MissingPermission")
 @Composable
-private fun MapScreen(scene: Scene, snapshot: Snapshot, onBack: (() -> Unit)?) {
+private fun MapScreen(scene: Scene, snapshot: Snapshot, onBack: (() -> Unit)?, data: me.larpvit.data.MapStore.State, update: () -> Unit) {
     val repo = LocalRepo.current
     val context = LocalContext.current
     val inks = LocalInks.current
@@ -246,6 +248,7 @@ private fun MapScreen(scene: Scene, snapshot: Snapshot, onBack: (() -> Unit)?) {
     val motion = rememberMotionEnabled()
     val haptics = rememberHaptics()
     val scope = rememberCoroutineScope()
+    val chennai = scene.map.meta.name == "VIT Chennai"
     val painter = remember(scene, inks, density) { MapPainter(context, scene, inks, density) }
     // The campus itself is on the GPU ([MapGlView]): its triangles are built once, off the main
     // thread, and every frame after only moves the camera. Pins, labels and you are drawn over it.
@@ -254,15 +257,16 @@ private fun MapScreen(scene: Scene, snapshot: Snapshot, onBack: (() -> Unit)?) {
     val mesh by produceState<MapMesh?>(null, scene, density, useGl) {
         if (useGl) value = withContext(Dispatchers.IO) {
             val models = runCatching {
-                context.assets.open("campus-map/structures.bin").use { CampusModels.read(it, scene.buildings.size) }
+                (data.models?.inputStream() ?: context.assets.open(if (chennai) "campus-chennai/structures.bin" else "campus-map/structures.bin")).use { CampusModels.read(it, scene.buildings.size) }
             }.getOrNull()
-            val scenery = runCatching {
+            val scenery = if (chennai) null else runCatching {
                 context.assets.open("campus-map/scenery.bin").use(Scenery::read)
             }.onFailure { android.util.Log.w("larpVIT", "Scenery unavailable", it) }.getOrNull()
             runCatching { MapMesh(scene, density, models, scenery) }.getOrNull()
         }
     }
 
+    var reportPin by remember { mutableStateOf<Pair<Float, Float>?>(null) }
     var pick by remember { mutableStateOf<Pick?>(null) }
     var route by remember { mutableStateOf<Route?>(null) }
     var mode by rememberSaveable { mutableStateOf(Mode.Walk) }
@@ -270,7 +274,7 @@ private fun MapScreen(scene: Scene, snapshot: Snapshot, onBack: (() -> Unit)?) {
     /** The route starts at the main gate only until a fix comes in. */
     var routeWaiting by remember { mutableStateOf(false) }
     // Layers you keep on, kept on the phone; Messes and PRP on the chip row show just those.
-    val prefs = remember { context.getSharedPreferences("larpvit_map", Context.MODE_PRIVATE) }
+    val prefs = remember { context.getSharedPreferences(if (chennai) "larpvit_map_chennai" else "larpvit_map", Context.MODE_PRIVATE) }
     var layersOn by remember { mutableStateOf(prefs.getStringSet("layers", null)?.toSet() ?: AllLayers.filter { it.on }.map { it.id }.toSet()) }
     val setLayers = { on: Set<String> -> layersOn = on; prefs.edit().putStringSet("layers", on).apply() }
     var solo by rememberSaveable { mutableStateOf<String?>(null) }
@@ -355,7 +359,8 @@ private fun MapScreen(scene: Scene, snapshot: Snapshot, onBack: (() -> Unit)?) {
         // Opens on the teaching blocks, about 650 m across: buildings big enough to read their names.
         val start = remember(scene, w, h) {
             val core = scene.pois.filter { it.poi.cat in setOf("academic", "lecture", "admin") }
-            if (core.isEmpty()) fit else Camera(core.map { it.x }.average().toFloat(), core.map { it.y }.average().toFloat(), max(fit.scale, w / 650f), 0f, 1f)
+            if (chennai && h > w) Camera(-205f, -86f, min(w / 568f, h / 610f), 1.93f, 1f)
+            else if (core.isEmpty()) fit else Camera(core.map { it.x }.average().toFloat(), core.map { it.y }.average().toFloat(), max(fit.scale, w / 650f), 0f, 1f)
         }
         // Where you left it: kept across tabs and screens (and when Android restores the app).
         var camera by rememberSaveable(stateSaver = CameraSaver) { mutableStateOf(start) }
@@ -414,7 +419,7 @@ private fun MapScreen(scene: Scene, snapshot: Snapshot, onBack: (() -> Unit)?) {
             if (p != null) {
                 touched = true
                 haptics.tick()
-                if (zoom) flyTo(p.x, p.y, at = 0.32f)
+                if (zoom) flyTo(p.x, p.y, scale = if (chennai) max(camera.scale, 1.55f * density) else null, at = if (chennai) 0.45f else 0.32f)
             }
         }
 
@@ -622,6 +627,14 @@ private fun MapScreen(scene: Scene, snapshot: Snapshot, onBack: (() -> Unit)?) {
                                 zoom = false,
                             )
                         },
+                        onLongPress = if (!chennai) null else { pos ->
+                            val (x, y) = painter.ground(pos.x, pos.y, glView?.displayedCamera ?: camera.copy(tilt = tiltAnim.value), w, h)
+                            val meta = scene.map.meta
+                            if (scene.lon(x) in meta.west..meta.east && scene.lat(y) in meta.south..meta.north) {
+                                reportPin = x to y
+                                haptics.tick()
+                            }
+                        },
                         onDoubleTap = { pos ->
                             touched = true
                             val (gx, gy) = painter.ground(pos.x, pos.y, camera.copy(tilt = tiltAnim.value), w, h)
@@ -679,16 +692,17 @@ private fun MapScreen(scene: Scene, snapshot: Snapshot, onBack: (() -> Unit)?) {
                 ) {
                     IconGlyph(RisoIcon.Search, inks.muted, Modifier.size(18.dp))
                     Spacer(Modifier.width(8.dp))
-                    Words("SJT 210, Gate 1, a mess…", size = 14.sp, color = inks.muted, maxLines = 1)
+                    Words(if (chennai) "Chennai · AB2, library, hostel…" else "SJT 210, Gate 1, a mess…", size = 14.sp, color = inks.muted, maxLines = 1)
                 }
             }
             Spacer(Modifier.height(4.dp))
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Toggle("Indoor", sheet == "indoor") { sheet = if (sheet == "indoor") null else "indoor"; haptics.tick() }
-                Toggle("Messes", solo == "mess") { solo = if (solo == "mess") null else "mess"; haptics.tick() }
-                Toggle("PRP", solo == "prp") { solo = if (solo == "prp") null else "prp"; haptics.tick() }
-                Toggle("Layers ${layersOn.size}", sheet == "layers") { sheet = if (sheet == "layers") null else "layers"; haptics.tick() }
+                if (!chennai) Toggle("Indoor", sheet == "indoor") { sheet = if (sheet == "indoor") null else "indoor"; haptics.tick() }
+                if (!chennai) Toggle("Messes", solo == "mess") { solo = if (solo == "mess") null else "mess"; haptics.tick() }
+                if (!chennai) Toggle("PRP", solo == "prp") { solo = if (solo == "prp") null else "prp"; haptics.tick() }
+                Toggle(if (chennai) "Layers" else "Layers ${layersOn.size}", sheet == "layers") { sheet = if (sheet == "layers") null else "layers"; haptics.tick() }
                 Toggle("3D", !flat) { flat = !flat; haptics.tick() }
+                if (chennai) Toggle(if (data.checking) "Checking…" else "Check for updates", data.checking) { update() }
             }
         }
 
@@ -732,7 +746,14 @@ private fun MapScreen(scene: Scene, snapshot: Snapshot, onBack: (() -> Unit)?) {
         Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp), contentAlignment = Alignment.BottomCenter) {
             if (pick == null && route == null) {
                 Column {
-                    Legend()
+                    if (chennai) {
+                        Column(Modifier.fillMaxWidth().clip(TileShape).background(inks.surface).border(1.dp, inks.rule, TileShape).padding(12.dp)) {
+                            Words("Chennai preview", size = 16.sp, color = inks.text)
+                            InkText("Hold a spot to report a correction. Directions are still being checked.", style = RisoType.small)
+                            data.message?.let { InkText(it, style = RisoType.small) }
+                            Mono("v${data.version} · © OpenStreetMap contributors · ODbL")
+                        }
+                    } else Legend()
                     Spacer(Modifier.height(6.dp))
                     NextClass(scene, snapshot, onShow = { p -> select(p) }, onWalk = { p -> select(p); routeTo(p) })
                 }
@@ -740,6 +761,7 @@ private fun MapScreen(scene: Scene, snapshot: Snapshot, onBack: (() -> Unit)?) {
             androidx.compose.animation.AnimatedVisibility(pick != null, enter = if (motion) slideInVertically { it / 2 } + fadeIn() else EnterTransition.None, exit = ExitTransition.None) {
                 pick?.let { p ->
                     PickCard(scene, p, route, mode, routeFrom,
+                        onReport = if (chennai) ({ reportPin = p.x to p.y }) else null,
                         onMode = { m -> mode = m; routeTo(p) },
                         onRoute = {
                             if (!located && !wantRouteAfterPermission) {
@@ -764,6 +786,22 @@ private fun MapScreen(scene: Scene, snapshot: Snapshot, onBack: (() -> Unit)?) {
             }
         }
 
+        reportPin?.let { (x, y) ->
+            val lat = "%.6f".format(Locale.US, scene.lat(y))
+            val lon = "%.6f".format(Locale.US, scene.lon(x))
+            androidx.compose.ui.window.Dialog(onDismissRequest = { reportPin = null }) {
+                Column(Modifier.clip(TileShape).background(inks.paper).verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Heading("Report a correction", 22.sp)
+                    Mono("$lat° N · $lon° E")
+                    InkText("Open this pin in your browser to describe the issue or add a photo. Your timetable and live location stay on this device.")
+                    InkButton("Open report form", {
+                        reportPin = null
+                        context.openResource("https://larpvit-map.sirmedrid.workers.dev/#pin=$lat,$lon&v=${data.version}")
+                    }, fillWidth = true, accent = true)
+                    InkButton("Cancel", { reportPin = null }, fillWidth = true, quiet = true)
+                }
+            }
+        }
         if (searching) {
             SearchPanel(scene, me, onClose = { searching = false }) { p ->
                 searching = false
@@ -823,7 +861,7 @@ private fun NextClass(scene: Scene, snapshot: Snapshot, onShow: (Pick) -> Unit, 
     val spot = remember(venue) { Places.resolve(scene.map, venue) }
     val repo = LocalRepo.current
     val nav = me.larpvit.ui.LocalNav.current
-    val indoor = remember(venue) { repo.indoor.find(venue) }
+    val indoor = remember(venue) { if (scene.map.graph == null) null else repo.indoor.find(venue) }
     val inks = LocalInks.current
     val day = when {
         plan.now != null -> "Now"
@@ -843,7 +881,7 @@ private fun NextClass(scene: Scene, snapshot: Snapshot, onShow: (Pick) -> Unit, 
         if (spot != null || indoor != null) {
             Spacer(Modifier.height(10.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (spot != null) InkButton("Walk", { onWalk(venuePick(scene, spot)) }, Modifier.weight(1f), fillWidth = true, accent = true)
+                if (scene.map.graph != null && spot != null) InkButton("Walk", { onWalk(venuePick(scene, spot)) }, Modifier.weight(1f), fillWidth = true, accent = true)
                 if (indoor != null) InkButton("Floor plan", { nav.go(me.larpvit.ui.Route.Floor(indoor.building, indoor.floor, indoor.room)) }, Modifier.weight(1f), fillWidth = true, raised = true)
             }
         }
@@ -982,6 +1020,7 @@ private fun PickCard(
     onClose: () -> Unit,
     onPick: (Pick) -> Unit = {},
     onLocate: Pair<() -> Unit, String>? = null,
+    onReport: (() -> Unit)? = null,
     onStart: () -> Unit = {},
     arrived: Boolean = false,
 ) {
@@ -997,7 +1036,7 @@ private fun PickCard(
     val room = (p as? Pick.Venue)?.spot?.room ?: (p as? Pick.Prp)?.room
     val repo = LocalRepo.current
     // TT, SJT and PRP have plans inside: the room when we know it, else the ground floor.
-    val floorPlan = remember(p) {
+    val floorPlan = if (map.graph == null) null else remember(p) {
         fun norm(x: String) = x.lowercase().filter(Char::isLetterOrDigit)
         val v = p as? Pick.Venue
         val spot = v?.let { repo.indoor.find(it.spot.title) ?: repo.indoor.find(it.spot.building + it.spot.room) }
@@ -1016,7 +1055,7 @@ private fun PickCard(
                     poi?.cat?.let(map::category) ?: (p as? Pick.Block)?.b?.cat?.ifBlank { null }?.let(map::category) ?: prp?.let { "PRP classrooms" } ?: (p as? Pick.Block)?.let { "Building" },
                     (p as? Pick.Venue)?.spot?.floor,
                     poi?.near?.ifBlank { null }?.let { "in $it" } ?: poi?.anchor?.ifBlank { null }?.let { "in $it" },
-                    (p as? Pick.Block)?.b?.levels?.takeIf { it > 0 }?.let { if (it == 1) "1 floor" else "$it floors" },
+                    (p as? Pick.Block)?.b?.let { if (map.graph == null) map.buildings[it.index].levels else it.levels }?.takeIf { it > 0 }?.let { if (it == 1) "1 floor" else "$it floors" },
                 ).joinToString(" · ")
                 if (sub.isNotEmpty()) InkText(sub, style = RisoType.small, maxLines = 2)
             }
@@ -1100,6 +1139,10 @@ private fun PickCard(
                 Spacer(Modifier.height(8.dp))
                 InkButton("Menu", { nav.go(me.larpvit.ui.Route.MessMenu) }, quiet = true)
             }
+        }
+        if (onReport != null) {
+            Spacer(Modifier.height(10.dp))
+            InkButton("Report a correction", onReport, fillWidth = true, quiet = true)
         }
         if (map.graph != null) {
             Spacer(Modifier.height(12.dp))
@@ -1239,7 +1282,7 @@ private fun SearchPanel(scene: Scene, me: Location?, onClose: () -> Unit, onPick
             // A room or a venue first: "327", "G29", "PRP 327", "SJT 401", "TT G04".
             val room = Regex("""^[Gg]?\d{2,4}$""").matches(q)
             val spot = Places.resolve(scene.map, if (room) "PRP$q" else q, codes)
-            if (spot != null && (room || q.any(Char::isDigit))) {
+            if (spot != null && (room || q.any(Char::isDigit)) && (scene.map.graph != null || spot.room.isNotBlank())) {
                 out += Found(spot.title, listOfNotNull(spot.building, spot.floor).joinToString(" · "), venuePick(scene, spot))
             }
             index.search(q, limit = 40).forEach { h ->
@@ -1293,7 +1336,7 @@ private fun SearchPanel(scene: Scene, me: Location?, onClose: () -> Unit, onPick
         }
         Spacer(Modifier.height(8.dp))
         if (query.isBlank()) {
-            Mono("SJT 210 · PRP 327 · MH A · Gate 1")
+            Mono(if (scene.map.graph == null) "AB2 · AB3 301 · Library · Hostel A" else "SJT 210 · PRP 327 · MH A · Gate 1")
         } else if (results.isEmpty()) {
             Mono("Nothing for that")
         }

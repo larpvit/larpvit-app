@@ -806,6 +806,18 @@ async fn moodle_sign_out(app: State<'_, App>) -> Out<Value> {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    #[cfg(desktop)]
+    let context = tauri::generate_context!();
+    #[cfg(desktop)]
+    if context.config().identifier == "me.larpvit.campuspreview" {
+        tauri::Builder::default()
+            .invoke_handler(tauri::generate_handler![open_link])
+            .run(context)
+            .expect("Campus preview");
+        return;
+    }
+    #[cfg(not(desktop))]
+    let context = tauri::generate_context!();
     let builder = tauri::Builder::default().plugin(tauri_plugin_notification::init());
     #[cfg(desktop)]
     let builder = builder
@@ -853,7 +865,7 @@ pub fn run() {
             status, sign_in, typed_captcha, login_code, login_code_again, login_code_cancel, moodle_status, moodle_sign_in, moodle_refresh, moodle_sign_out, sign_out, sync_now, section, form_read, vtop_send, yours_load, yours_save, notify, files_list, file_delete, save_made, qr_encode, qr_decode,
             set_background, set_autostart, autostart_on, tray_text, save_pages, fetch_file, open_file, open_link, latest_version, latest_release, library_page
         ])
-        .run(tauri::generate_context!())
+        .run(context)
         .expect("larpVIT");
 }
 

@@ -811,6 +811,7 @@ class MapPainter(context: Context, private val scene: Scene, private val inks: I
             if (metrics[index] == 0f) metrics[index] = label.measureText(text) / 2 + dp(2.5f)
             val half = metrics[index]
             if (x + half < 0 || x - half > w) return false
+            if (scene.map.graph == null && (x < half || x > w - half)) return false
             val room = taken[used]
             room.set(x - half - dp(5f), y - size - dp(2f), x + half + dp(5f), y + dp(5f))
             for (i in 0 until used) if (RectF.intersects(taken[i], room)) return false
@@ -900,6 +901,8 @@ class MapPainter(context: Context, private val scene: Scene, private val inks: I
     companion object {
         /** Long names lose a trailing "Block" ("G.D Naidu Block" → "G.D Naidu"); "A Block" stays as it is. */
         fun shortName(n: String): String =
-            n.replace("Mahatma Gandhi Block (MGB)", "MGB").let { if (it.length > 9) it.replace(" Block", "") else it }.trim()
+            n.replace("VIT Academic Block ", "AB").replace("Academic Block ", "AB").replace("VIT Chennai library Block", "Library")
+                .replace("VIT Chennai Administrative Block", "Admin").replace("VIT Chennai Hostel Block ", "Hostel ")
+                .replace("boys hostel block D1", "Hostel D1").replace("Mahatma Gandhi Block (MGB)", "MGB").let { if (it.length > 9) it.replace(" Block", "") else it }.trim()
     }
 }

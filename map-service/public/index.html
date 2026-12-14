@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Chennai campus · larpVIT</title><link rel="stylesheet" href="/style.css">
+<header><b><i>l</i> larpVIT</b><span>Chennai campus</span><small>Preview</small></header>
+<main>
+<section class="map" aria-label="Chennai campus map">
+<svg id="map" viewBox="0 0 1250 1010" aria-label="Select a building or drop a pin on the map"></svg>
+<div class="tools"><button id="plus" aria-label="Zoom in">+</button><button id="minus" aria-label="Zoom out">−</button><button id="reset">Fit</button></div>
+<a class="credit" href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors</a>
+</section>
+<aside>
+<div id="pick">
+<h1>Find a place</h1><input id="search" placeholder="Search AB2, library, hostel…" aria-label="Search campus">
+<p>Choose a place or tap the map to suggest a correction. Paths are incomplete and directions are off.</p>
+<div id="places"></div>
+</div>
+<form id="report" hidden>
+<button class="back" type="button" id="back">← All places</button>
+<h1 id="name"></h1><p id="pin"></p>
+<label>What needs fixing?<select name="kind" required><option value="location">Incorrect location</option><option value="name">Name or alias</option><option value="indoor">Room or floor directory</option><option value="closed">Closed or moved place</option><option value="building">Building appearance</option><option value="path">Missing path</option><option value="access">Inaccessible route</option><option value="missing">Missing place</option><option value="other">Something else</option></select></label>
+<label>Describe the correction<textarea name="detail" minlength="5" maxlength="1000" rows="3" placeholder="What should the map show here?" required></textarea></label>
+<label>Photo (optional)<input type="file" accept="image/jpeg,image/png,image/webp" id="photo"></label>
+<p>For indoor corrections, include the block and floor. Leave out faces, IDs and personal details. Only the selected pin, place ID, campus, map version, correction and optional photo go to the review team. Photos are resized and metadata removed. Reports expire after 90 days.</p>
+<div id="verify"></div><p role="alert" id="error"></p><button class="primary" id="send">Send correction</button>
+</form>
+<div hidden id="done" role="status"><h1>Correction sent</h1><p>Thanks for helping. A reviewer will check your suggestion before the map changes.</p><button id="again">Back to map</button></div>
+</aside></main><script type="module" src="/map.js"></script></html>

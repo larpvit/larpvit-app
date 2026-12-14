@@ -146,6 +146,7 @@ class Repo(private val context: Context) {
 
     /** The campus map: buildings, paths, places and PRP rooms, cached on the phone. */
     val maps by lazy { MapStore(context, scope) }
+    val chennaiMap by lazy { MapStore(context, scope, chennai = true) }
     val indoor by lazy { IndoorStore(context) }
 
     /** No8AM's faculty ratings and reviews, shipped in the app. */

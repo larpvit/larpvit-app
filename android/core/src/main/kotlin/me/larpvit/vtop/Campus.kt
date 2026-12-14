@@ -2,7 +2,7 @@ package me.larpvit.vtop
 
 /**
  * The VIT campus you study at. Each runs its own VTOP (the same pages, another address) and
- * its own slot timetable; the campus map and floor plans are Vellore's only. VIT-AP and
+ * its own slot timetable; Chennai has a preview map and Vellore also has floor plans. VIT-AP and
  * Bhopal have no bundled slot table: their class times come from the grid on your
  * timetable page ([SlotGrid]).
  */
@@ -21,7 +21,7 @@ enum class Campus(
     Bhopal("bhopal", "Bhopal", "https://vtop.vitbhopal.ac.in/vtop");
 
     /** Whether the bundled campus map is this campus's. */
-    val hasMap: Boolean get() = this == Vellore
+    val hasMap: Boolean get() = this == Vellore || this == Chennai
 
     /** Whether the bundled mess sheets are this campus's. */
     val hasMess: Boolean get() = this == Vellore

@@ -2,6 +2,12 @@
 
 Downloads are on the [releases page](https://github.com/larpvit/larpvit-app/releases). larpVIT updates itself after the first install.
 
+## 0.11.0 — 2026-12-14
+
+- **Chennai campus map** opens from Campus on Android and Map on desktop. Search 54 places, including Men's Hostel F Block, Amul, Dakshin and North Square food outlets. D1 and D2 still find the renamed D and E blocks. The 29 building models are provisional. Walking directions and indoor plans are still being checked.
+- **Report a correction** from any Chennai place, or hold a spot on Android and select a point on desktop. Send a name, room or floor correction, missing place, path, access issue or other feedback with an optional photo. No VTOP sign-in is needed for the [report form](https://larpvit-map.sirmedrid.workers.dev/). Android can check for signed map updates.
+- **Vellore on desktop** now uses the mobile scenery assets and avoids copying the 3D canvas every frame.
+
 ## 0.10.1 — 2026-12-14
 
 - **Today on Android** gives Pinned more room. The main class tile stays, the extra upcoming class row is gone, and optional break hints appear below Pinned. Find Latest changes in Settings → Sync.

@@ -3,10 +3,22 @@
 "use strict";
 
 const CampusMap = {
-  data: null,
-  load() {
-    this.data ||= Promise.all(["campus", "geo", "graph"].map((f) => fetch(`data/${f}.json`).then((r) => r.json()))).then(([campus, geo, graph]) => buildCampus(campus, geo, graph));
-    return this.data;
+  maps: new Map(),
+  layers: new Map(),
+  load(key = App.campus) {
+    const chennai = key === "chennai", dir = chennai ? "data/chennai/" : "data/";
+    if (!this.maps.has(key)) {
+      const read = async name => {
+        const res = await fetch(dir + name + ".json");
+        if (!res.ok) throw Error("Missing campus data");
+        return res.json();
+      };
+      const data = Promise.all([read("campus"),read("geo"),chennai ? null : read("graph")])
+        .then(([campus,geo,graph]) => buildCampus(campus,geo,graph))
+        .catch(error => { this.maps.delete(key); throw error; });
+      this.maps.set(key,data);
+    }
+    return this.maps.get(key);
   },
 };
 
@@ -59,6 +71,8 @@ function buildCampus(campus, geo, graph) {
     s.cx = s.shape.reduce((t, p) => t + p[0], 0) / n;
     s.cy = s.shape.reduce((t, p) => t + p[1], 0) / n;
   }
+  const chennai = campus.meta.name === "VIT Chennai";
+  graph ??= {lat:[],lon:[],edges:[]};
   const nodes = graph.lat.map((lat, i) => [X(graph.lon[i]), Y(lat)]);
   const adj = nodes.map(() => []);
   graph.edges.forEach((e, i) => {
@@ -69,36 +83,6 @@ function buildCampus(campus, geo, graph) {
   const green = polys("green");
   const water = polys("water");
   const roads = lines("roads"), paths = lines("paths"), walls = lines("wall"), rail = lines("rail");
-  const corridors = [...roads, ...paths, ...walls, ...rail].flatMap(({ line }) =>
-    line.slice(1).map(([x, y], i) => {
-      const [a, b] = line[i], dx = x - a, dy = y - b;
-      return { a, b, dx, dy, length2: Math.max(0.01, dx * dx + dy * dy) };
-    }));
-  function clearOfPaths(x, y) {
-    for (const { a, b, dx, dy, length2 } of corridors) {
-      const t = Math.min(1, Math.max(0, ((x - a) * dx + (y - b) * dy) / length2));
-      if ((x - a - t * dx) ** 2 + (y - b - t * dy) ** 2 < 30) return false;
-    }
-    return !water.some((p) => inRing(p.rings[0], x, y));
-  }
-  const trees = [];
-  let seed = 7;
-  const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
-  for (const g of green) {
-    const kind = g.props.kind;
-    if (kind !== "wood" && kind !== "scrub" && kind !== "forest" && kind !== "grass") continue;
-    const ring = g.rings[0];
-    const step = kind === "grass" ? 16 : kind === "scrub" ? 11 : 6.5;
-    const xs = ring.map((p) => p[0]);
-    const ys = ring.map((p) => p[1]);
-    for (let y = Math.min(...ys); y < Math.max(...ys); y += step) for (let x = Math.min(...xs); x < Math.max(...xs); x += step) {
-      const tx = x + (rnd() - 0.5) * step * 0.8;
-      const ty = y + (rnd() - 0.5) * step * 0.8;
-      if (!inRing(ring, tx, ty) || g.rings.slice(1).some((hole) => inRing(hole, tx, ty))) continue;
-      if (!clearOfPaths(tx, ty) || solids.some((b) => inRing(b.shape, tx, ty))) continue;
-      trees.push([tx, ty, kind === "scrub" ? 1.9 + rnd() * 1.2 : 2.8 + rnd() * 1.8]);
-    }
-  }
   const all = solids.flatMap((s) => s.shape);
   return {
     categories: campus.categories,
@@ -106,7 +90,7 @@ function buildCampus(campus, geo, graph) {
     toX: X,
     toY: Y,
     pois, blocks, solids, codes, nodes, adj, edges: graph.edges,
-    green, trees, water, boundary: polys("boundary"),
+    chennai, fromX: x => lon0+x/kx, fromY: y => lat0+y/ky, green, water, boundary: polys("boundary"),
     roads, paths, walls, rail,
     bounds: { minX: Math.min(...all.map((p) => p[0])), maxX: Math.max(...all.map((p) => p[0])), minY: Math.min(...all.map((p) => p[1])), maxY: Math.max(...all.map((p) => p[1])) },
   };
@@ -150,7 +134,7 @@ function resolveVenue(map, venue) {
   const code = map.codes.find((c) => compact.startsWith(c) && (compact.length === c.length || /[0-9G]/.test(compact[c.length])));
   if (!code) return null;
   const room = (/^(G?\d+)/.exec(compact.slice(code.length)) || [""])[0];
-  const target = ROOM_CODES[code] || code;
+  const target = map.chennai ? code : ROOM_CODES[code] || code;
   if (target === "PRP" && room) {
     for (const b of map.blocks) {
       const floor = (b.floors || []).find((f) => roomInRange(f.rooms, room));
@@ -174,7 +158,7 @@ function searchPlaces(map, q) {
   for (const p of map.pois) {
     const names = [p.name, ...p.aliases].map(norm);
     const score = names.some((n) => n === needle) ? 0 : names.some((n) => n.startsWith(needle)) ? 1 : names.some((n) => n.includes(needle)) ? 2 : -9;
-    if (score >= 0) out.push({ x: p.x, y: p.y, title: p.name, poi: p, block: null, score, note: map.categories[p.cat]?.label || "" });
+    if (score >= 0 && venue?.title !== p.name) out.push({ x: p.x, y: p.y, title: p.name, poi: p, block: null, score, note: map.categories[p.cat]?.label || "" });
   }
   for (const s of map.solids) {
     if (s.name && norm(s.name).includes(needle) && !out.some((o) => norm(o.title) === norm(s.name))) out.push({ x: s.cx, y: s.cy, title: s.name, solid: s, block: s.prp, score: 3, note: "Building" });
@@ -219,6 +203,7 @@ function nearestNode(map, x, y) {
 
 /** The quickest way along the campus network; cycling keeps off what bikes can't use. */
 function findRoute(map, from, to, mode) {
+  if (!map.nodes.length) return null;
   const cost = mode === "Cycle" ? 4 : 3;
   const start = nearestNode(map, from.x, from.y);
   const goal = nearestNode(map, to.x, to.y);
@@ -321,7 +306,7 @@ const CHIPS = [["Classes", ["academic", "lecture", "prp", "admin"]], ["Food", ["
 
 function screenMap(s, args = {}) {
   const canvas = h("canvas", { tabindex: "0", "aria-label": "Campus map. Drag to move, scroll to zoom, right-drag to turn." });
-  const field = h("input.field", { placeholder: "Search places, rooms (PRP 327)…", "aria-label": "Search the map", value: args.find || "" });
+  const field = h("input.field", { placeholder: App.campus === "chennai" ? "Search Chennai · AB2, library, hostel…" : "Search places, rooms (PRP 327)…", "aria-label": "Search the map", value: args.find || "" });
   const results = h("div.mapresults", { hidden: true, role: "listbox" });
   const chips = h("div.chips.mapchips");
   const buttons = h("div.mapbuttons");
@@ -333,11 +318,95 @@ function screenMap(s, args = {}) {
 
 // Draw the same packed meshes as Android into a transparent layer. The canvas
 // renderer stays usable during loading and on devices without WebGL 2.
-async function campusLayer() {
+// The same four instanced meshes and lighting used by Android. Instance
+// transforms are static. Upload once and let the GPU clip offscreen geometry.
+async function loadScenery(gl) {
+  const response = await fetch("data/scenery.bin");
+  if (!response.ok) throw Error("Missing scenery");
+  const values = new Float32Array(await response.arrayBuffer());
+  const program = gl.createProgram();
+  function attach(type, source) {
+    const shader = gl.createShader(type);
+    gl.shaderSource(shader, source);
+    gl.compileShader(shader);
+    if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) throw Error(gl.getShaderInfoLog(shader));
+    gl.attachShader(program, shader);
+    gl.deleteShader(shader);
+  }
+  attach(gl.VERTEX_SHADER, `#version 300 es
+layout(location=0) in vec3 position;
+layout(location=1) in vec3 normal;
+layout(location=2) in vec4 east;
+layout(location=3) in vec4 north;
+layout(location=4) in vec4 up;
+layout(location=5) in vec3 paint;
+uniform mat4 uM;
+uniform float uNight;
+out vec3 tint;
+void main() {
+    vec4 p = vec4(position, 1.0);
+    gl_Position = uM * vec4(dot(east,p), dot(north,p), dot(up,p), 1.);
+    // The preview uses a warm hemisphere and a sun from the southwest.
+    mat3 m = transpose(mat3(east.xyz, north.xyz, up.xyz));
+    vec3 n = normalize(m * (normal / vec3(dot(m[0],m[0]),dot(m[1],m[1]),dot(m[2],m[2]))));
+    float sun = max(0.,dot(n,normalize(vec3(-125.,-120.,215.))));
+    vec3 ambient = mix(vec3(1.,.86,.75),vec3(1.),.5+.5*n.z);
+    vec3 light = ambient * mix(2.15,.65,uNight) + sun * mix(1.7,.39,uNight);
+    tint = pow(paint * light / 3.14159, vec3(.455));
+}`);
+  attach(gl.FRAGMENT_SHADER, `#version 300 es
+precision highp float;
+in vec3 tint;
+out vec4 o;
+void main() { o = vec4(tint, 1.); }
+`);
+  gl.linkProgram(program);
+  if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw Error(gl.getProgramInfoLog(program));
+  let cursor = 0;
+  const batches = Array.from({length: 4}, () => {
+    const vertices = values[cursor++], count = values[cursor++];
+    if (!(vertices >= 3 && vertices <= 1024 && vertices % 3 === 0 && Number.isInteger(count) && count > 0 && count <= 10000)) throw Error("Invalid scenery");
+    const vao = gl.createVertexArray();
+    gl.bindVertexArray(vao);
+    function upload(size) {
+      gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+      gl.bufferData(gl.ARRAY_BUFFER, values.subarray(cursor, cursor + size), gl.STATIC_DRAW);
+      cursor += size;
+    }
+    upload(vertices * 6);
+    for (let i=0; i<2; i++) {
+      gl.enableVertexAttribArray(i);
+      gl.vertexAttribPointer(i,3,gl.FLOAT,false,24,i*12);
+    }
+    upload(count * 15);
+    for (let i=2; i<6; i++) {
+      gl.enableVertexAttribArray(i);
+      gl.vertexAttribPointer(i,i===5?3:4,gl.FLOAT,false,60,(i-2)*16);
+      gl.vertexAttribDivisor(i,1);
+    }
+    return {vao, vertices, count};
+  });
+  gl.bindVertexArray(null);
+  if (cursor !== values.length) throw Error("Inconsistent scenery size");
+  const matrix = gl.getUniformLocation(program,"uM"), night = gl.getUniformLocation(program,"uNight");
+  return (projection, dark, scale) => {
+    gl.useProgram(program);
+    gl.uniformMatrix4fv(matrix,false,projection);
+    gl.uniform1f(night,dark ? 1 : 0);
+    batches.forEach(({vao,vertices,count},i) => {
+      if ((i===1 || i===2) && scale < .45) return;
+      gl.bindVertexArray(vao);
+      gl.drawArraysInstanced(gl.TRIANGLES,0,vertices,count);
+    });
+    gl.bindVertexArray(null);
+  };
+}
+
+async function campusLayer(chennai) {
   const layer = document.createElement("canvas");
   const gl = layer.getContext("webgl2", { antialias: true });
   if (!gl) return null;
-  const response = await fetch("data/structures.bin");
+  const response = await fetch(chennai ? "data/chennai/structures.bin" : "data/structures.bin");
   if (!response.ok) return null;
   const buffer = await response.arrayBuffer();
   const view = new DataView(buffer);
@@ -352,6 +421,8 @@ async function campusLayer() {
       ox: view.getFloat32(k+40,true), oy: view.getFloat32(k+44,true),
       hw: view.getFloat32(k+48,true), hd: view.getFloat32(k+52,true) };
   });
+  const scenery = chennai ? null : await loadScenery(gl).catch(e => { console.warn(e); return null; });
+  layer.className = "map-models";
   const program = gl.createProgram();
   function shader(type, text) {
     const shader = gl.createShader(type);
@@ -400,7 +471,8 @@ void main() { o = vec4(vPaint,1.0); }
   const origin = loc("uOrigin"), night = loc("uNight"), matrix = loc("uM");
   const accentLocation = loc("uAccent");
   return (cam, width, height, dark, selected, ratio, accent) => {
-    if (gl.isContextLost()) return null;
+    if (gl.isContextLost()) { layer.hidden = true; return null; }
+    gl.useProgram(program);
     const w = Math.round(width * ratio), h = Math.round(height * ratio);
     if (layer.width !== w || layer.height !== h) { layer.width = w; layer.height = h; }
     gl.viewport(0, 0, w, h);
@@ -408,10 +480,11 @@ void main() { o = vec4(vPaint,1.0); }
     const c = Math.cos(cam.rot), s = Math.sin(cam.rot), k = 1 - 0.4 * cam.tilt, z = 0.85 * cam.tilt;
     const a = cam.scale * 2 / width, b = cam.scale * 2 / height;
     const dx = -cam.x*c + cam.y*s, dy = -cam.x*s - cam.y*c;
-    gl.uniformMatrix4fv(matrix, false, [
+    const projection = [
       c*a, s*k*b, s*z/4096, 0, -s*a, c*k*b, c*z/4096, 0,
       0, z*b, -k/4096, 0, dx*a, dy*k*b, dy*z/4096, 1,
-    ]);
+    ];
+    gl.uniformMatrix4fv(matrix, false, projection);
     gl.uniform1f(night, dark ? 1 : 0);
     if (dark) {
       const rgb = /^#[0-9a-f]{6}$/i.test(accent) ? accent : "#d44a3f";
@@ -429,15 +502,22 @@ void main() { o = vec4(vPaint,1.0); }
         cam.scale >= 0.6 || part.coarse < 12 ? part.medium : part.coarse;
       gl.drawArrays(gl.TRIANGLES, part.first, count);
     }
+    scenery?.(projection, dark, cam.scale);
     return layer;
   };
 }
 
 function mapScreen(map, s, args, ui) {
   const { canvas, field, results, chips, buttons, cards } = ui;
-  const ctx = canvas.getContext("2d");
-  let models;
-  CampusMap.layer ||= campusLayer().catch(() => null);
+  const land = document.createElement("canvas");
+  land.className = "map-ground";
+  ui.page.prepend(land);
+  canvas.className = "map-overlay";
+  const base = land.getContext("2d", {alpha:false}), hud = canvas.getContext("2d");
+  let ctx = base, models;
+  const key = map.chennai ? "chennai" : "vellore";
+  if (!CampusMap.layers.has(key)) CampusMap.layers.set(key, campusLayer(map.chennai).catch(e => { console.warn(e); return null; }));
+  CampusMap.layer = CampusMap.layers.get(key);
   CampusMap.layer.then(layer => { models = layer; request(); });
   const roadGroups = [[map.roads.filter(r => r.props.hw === 'service'), 3.8], [map.roads.filter(r => r.props.hw !== 'service'), 5.6]];
   const namedBuildings = map.solids.filter((b) => b.name).sort((a, b) => ringArea(b.shape) - ringArea(a.shape));
@@ -510,7 +590,9 @@ function mapScreen(map, s, args, ui) {
     const ry = (h_ / 2 - sy) / (cam.scale * squash());
     return [cam.x + rx * Math.cos(cam.rot) + ry * Math.sin(cam.rot), cam.y - rx * Math.sin(cam.rot) + ry * Math.cos(cam.rot)];
   };
-  const fitScale = () => Math.min(w / (map.bounds.maxX - map.bounds.minX), h_ / ((map.bounds.maxY - map.bounds.minY) * squash())) * 0.92;
+  const fitScale = () => Math.min((w - 78) / (map.bounds.maxX - map.bounds.minX),
+    (h_ - 132) / ((map.bounds.maxY - map.bounds.minY) * squash() + 60 * cam.tilt)) * .95;
+  const fitY = () => (map.bounds.minY + map.bounds.maxY) / 2 + (34 / fitScale() + 26 * cam.tilt) / squash();
   const clampScale = (v) => Math.min(9, Math.max(fitScale() * 0.6, v));
   const clampPan = () => {
     cam.x = Math.min(map.bounds.maxX + 150, Math.max(map.bounds.minX - 150, cam.x));
@@ -544,8 +626,9 @@ function mapScreen(map, s, args, ui) {
     if (!canvas.isConnected) return;
     if (flight) flight(now);
     if (inertia) stepInertia();
+    ctx = base;
     const c = palette();
-    const ratio = devicePixelRatio || 1;
+    const ratio = Math.min(2, devicePixelRatio || 1);
     ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
     ctx.fillStyle = c.outside;
     ctx.fillRect(0, 0, w, h_);
@@ -648,21 +731,14 @@ function mapScreen(map, s, args, ui) {
       ctx.fill();
     }
 
-    // Trees and buildings by depth, far first, so near ones stand in front.
+    // Use depth sorting only for the Canvas fallback.
     const depth = (x, y) => x * Math.sin(cam.rot) + y * Math.cos(cam.rot);
     const layer = models?.(cam, w, h_, c.night, picked?.solid || picked?.block, Math.min(2, ratio), c.accent);
     const things = [];
     if (!layer) for (const b of map.solids) if (onScreen(b)) things.push([depth(b.cx, b.cy), b]);
-    const treesNow = cam.scale > 0.32;
-    if (treesNow) for (const t of map.trees) {
-      const x = px(t[0], t[1]);
-      const y = py(t[0], t[1]);
-      if (x > -20 && x < w + 20 && y > -30 && y < h_ + 20) things.push([depth(t[0], t[1]), t]);
-    }
     things.sort((a, b) => b[0] - a[0]);
     const windowsOn = raised && cam.scale > (c.night ? 0.45 : 0.8);
     for (const [, b] of things) {
-      if (Array.isArray(b)) { tree(b, c); continue; }
       const selected = picked && (picked.solid === b || (picked.block && b.prp === picked.block));
       const hall = b.cat === "hostel" ? c.paint : null;
       if (raised) {
@@ -733,14 +809,15 @@ function mapScreen(map, s, args, ui) {
       ctx.fill("evenodd");
       ctx.stroke();
     }
-    if (!treesNow && map.trees.length) {
-      ctx.fillStyle = c.crown;
-      ctx.beginPath();
-      for (const t of map.trees) { const x = px(t[0], t[1]); const y = py(t[0], t[1]); ctx.moveTo(x + 1.2, y); ctx.arc(x, y, 1.2, 0, 7); }
-      ctx.fill();
+    if (layer) {
+      if (layer.parentNode !== ui.page) ui.page.insertBefore(layer, canvas);
+      layer.hidden = false;
     }
-
-    if (layer) ctx.drawImage(layer, 0, 0, w, h_);
+    ctx = hud;
+    ctx.setTransform(ratio,0,0,ratio,0,0);
+    ctx.clearRect(0,0,w,h_);
+    ctx.lineJoin = "round";
+    ctx.lineCap = "round";
     drawPins(c);
     if (me) mark([me.x, me.y], c.second, null, c);
     drawLabels(c);
@@ -751,32 +828,6 @@ function mapScreen(map, s, args, ui) {
       mark([picked.x, picked.y], c.accent, "", c);
     }
     if (flight || inertia) request();
-  }
-
-  function tree(t, c) {
-    const x = px(t[0], t[1]);
-    const r = t[2] * cam.scale;
-    const z = t[2] * 1.4;
-    const y = py(t[0], t[1], cam.tilt > 0.02 ? z : 0);
-    if (r < 1.4) {
-      ctx.fillStyle = c.crown;
-      ctx.fillRect(x - 1, y - 1, 2, 2);
-      return;
-    }
-    if (cam.tilt > 0.02) {
-      ctx.fillStyle = c.shadow;
-      ctx.beginPath();
-      ctx.ellipse(x + r * 0.7, py(t[0], t[1]) - r * 0.2, r, r * 0.6, 0, 0, 7);
-      ctx.fill();
-    }
-    ctx.fillStyle = c.crown;
-    ctx.beginPath();
-    ctx.arc(x, y, r, 0, 7);
-    ctx.fill();
-    ctx.fillStyle = c.crownLit;
-    ctx.beginPath();
-    ctx.arc(x - r * 0.3, y - r * 0.3, r * 0.55, 0, 7);
-    ctx.fill();
   }
 
   function mark(p, color, letter, c) {
@@ -818,6 +869,7 @@ function mapScreen(map, s, args, ui) {
     }
   }
 
+  const labelWidths = new Map();
   function drawLabels(c) {
     ctx.font = "600 12.5px 'Segoe UI', Roboto, sans-serif";
     ctx.textAlign = "center";
@@ -826,8 +878,10 @@ function mapScreen(map, s, args, ui) {
     ctx.strokeStyle = c.land;
     const taken = [];
     const put = (text, x, y) => {
-      const tw = ctx.measureText(text).width / 2 + 3;
-      if (x < -tw || x > w + tw || y < 0 || y > h_) return;
+      if ((y < 100 && x < 750) || (x > w - 80 && y < 330)) return;
+      if (!labelWidths.has(text)) labelWidths.set(text,ctx.measureText(text).width/2+3);
+      const tw = labelWidths.get(text);
+      if (x < tw || x > w - tw || y < 0 || y > h_) return;
       if (taken.some((t) => Math.abs(t[0] - x) < t[2] + tw && Math.abs(t[1] - y) < 15)) return;
       taken.push([x, y, tw]);
       ctx.fillStyle = c.ink;
@@ -836,10 +890,11 @@ function mapScreen(map, s, args, ui) {
     };
     if (picked) put(picked.title, px(picked.x, picked.y), py(picked.x, picked.y) - 20);
     if (chip) for (const p of pinsNow()) if (cam.scale > 0.75) put(p.name, px(p.x, p.y), py(p.x, p.y) - 13);
-    if (cam.scale > 0.5) {
+    if (cam.scale > 0.32) {
       const limit = Math.min(namedBuildings.length, cam.scale > 1.1 ? 150 : 40);
       for (let i = 0; i < limit; i++) {
         const b = namedBuildings[i];
+        if (picked?.solid === b || picked?.title === b.name) continue;
         put(b.name, px(b.cx, b.cy), py(b.cx, b.cy, raisedHeight(b)));
       }
     }
@@ -957,7 +1012,7 @@ function mapScreen(map, s, args, ui) {
   });
 
   function fit() {
-    fly({ x: (map.bounds.minX + map.bounds.maxX) / 2, y: (map.bounds.minY + map.bounds.maxY) / 2, scale: fitScale(), rot: 0 });
+    fly({ x: (map.bounds.minX + map.bounds.maxX) / 2, y: fitY(), scale: fitScale(), rot: 0 });
   }
 
   function tap(e) {
@@ -984,6 +1039,10 @@ function mapScreen(map, s, args, ui) {
           break;
         }
       }
+    }
+    if (!hit && map.chennai) {
+      const [x,y] = ground(sx,sy);
+      if (map.boundary.some(b => inRing(b.rings[0],x,y))) hit = {x,y,title:"Dropped pin"};
     }
     if (hit) choose(hit, false);
     else if (!routing) {
@@ -1024,7 +1083,7 @@ function mapScreen(map, s, args, ui) {
   // ---- what's around the map --------------------------------------------------------------------------
 
   function drawChips() {
-    chips.replaceChildren(...CHIPS.map(([name, cats]) => h("button.chip", { type: "button", class: chip === cats ? "on" : "", "aria-pressed": chip === cats, onclick: () => { chip = chip === cats ? null : cats; drawChips(); request(); } }, name)));
+    chips.replaceChildren(...CHIPS.filter(([,cats]) => !map.chennai || map.pois.some(p => cats.includes(p.cat))).map(([name, cats]) => h("button.chip", { type: "button", class: chip === cats ? "on" : "", "aria-pressed": chip === cats, onclick: () => { chip = chip === cats ? null : cats; drawChips(); request(); } }, name)));
   }
 
   /** A computer's location is usually Wi-Fi's guess, so it says how far off it may be. */
@@ -1073,7 +1132,7 @@ function mapScreen(map, s, args, ui) {
   };
 
   function drawCards() {
-    cards.replaceChildren(...[meNote ? h("div.card", null, small(meNote)) : null, routeCard(), !routing && picked ? placeCard(picked) : null, !routing && !picked ? classCard() : null].filter(Boolean));
+    cards.replaceChildren(...[meNote ? h("div.card", null, small(meNote)) : null, routeCard(), !routing && picked ? placeCard(picked) : null, !routing && !picked ? classCard() : null, map.chennai && !picked ? h("div.card", null, label("Chennai preview"), small("Directions are being checked. Select a building or a point to report a correction.")) : null].filter(Boolean));
   }
 
   function placeCard(p) {
@@ -1102,7 +1161,11 @@ function mapScreen(map, s, args, ui) {
       }) : null,
       inside.length ? [h("div.label", { style: { marginTop: "8px" } }, p.block ? "Inside" : "Also in this building"), inside.slice(0, 10).map((q) => h("button.linkrow", { type: "button", onclick: () => choose({ x: q.x, y: q.y, title: q.name, poi: q, block: null }) }, h("div.row", null, h("span.small.strong.grow", null, q.name), q.cat !== poi?.cat ? small(map.categories[q.cat]?.label || "") : null))), inside.length > 10 ? small(`+ ${inside.length - 10} more`) : null] : null,
       floors.length ? [h("div.label", { style: { marginTop: "6px" } }, "Floors"), h("div.chips", null, floors.map((f) => h("span.badge", { class: p.floor === f.label ? "on" : "" }, `${/^ground/i.test(f.label) ? "G" : parseInt(f.label, 10) || f.level} · ${f.rooms || "–"}`)))] : null,
-      h("div.row", { style: { marginTop: "9px" } }, button("Route here", () => { routing = { to: p, from: null }; route = null; drawCards(); }, "solid")));
+      h("div.row", { style: { marginTop: "9px" } }, map.chennai ? button("Report correction ↗", () => {
+        const point = p.poi || p;
+        const pin = map.fromY(point.y).toFixed(6) + "," + map.fromX(point.x).toFixed(6);
+        api("open_link", {url:"https://larpvit-map.sirmedrid.workers.dev/#pin="+pin+"&v=3"});
+      }, "solid") : button("Route here", () => { routing = { to: p, from: null }; route = null; drawCards(); }, "solid")));
   }
 
   function routeCard() {
@@ -1153,14 +1216,14 @@ function mapScreen(map, s, args, ui) {
     const first = w === 1;
     w = box.width;
     h_ = box.height;
-    const ratio = devicePixelRatio || 1;
-    canvas.width = Math.round(w * ratio);
-    canvas.height = Math.round(h_ * ratio);
+    const ratio = Math.min(2, devicePixelRatio || 1);
+    land.width = canvas.width = Math.round(w * ratio);
+    land.height = canvas.height = Math.round(h_ * ratio);
     canvas.style.width = `${w}px`;
     canvas.style.height = `${h_}px`;
     if (first) {
       cam.x = (map.bounds.minX + map.bounds.maxX) / 2;
-      cam.y = (map.bounds.minY + map.bounds.maxY) / 2;
+      cam.y = fitY();
       cam.scale = fitScale();
     }
     dirty = false;

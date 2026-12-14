@@ -582,3 +582,8 @@ button.freerow:hover, .friends .linkrow:hover { background: var(--surface); }
   .friends summary.linkrow { gap: 6px; }
   .friends summary .mono { min-width: 0; max-width: 64px; }
 }
+
+/* Independent compositor surfaces avoid a WebGL to Canvas2D copy on every frame. */
+.mappage > canvas {position:absolute;inset:0;width:100%;height:100%}
+.map-ground,.map-models {pointer-events:none}
+.mappage canvas[hidden] {display:none}

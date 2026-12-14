@@ -98,7 +98,13 @@ internal fun CampusTab(state: UiState, snapshot: Snapshot) {
     TabColumn {
         TabTitle("Campus")
         Spacer(Modifier.height(14.dp))
-        if (!state.campus.hasMap) LibraryTile(state.campus)
+        if (!state.campus.hasMess) {
+            LibraryTile(state.campus)
+            if (state.campus.hasMap) {
+                Spacer(Modifier.height(8.dp))
+                MapTile(snapshot, Modifier.fillMaxWidth().height(156.dp)) { nav.go(Route.Map) }
+            }
+        }
         else Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             val now = currentMinute()
             val meal = remember(state.alertPrefs.mess, now) { nextMeal(state.alertPrefs.mess, now) }
@@ -213,9 +219,10 @@ internal fun LinkRow(title: String, hint: String?, hot: Boolean = false, preview
 private fun MapTile(snapshot: Snapshot, modifier: Modifier, onClick: () -> Unit) {
     val inks = LocalInks.current
     val repo = LocalRepo.current
-    val st by repo.maps.state.collectAsState()
+    val store = if (repo.state.value.campus == me.larpvit.vtop.Campus.Chennai) repo.chennaiMap else repo.maps
+    val st by store.state.collectAsState()
     // The phone keeps a copy (and the app ships one), so this is a disk read, not a fetch.
-    LaunchedEffect(Unit) { repo.maps.ensure() }
+    LaunchedEffect(store) { store.ensure() }
     val now = currentMinute()
     val plan = remember(snapshot, now) { planFor(weekOf(snapshot), now, snapshot.calendar) }
     val venue = (plan.now ?: plan.next)?.course?.venue?.takeIf { it.isNotBlank() }

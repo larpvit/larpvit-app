@@ -224,7 +224,7 @@ internal fun FriendsScreen(route: Route) {
                         val people = b.members.associate { it.name to it.classes } + ("You" to mine)
                         val origins = freeTogether(people, day).firstOrNull { it.start <= b.start && it.end >= b.end }?.comingFrom.orEmpty()
                         people.keys.forEach { who -> InkText(listOfNotNull(who, origins[who]?.takeIf { it.isNotBlank() }?.let { "from $it" }).joinToString(" · "), style = RisoType.body) }
-                        if (state.campus.hasMap) MeetingPoint(origins.values.toList())
+                        if (state.campus == me.larpvit.vtop.Campus.Vellore) MeetingPoint(origins.values.toList())
                     }
                 }
             }

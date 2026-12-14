@@ -1,0 +1,3 @@
+© OpenStreetMap contributors (ODbL) https://www.openstreetmap.org/copyright
+Community place names and approximate locations cross-checked with VITCosm (ultranova33/vit_chennai_osm_3D).
+Campus preview, 14 December 2026. Footprints from OSM way 336095563 and surrounding features. Model heights and architectural details are estimates. No routing or indoor survey.

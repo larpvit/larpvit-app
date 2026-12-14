@@ -4,12 +4,12 @@
 const App = { slots: new Map(), snapshot: null, version: "", route: "home", args: null, syncing: false, campus: "vellore" };
 
 /**
- * What each campus has: the map and mess sheets are Vellore's, an open library catalogue Chennai's.
+ * What each campus has: Chennai has a preview map and library, Vellore has routing and mess sheets.
  * VIT-AP and Bhopal have no bundled slot table: their class times come from the grid on your timetable page.
  */
 const CAMPUSES = {
   vellore: { label: "Vellore", map: true, mess: true, library: false },
-  chennai: { label: "Chennai", map: false, mess: false, library: true },
+  chennai: { label: "Chennai", map: true, mess: false, library: true },
   ap: { label: "VIT-AP", map: false, mess: false, library: false },
   bhopal: { label: "Bhopal", map: false, mess: false, library: false },
 };
@@ -151,7 +151,8 @@ function render() {
       NAV.map(([id, title, ic], i) => h("button.nav", { type: "button", class: id === route ? "on" : "", "aria-current": id === route ? "page" : null, title: `${title} (${i + 1})`, onclick: () => go(id) }, icon(ic), h("span", null, title), h("kbd", null, String(i + 1)))),
       h("button.nav", { type: "button", title: "Search (Ctrl+K)", onclick: () => Palette.open() }, icon("search"), h("span", null, "Search"), h("kbd", null, "Ctrl K")),
       here().map ? h("button.nav", { type: "button", class: App.route === "map" ? "on" : "", onclick: () => go("map") }, icon("map"), h("span", null, "Map"))
-        : here().library ? h("button.nav", { type: "button", class: App.route === "library" ? "on" : "", onclick: () => go("library") }, icon("book"), h("span", null, "Library")) : null,
+        : null,
+      here().library ? h("button.nav", { type: "button", class: App.route === "library" ? "on" : "", onclick: () => go("library") }, icon("book"), h("span", null, "Library")) : null,
       h("div.grow"),
       h("div.synced", { id: "synced" }, syncLine()),
       h("button.nav", { type: "button", id: "syncbtn", onclick: () => sync(true), disabled: App.syncing }, icon("sync"), h("span", null, App.syncing ? "Syncing…" : "Sync now")),

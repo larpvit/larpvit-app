@@ -22,8 +22,8 @@ android {
         applicationId = "me.larpvit.app"
         minSdk = 26
         targetSdk = 36
-        versionCode = 18
-        versionName = "0.10.1"
+        versionCode = 19
+        versionName = "0.11.0"
     }
 
     // github: the APK on GitHub releases, which updates itself. play: the Play Store build, which
@@ -99,4 +99,18 @@ dependencies {
     debugImplementation(libs.compose.ui.tooling)
     testImplementation(libs.junit)
     testImplementation("org.json:json:20240303")
+}
+
+if (providers.gradleProperty("chennaiPreview").isPresent) {
+    android.defaultConfig.testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+    dependencies {
+        androidTestImplementation("androidx.test:runner:1.6.2")
+        androidTestImplementation("androidx.test.ext:junit:1.2.1")
+    }
+    android.sourceSets.getByName("androidTest").java.srcDir("src/chennaiPreviewTest/kotlin")
+    android.sourceSets.getByName("debug") {
+        java.srcDir("src/chennaiPreview/kotlin")
+        manifest.srcFile("src/chennaiPreview/AndroidManifest.xml")
+    }
+    android.buildTypes.getByName("debug").applicationIdSuffix = ".preview"
 }

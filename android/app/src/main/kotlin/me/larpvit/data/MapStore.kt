@@ -11,13 +11,24 @@ import me.larpvit.map.CampusMap
 import me.larpvit.map.CampusMapParser
 import java.io.File
 
-/**
- * The campus map: buildings, paths, places, PRP room ranges and a walking graph, all shipped in
- * the app (assets/campus-map) and edited there. Nothing is downloaded, ever; the map works the
- * first time, offline.
- */
-class MapStore(private val context: Context, private val scope: CoroutineScope) {
-    data class State(val map: CampusMap? = null, val error: String? = null)
+/** Both maps work offline. Chennai also accepts explicit, signed data updates. */
+class MapStore(private val context: Context, private val scope: CoroutineScope, private val chennai: Boolean = false) {
+    data class State(
+        val map: CampusMap? = null, val error: String? = null, val version: Int = 1,
+        val models: File? = null, val checking: Boolean = false, val message: String? = null,
+    )
+
+    private val updates by lazy { ChennaiUpdates(context) }
+
+    fun checkForUpdates() {
+        val current = state.value
+        if (!chennai || current.map == null || current.checking) return
+        if (!_state.compareAndSet(current, current.copy(checking = true, message = null))) return
+        scope.launch(Dispatchers.IO) {
+            _state.value = runCatching { updates.refresh(current) }
+                .getOrElse { current.copy(message = "Update unavailable. Your offline map is still ready.") }
+        }
+    }
 
     private val _state = MutableStateFlow(State())
     val state: StateFlow<State> = _state
@@ -26,12 +37,14 @@ class MapStore(private val context: Context, private val scope: CoroutineScope) 
     fun ensure() {
         if (_state.value.map != null) return
         scope.launch(Dispatchers.IO) {
+            if (chennai) updates.offline()?.let { _state.value = it; return@launch }
             // Older versions kept a downloaded copy here; it's never read again.
-            File(context.filesDir, "campus-map").takeIf { it.exists() }?.deleteRecursively()
+            if (!chennai) File(context.filesDir, "campus-map").takeIf { it.exists() }?.deleteRecursively()
             runCatching {
-                fun asset(name: String) = context.assets.open("campus-map/$name.json").bufferedReader().use { it.readText() }
-                CampusMapParser.parse(asset("campus"), asset("geo"), asset("graph"))
-            }.onSuccess { map -> _state.value = State(map) }
+                val directory = if (chennai) "campus-chennai" else "campus-map"
+                fun asset(name: String) = context.assets.open("$directory/$name.json").bufferedReader().use { it.readText() }
+                CampusMapParser.parse(asset("campus"), asset("geo"), if (chennai) null else asset("graph"))
+            }.onSuccess { map -> _state.value = State(map, version = if (chennai) ChennaiUpdates.BUNDLED else 1) }
                 .onFailure { e -> _state.update { it.copy(error = "Couldn't read the campus map (${e.javaClass.simpleName}).") } }
         }
     }
