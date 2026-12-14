@@ -44,13 +44,22 @@ object Parsers {
 
     enum class LoginOutcome { Success, WrongCaptcha, BadCredentials, OtpRequired, Unknown }
 
-    /** What `POST /login` came back with. A wrong captcha is checked first, as VTOP does. */
+    /**
+     * What `POST /login` came back with. Only an exact wrong-captcha phrase counts as
+     * WrongCaptcha: the login page always carries a captcha label, so a loose
+     * captcha-plus-invalid match would classify a rejected password as a wrong captcha
+     * and retry it. Anything unrecognised stays Unknown, and the caller stops there.
+     */
     fun loginOutcome(html: String, finalUrl: String): LoginOutcome {
         // VIT-AP's emailed code: the password went through, the sign-in waits on the code.
         if ("securityotpform" in html.lowercase()) return LoginOutcome.OtpRequired
         if ("/vtop/content" in finalUrl || "authorizedidx" in html.lowercase()) return LoginOutcome.Success
         val text = Jsoup.parse(html).text().lowercase()
-        if ("invalid captcha" in text || ("captcha" in text && "invalid" in text)) return LoginOutcome.WrongCaptcha
+        if (listOf(
+                "invalid captcha", "captcha is invalid", "incorrect captcha",
+                "wrong captcha", "captcha mismatch", "enter valid captcha",
+            ).any { it in text }
+        ) return LoginOutcome.WrongCaptcha
         if (("invalid" in text && ("login" in text || "credential" in text || "user" in text || "password" in text)) ||
             "bad credentials" in text
         ) return LoginOutcome.BadCredentials
