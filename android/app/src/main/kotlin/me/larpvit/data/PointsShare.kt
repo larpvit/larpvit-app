@@ -130,29 +130,39 @@ internal fun writePdf(store: PointsStore, meetings: List<ClassMeeting>, title: S
             // The points, as many pages as they take.
             val lines = m.points.filter { !it.done }.map { "•  " + it.text } + m.points.filter { it.done }.map { "✓  " + it.text }
             val others = m.files.filter { !it.image && it.mime != "application/pdf" }.map { "▢  " + it.name }
-            var queue = lines + others
-            var first = true
-            do {
+            val queue = lines + others
+            val layouts = queue.map { layout(it, body) }
+            val header = layout(m.name, head)
+            val firstTop = Margin + 22f + header.height + 18f
+            val pages = paginate(
+                layouts.map { l -> (0 until l.lineCount).map { i -> (l.getLineBottom(i) - l.getLineTop(i)).toFloat() } },
+                firstCapacity = PageH - Margin - firstTop,
+                pageCapacity = (PageH - Margin * 2).toFloat(),
+            ).ifEmpty { listOf(emptyList()) }
+            pages.forEachIndexed { index, slices ->
                 page { c ->
                     var y = Margin.toFloat()
-                    if (first) {
+                    if (index == 0) {
                         c.drawText("${m.day.format(DayText).uppercase()} · ${clock(m.start)}", Margin.toFloat(), y + 10f, small)
                         y += 22f
-                        val h = layout(m.name, head)
-                        c.save(); c.translate(Margin.toFloat(), y); h.draw(c); c.restore()
-                        y += h.height + 18f
+                        c.save(); c.translate(Margin.toFloat(), y); header.draw(c); c.restore()
+                        y += header.height + 18f
                     }
-                    while (queue.isNotEmpty()) {
-                        val l = layout(queue.first(), body)
-                        if (y + l.height > PageH - Margin && !(first && y < 140f)) break
-                        c.save(); c.translate(Margin.toFloat(), y); l.draw(c); c.restore()
-                        y += l.height + 8f
-                        queue = queue.drop(1)
+                    slices.forEach { slice ->
+                        val l = layouts[slice.item]
+                        val top = l.getLineTop(slice.fromLine).toFloat()
+                        val height = (l.getLineBottom(slice.untilLine - 1) - l.getLineTop(slice.fromLine)).toFloat()
+                        c.save()
+                        c.clipRect(Margin.toFloat(), y, (Margin + width).toFloat(), y + height)
+                        c.translate(Margin.toFloat(), y - top)
+                        l.draw(c)
+                        c.restore()
+                        y += height
+                        if (slice.untilLine == l.lineCount && slice.item != layouts.lastIndex) y += 8f
                     }
                     if (number == 1) c.drawText(title.uppercase(), Margin.toFloat(), (PageH - 24).toFloat(), small)
                 }
-                first = false
-            } while (queue.isNotEmpty())
+            }
 
             m.files.forEach { a ->
                 val file = store.fileOf(a)
@@ -164,7 +174,7 @@ internal fun writePdf(store: PointsStore, meetings: List<ClassMeeting>, title: S
                             PdfRenderer(fd).use { r ->
                                 for (i in 0 until r.pageCount) {
                                     r.openPage(i).use { p ->
-                                        val scale = 2f
+                                        val scale = minOf(2f, 2000f / maxOf(p.width, p.height).coerceAtLeast(1))
                                         val bmp = Bitmap.createBitmap((p.width * scale).toInt().coerceAtLeast(1), (p.height * scale).toInt().coerceAtLeast(1), Bitmap.Config.ARGB_8888)
                                         bmp.eraseColor(Color.WHITE)
                                         p.render(bmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_PRINT)
@@ -212,4 +222,51 @@ private fun drawFitted(c: android.graphics.Canvas, bmp: Bitmap) {
     val h = bmp.height * s
     val dst = RectF(box.centerX() - w / 2, box.centerY() - h / 2, box.centerX() + w / 2, box.centerY() + h / 2)
     c.drawBitmap(bmp, Rect(0, 0, bmp.width, bmp.height), dst, Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG))
+}
+
+/** Lines [fromLine] until [untilLine] of one item, drawn on one page. */
+internal data class PageSlice(val item: Int, val fromLine: Int, val untilLine: Int)
+
+/**
+ * Split items into pages by line, so one point taller than a page flows onto the
+ * next instead of never fitting. A single line taller than a whole page is placed
+ * anyway (clipped) so pagination always makes progress.
+ */
+internal fun paginate(
+    lineHeights: List<List<Float>>,
+    firstCapacity: Float,
+    pageCapacity: Float,
+    gap: Float = 8f,
+): List<List<PageSlice>> {
+    val pages: MutableList<MutableList<PageSlice>> = mutableListOf()
+    var capacity = firstCapacity
+    fun newPage() {
+        pages.add(mutableListOf())
+        capacity = pageCapacity
+    }
+    if (lineHeights.isNotEmpty()) pages.add(mutableListOf())
+    lineHeights.forEachIndexed { item, heights ->
+        var from = 0
+        while (from < heights.size) {
+            var until = from
+            while (until < heights.size && heights[until] <= capacity) {
+                capacity -= heights[until]
+                until++
+            }
+            if (until == from) {
+                // Nothing fits here. Move to a fresh page unless this already is one,
+                // in which case place the line clipped rather than loop forever.
+                if (pages.last().isNotEmpty() || capacity < pageCapacity) {
+                    newPage()
+                    continue
+                }
+                capacity -= heights[until]
+                until++
+            }
+            pages.last() += PageSlice(item, from, until)
+            from = until
+        }
+        if (item != lineHeights.lastIndex) capacity -= gap
+    }
+    return pages
 }
