@@ -1,0 +1,64 @@
+name: Timetable or sync problem
+description: Report missing classes, incorrect dates, stale data or a failed sync.
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **This report is public.** Leave out names, registration numbers, full class IDs, passwords, OTPs and session details. Never attach backups, logs or saved VTOP pages. Crop or redact any screenshots first.
+        For security issues, [report privately](https://github.com/larpvit/larpvit-app/security/advisories/new).
+  - type: dropdown
+    id: campus
+    attributes:
+      label: Campus
+      options:
+        - Chennai
+        - Vellore
+        - Other or unsure
+    validations:
+      required: true
+  - type: dropdown
+    id: platform
+    attributes:
+      label: Platform
+      options:
+        - Android
+        - Windows
+        - Linux
+        - macOS
+        - iOS
+        - Other
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: App version and OS version
+      description: On Android, find the app version in Settings → About and help. If unavailable, enter unknown.
+      placeholder: "0.11.1 on Android 15"
+    validations:
+      required: true
+  - type: input
+    id: semester
+    attributes:
+      label: Selected semester and affected date or week
+      placeholder: "Winter 2026–27, week of 14 December"
+  - type: textarea
+    id: comparison
+    attributes:
+      label: What does VTOP show for the same semester, and what does the app show?
+      description: Include the exact message. If available, compare course counts, say whether attendance loads and check whether the calendar shows a working day, holiday or swapped day.
+      placeholder: |
+        VTOP shows 6 courses. Attendance loads in the app but Week says “No timetable yet” on a working day.
+    validations:
+      required: true
+  - type: textarea
+    id: sync
+    attributes:
+      label: What happened after syncing?
+      description: On Android, try Settings → Sync and semester → Sync now. Under Last sync → Stages, share the relevant stage name and duration if available.
+      placeholder: "Sync finished but the week is still empty."
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Other clues or cropped screenshots
+      description: A missing slot or just the two-letter class ID prefix (CH or VL) can help. Hide personal details, including anything in the background.

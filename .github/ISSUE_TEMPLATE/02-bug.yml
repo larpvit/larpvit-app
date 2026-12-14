@@ -1,0 +1,58 @@
+name: Other app bug
+description: Report a crash, broken feature or unexpected behaviour.
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **This report is public.** Leave out names, registration numbers, full class IDs, passwords, OTPs and session details. Never attach backups, logs or saved VTOP pages. Crop or redact any screenshots first.
+        For security issues, [report privately](https://github.com/larpvit/larpvit-app/security/advisories/new).
+  - type: dropdown
+    id: campus
+    attributes:
+      label: Campus
+      options:
+        - Chennai
+        - Vellore
+        - Other or unsure
+    validations:
+      required: true
+  - type: dropdown
+    id: platform
+    attributes:
+      label: Platform
+      options:
+        - Android
+        - Windows
+        - Linux
+        - macOS
+        - iOS
+        - Other
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: App version and OS version
+      description: On Android, find the app version in Settings → About and help. If unavailable, enter unknown.
+      placeholder: "0.11.1 on Android 15"
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How can we reproduce it?
+      description: Start with the screen you opened and list what you did. Mention if it happens only sometimes.
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: What did you expect and what happened instead?
+      description: Include any error message with personal details removed.
+    validations:
+      required: true
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Other clues or cropped screenshots
+      description: If this started after an update, include the last version that worked.

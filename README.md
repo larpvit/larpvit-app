@@ -127,6 +127,12 @@ For releases, link to the exact source revision and include the build scripts an
 
 </details>
 
+## Report a problem
+
+[Timetable or sync problem](https://github.com/larpvit/larpvit-app/issues/new?template=01-timetable.yml) · [Other app bug](https://github.com/larpvit/larpvit-app/issues/new?template=02-bug.yml) · [Chennai map correction](https://larpvit-map.sirmedrid.workers.dev/)
+
+GitHub issues are public. Remove personal details from screenshots and keep backups, logs and saved VTOP pages private. [Report security vulnerabilities privately](https://github.com/larpvit/larpvit-app/security/advisories/new).
+
 ## Licence
 
 Copyright © 2026 larpVIT contributors. The larpVIT code in this revision is licensed under the [GNU Affero General Public License, version 3 only](LICENSE) (SPDX `AGPL-3.0-only`). It comes without warranty. Third-party code, data, fonts and assets retain their own terms.
