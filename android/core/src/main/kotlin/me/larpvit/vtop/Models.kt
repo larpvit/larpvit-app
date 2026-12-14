@@ -16,7 +16,7 @@ data class AttendanceRow(
     val total: Int,
     /** VTOP's own figure as it prints it (the app works out its own, rounded up the same way). Null if unreadable. */
     val vtopPercent: Int?,
-    /** VL... class id, from the detail link. Empty if VTOP didn't give one. */
+    /** Campus-prefixed class id, from the detail link. Empty if VTOP didn't give one. */
     val classId: String,
     /** The detail link's arguments, for fetching day-by-day history. Empty if there was no link. */
     val detail: DetailKey = DetailKey(),

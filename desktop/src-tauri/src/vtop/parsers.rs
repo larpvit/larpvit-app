@@ -736,11 +736,11 @@ fn class_id_of(row: ElementRef, c: &[ElementRef]) -> String {
     normalize_class_id(&text(row))
 }
 
-/// VTOP class ids look like VL2026270100123: the longest VL+digits run, 8 characters or more.
+/// Keep the longest class ID from Vellore (VL) or Chennai (CH), including the campus prefix.
 pub fn normalize_class_id(value: &str) -> String {
     let compact: String = value.to_uppercase().chars().filter(|c| c.is_ascii_uppercase() || c.is_ascii_digit()).collect();
     let mut best = "";
-    for m in re("VL[0-9]+").find_iter(&compact) {
+    for m in re("(?:VL|CH)[0-9]+").find_iter(&compact) {
         if m.as_str().len() > best.len() {
             best = m.as_str();
         }

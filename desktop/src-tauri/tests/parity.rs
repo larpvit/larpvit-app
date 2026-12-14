@@ -127,3 +127,16 @@ fn captchas_solve_as_on_android() {
     }
     assert!(checked > 0);
 }
+
+#[test]
+fn chennai_timetable_retains_approved_courses() {
+    let page = fixture("timetable.html").replace("VL202627", "CH202627");
+    let courses = p::timetable(&page);
+    assert_eq!(courses.len(), 3);
+    let attendance = p::attendance(&fixture("attendance.html").replace("VL202627", "CH202627"));
+    assert_eq!(courses[0].class_id, "CH2026270100101");
+    assert_eq!(attendance[0].class_id, courses[0].class_id);
+    assert_eq!(courses[0].slot, "F1+TF1");
+    assert_eq!(p::normalize_class_id(" ch 2026270100101 "), "CH2026270100101");
+    assert_eq!(p::normalize_class_id("CH12"), "");
+}
