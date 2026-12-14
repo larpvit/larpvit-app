@@ -22,8 +22,8 @@ android {
         applicationId = "me.larpvit.app"
         minSdk = 26
         targetSdk = 36
-        versionCode = 19
-        versionName = "0.11.0"
+        versionCode = 20
+        versionName = "0.11.1"
     }
 
     // github: the APK on GitHub releases, which updates itself. play: the Play Store build, which

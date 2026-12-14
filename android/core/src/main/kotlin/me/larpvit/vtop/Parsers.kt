@@ -539,11 +539,11 @@ object Parsers {
         return normalizeClassId(row.text())
     }
 
-    /** VTOP class ids look like VL2026270100123: take the longest VL+digits run (≥ 8 chars). */
+    /** Keep the longest class ID from Vellore (VL) or Chennai (CH), including the campus prefix. */
     fun normalizeClassId(value: String): String {
         val compact = value.uppercase().replace(Regex("[^A-Z0-9]"), "")
-        return Regex("VL[0-9]+").findAll(compact).map { it.value }.maxByOrNull { it.length }
-            ?.takeIf { it.length >= 8 }.orEmpty()
+        return Regex("(?:VL|CH)[0-9]{6,}").findAll(compact).map { it.value }.maxByOrNull { it.length }
+            .orEmpty()
     }
 
     private fun clean(s: String) = s.replace(Regex("\\s+"), " ").trim()

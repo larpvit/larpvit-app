@@ -128,6 +128,38 @@ pub fn check_write(path: &str, _consent: &Consent) -> Res<()> {
     }
 }
 
+// Redirects cannot inherit consent from a previous request, even on the same campus.
+fn check_redirect(base: &reqwest::Url, target: &reqwest::Url) -> Res<()> {
+    if target.origin() != base.origin() || !target.username().is_empty() || target.password().is_some() {
+        return Err(VtopError::Blocked);
+    }
+    let path = percent_encoding::percent_decode_str(target.path()).decode_utf8().map_err(|_| VtopError::Blocked)?;
+    if path.contains(['%', '\\', ';']) || path.split('/').any(|s| s == ".." || s == ".") {
+        return Err(VtopError::Blocked);
+    }
+    check(&path)
+}
+
+fn campus_redirects(base: reqwest::Url) -> reqwest::redirect::Policy {
+    reqwest::redirect::Policy::custom(move |attempt| {
+        if attempt.previous().len() >= 10 || check_redirect(&base, attempt.url()).is_err() {
+            attempt.error(VtopError::Blocked)
+        } else {
+            attempt.follow()
+        }
+    })
+}
+
+#[test]
+fn redirects_require_same_origin_and_read_access() {
+    let base = reqwest::Url::parse("https://campus.test/vtop").unwrap();
+    assert!(check_redirect(&base, &base.join("/vtop/content").unwrap()).is_ok());
+    for path in ["https://other.test/", "https://campus.test:444/", "http://campus.test/",
+        "/vtop/paymentGateway", "/vtop/hostels/student/leave/3", "/vtop/messComplaint/%73ave"] {
+        assert!(check_redirect(&base, &base.join(path).unwrap()).is_err(), "{path}");
+    }
+}
+
 fn utc_now() -> String {
     chrono::Utc::now().format("%a, %d %b %Y %H:%M:%S GMT").to_string()
 }
@@ -154,6 +186,7 @@ impl Vtop {
         let mut headers = HeaderMap::new();
         headers.insert(USER_AGENT, HeaderValue::from_static(AGENT));
         let http = http_builder()
+            .redirect(campus_redirects(reqwest::Url::parse(base).expect("campus URL")))
             .cookie_provider(jar.clone())
             .default_headers(headers)
             .connect_timeout(std::time::Duration::from_secs(15))
@@ -389,7 +422,9 @@ impl Vtop {
         if !next.starts_with(&self.base.splitn(4, '/').take(3).collect::<Vec<_>>().join("/")) {
             return Err(VtopError::Blocked);
         }
-        let html = self.http.get(&next).send().await?.text().await?;
+        let next = reqwest::Url::parse(&next).map_err(|_| VtopError::Blocked)?;
+        check_redirect(&reqwest::Url::parse(&self.base).map_err(|_| VtopError::Blocked)?, &next)?;
+        let html = self.http.get(next).send().await?.text().await?;
         self.session = Some(p::session(&html).ok_or_else(|| VtopError::Unexpected("The code went through, but couldn't read the session.".into()))?);
         self.pending_otp = None;
         self.otp_wait = false;

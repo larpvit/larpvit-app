@@ -77,6 +77,19 @@ class ParsersTest {
     }
 
     @Test
+    fun chennaiTimetableRetainsApprovedCourses() {
+        val page = html("timetable.html").replace("VL202627", "CH202627")
+        val courses = Parsers.timetable(page)
+        assertEquals(listOf("PHY1001", "CSE2001", "STS1001"), courses.map { it.courseCode })
+        val attendance = Parsers.attendance(html("attendance.html").replace("VL202627", "CH202627"))
+        assertEquals("CH2026270100101", courses.first().classId)
+        assertEquals(courses.first().classId, attendance.first().classId)
+        assertEquals("F1+TF1", courses.first().slot)
+        assertEquals("CH2026270100101", Parsers.normalizeClassId(" ch 2026270100101 "))
+        assertEquals("", Parsers.normalizeClassId("CH12"))
+    }
+
+    @Test
     fun timetableKeepsNextSemestersRegisteredRows() {
         val courses = Parsers.timetable(html("timetable_registered.html"))
         assertEquals(listOf("BXYZ201", "BXYZ202", "BXYZ205"), courses.map { it.courseCode })

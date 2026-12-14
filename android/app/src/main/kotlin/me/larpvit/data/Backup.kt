@@ -4,7 +4,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import java.io.ByteArrayOutputStream
 import java.io.File
+import java.nio.file.Files
 import java.io.InputStream
 import java.io.OutputStream
 import java.util.zip.ZipEntry
@@ -29,6 +31,67 @@ object Backup {
 
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 
+    private const val MaxEntries = 4096
+    private const val MaxJson = 10 * 1024 * 1024
+    private const val MaxFiles = 2L * 1024 * 1024 * 1024
+    private const val MaxTotal = MaxFiles + 3L * MaxJson
+    private const val Reserve = 64L * 1024 * 1024
+
+    // Staging and the final copy can coexist. Keep space available for the OS.
+    internal fun restoreBudget(available: Long) = ((available.coerceAtLeast(Reserve) - Reserve) / 2).coerceAtMost(MaxTotal)
+
+    /** Count actual expanded bytes, including unknown entries and directory payloads. */
+    internal fun unpack(input: InputStream, staging: File, maxEntries: Int = MaxEntries,
+                        maxJson: Int = MaxJson, maxTotal: Long = MaxTotal): PointsBook {
+        val seen = mutableSetOf<String>()
+        var total = 0L
+        var fileBytes = 0L
+        val buffer = ByteArray(32 * 1024)
+        val points = File(staging, "points").apply { check(mkdir()) }
+        var manifest: Manifest? = null
+        var book = PointsBook()
+        ZipInputStream(input.buffered()).use { zip ->
+            while (true) {
+                val entry = zip.nextEntry ?: break
+                val name = entry.name
+                require(name.length <= 512 && seen.size < maxEntries && seen.add(name)) { "Too many or duplicate entries in backup." }
+                fun transfer(out: OutputStream?, limit: Long) {
+                    var bytes = 0L
+                    while (true) {
+                        val count = zip.read(buffer)
+                        if (count < 0) break
+                        bytes += count
+                        total += count
+                        require(bytes <= limit) { "Backup exceeds the restore size limit." }
+                        require(total <= maxTotal) { "Backup exceeds the restore size limit or available storage." }
+                        out?.write(buffer, 0, count)
+                    }
+                }
+                fun text(): String = ByteArrayOutputStream().also { transfer(it, maxJson.toLong()) }.toString("UTF-8")
+                when {
+                    entry.isDirectory -> transfer(null, 0)
+                    name == "larpvit.json" -> manifest = json.decodeFromString(Manifest.serializer(), text())
+                    name == "yours.json" -> File(staging, name).writeText(text())
+                    name == "points/book.json" -> book = json.decodeFromString(PointsBook.serializer(), text())
+                    name == "picture.jpg" || name.startsWith("points/") -> {
+                        val file = if (name == "picture.jpg") File(staging, name) else
+                            requireNotNull(attachmentFile(points, name.removePrefix("points/"))) { "Invalid attachment name." }
+                        val before = total
+                        file.outputStream().use { transfer(it, MaxFiles - fileBytes) }
+                        fileBytes += total - before
+                    }
+                    else -> transfer(null, maxJson.toLong())
+                }
+            }
+        }
+        val m = manifest ?: error("That isn't a larpVIT backup.")
+        require(m.app == "larpvit") { "That isn't a larpVIT backup." }
+        require(m.version <= Version) { "This backup is from a newer larpVIT. Update first." }
+        require(book.files.all { attachmentFile(points, it.file) != null }) { "Invalid attachment name." }
+        // Metadata alone must never adopt an existing local file.
+        return book.copy(files = book.files.filter { File(points, it.file).isFile })
+    }
+
     /** Bytes the points' files take on this phone. */
     fun size(repo: Repo): Long = repo.points.dir.walkTopDown().filter { it.isFile }.sumOf { it.length() } +
         repo.picturePhoto.takeIf { it.exists() }?.length().let { it ?: 0 }
@@ -36,8 +99,16 @@ object Backup {
     suspend fun write(repo: Repo, out: OutputStream, withFiles: Boolean) = withContext(Dispatchers.IO) {
         val s = repo.state.value
         val book = repo.points.book.value
+        var fileBytes = 0L
+        var entries = 0
+        fun account(bytes: Long = 0) {
+            fileBytes += bytes
+            require(++entries <= MaxEntries && fileBytes <= MaxFiles) { "Backup too large. Try without files." }
+        }
         ZipOutputStream(out.buffered()).use { zip ->
             fun put(name: String, bytes: ByteArray) {
+                require(bytes.size <= MaxJson) { "Backup data too large." }
+                account()
                 zip.putNextEntry(ZipEntry(name))
                 zip.write(bytes)
                 zip.closeEntry()
@@ -49,13 +120,15 @@ object Backup {
             if (withFiles) {
                 book.files.forEach { a ->
                     val f = repo.points.fileOf(a)
-                    if (f.exists()) {
+                    if (f.isFile) {
+                        account(f.length())
                         zip.putNextEntry(ZipEntry("points/" + f.name))
                         f.inputStream().use { it.copyTo(zip) }
                         zip.closeEntry()
                     }
                 }
                 repo.picturePhoto.takeIf { it.exists() }?.let { f ->
+                    account(f.length())
                     zip.putNextEntry(ZipEntry("picture.jpg"))
                     f.inputStream().use { it.copyTo(zip) }
                     zip.closeEntry()
@@ -73,53 +146,27 @@ object Backup {
      * copy wins); look, codes and names are replaced. Throws on anything that isn't one.
      */
     suspend fun read(repo: Repo, input: InputStream): Restored = withContext(Dispatchers.IO) {
-        val staging = File(repo.points.dir.parentFile, "restore").apply { deleteRecursively(); mkdirs() }
-        var manifest: Manifest? = null
-        var yours: Yours? = null
-        var book: PointsBook? = null
+        val dir = repo.points.dir
+        val staging = Files.createTempDirectory(dir.parentFile!!.toPath(), "restore-").toFile()
         try {
-            ZipInputStream(input.buffered()).use { zip ->
-                var total = 0L
-                while (true) {
-                    val e = zip.nextEntry ?: break
-                    val name = e.name
-                    // Only flat names we wrote ourselves; nothing can climb out of the folder.
-                    if (e.isDirectory || ".." in name || name.startsWith("/") || "\\" in name) continue
-                    when {
-                        name == "larpvit.json" -> manifest = json.decodeFromString(Manifest.serializer(), zip.readBytes().decodeToString())
-                        name == "yours.json" -> yours = json.decodeFromString(Yours.serializer(), zip.readBytes().decodeToString())
-                        name == "points/book.json" -> book = json.decodeFromString(PointsBook.serializer(), zip.readBytes().decodeToString())
-                        name == "picture.jpg" || (name.startsWith("points/") && name.count { it == '/' } == 1) -> {
-                            val out = File(staging, name.removePrefix("points/"))
-                            out.outputStream().use { o ->
-                                val buf = ByteArray(64 * 1024)
-                                while (true) {
-                                    val n = zip.read(buf)
-                                    if (n < 0) break
-                                    total += n
-                                    if (total > 2L * 1024 * 1024 * 1024) error("That file is too big to be a backup.")
-                                    o.write(buf, 0, n)
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-            val m = manifest ?: error("That isn't a larpVIT backup.")
-            if (m.app != "larpvit") error("That isn't a larpVIT backup.")
-            if (m.version > Version) error("This backup is from a newer larpVIT. Update first.")
-            val incoming = book ?: PointsBook()
-            // Files first, then the book that points at them.
-            staging.listFiles()?.forEach { f ->
-                if (f.name == "picture.jpg") {
-                    repo.picturePhoto.parentFile?.mkdirs()
-                    f.copyTo(repo.picturePhoto, overwrite = true)
-                } else if (incoming.files.any { it.file == f.name }) {
-                    f.copyTo(File(repo.points.dir, f.name), overwrite = true)
-                }
+            val incoming = unpack(input, staging, maxTotal = restoreBudget(staging.usableSpace))
+            val yours = File(staging, "yours.json").takeIf { it.isFile }?.let {
+                json.decodeFromString(Yours.serializer(), it.readText())
             }
             val here = repo.points.book.value
-            val files = incoming.files.filter { File(repo.points.dir, it.file).exists() }
+            val owners = here.files.associateBy { it.file }
+            val files = incoming.files
+            val targets = files.associateWith { a ->
+                val target = requireNotNull(attachmentFile(dir, a.file)) { "Invalid attachment name." }
+                require(!target.exists() || owners[a.file]?.id == a.id) { "Attachment name already in use." }
+                target
+            }
+            require(files.map { it.file }.distinct().size == files.size) { "Duplicate attachment name." }
+            File(staging, "picture.jpg").takeIf { it.isFile }?.let {
+                repo.picturePhoto.parentFile?.mkdirs()
+                it.copyTo(repo.picturePhoto, overwrite = true)
+            }
+            for ((a, target) in targets) File(staging, "points/" + a.file).copyTo(target, overwrite = true)
             val merged = PointsBook(
                 points = (here.points.filterNot { p -> incoming.points.any { it.id == p.id } } + incoming.points),
                 files = (here.files.filterNot { f -> files.any { it.id == f.id } } + files),
