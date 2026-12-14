@@ -387,4 +387,16 @@ function revisionAgenda(now, exams, meetings, actions) {
     .sort((a, b) => Number(!!a.status) - Number(!!b.status) || a.day - b.day || a.start - b.start);
 }
 
-if (typeof module !== "undefined") module.exports = { redistributeSkipped, revisionAgenda, rankedBreaks, scheduleChanges, revisionOptions, Rules, parseSlots, splitSlots, Dates, calendarOf, planFor, remainingFor, weekOf, facultyKey, matchKey, clubName, revisionPlan };
+// Run stop once el leaves the document, so navigating away cannot leave a camera
+// or timer running behind the next screen. Re-adding el in the same redraw is fine:
+// observer callbacks run after the redraw, when el is connected again. Returns a
+// cancel function for when stop already ran by hand.
+function stopWhenRemoved(el, stop) {
+  const watcher = new MutationObserver(() => {
+    if (!el.isConnected) { watcher.disconnect(); stop(); }
+  });
+  watcher.observe(document.documentElement, { childList: true, subtree: true });
+  return () => watcher.disconnect();
+}
+
+if (typeof module !== "undefined") module.exports = { stopWhenRemoved, redistributeSkipped, revisionAgenda, rankedBreaks, scheduleChanges, revisionOptions, Rules, parseSlots, splitSlots, Dates, calendarOf, planFor, remainingFor, weekOf, facultyKey, matchKey, clubName, revisionPlan };
