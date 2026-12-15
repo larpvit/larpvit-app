@@ -661,6 +661,44 @@ fn safe_name(name: &str) -> String {
     }
 }
 
+/// A preview folder for the exact key: a readable prefix of at most 40 characters,
+/// then a hyphen and the full SHA-256 of the key in hex, so keys that differ only
+/// in punctuation never share a folder.
+fn cache_folder_name(key: &str) -> String {
+    use sha2::{Digest, Sha256};
+
+    let prefix: String = key
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | '-') { c } else { '_' })
+        .take(40)
+        .collect();
+    let prefix = prefix.trim_matches(|c| c == '.' || c == '-');
+    let prefix = if prefix.is_empty() { "file" } else { prefix };
+    let hash = Sha256::digest(key.as_bytes());
+    let hash: String = hash.iter().map(|byte| format!("{byte:02x}")).collect();
+    format!("{prefix}-{hash}")
+}
+
+/// Whether `name` came from `cache_folder_name`: a prefix, a hyphen, 64 hex digits.
+fn is_cache_folder_name(name: &str) -> bool {
+    let Some((prefix, hash)) = name.rsplit_once('-') else { return false };
+    !prefix.is_empty() && hash.len() == 64
+        && hash.bytes().all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
+}
+
+/// Preview folders from before the hash naming are dropped at startup. A preview
+/// can always be fetched again; saved copies in Downloads are never touched here.
+fn sweep_old_previews(previews: &std::path::Path) {
+    let Ok(entries) = std::fs::read_dir(previews) else { return };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let name = path.file_name().and_then(|name| name.to_str()).unwrap_or_default();
+        if path.is_dir() && !is_cache_folder_name(name) {
+            std::fs::remove_dir_all(&path).ok();
+        }
+    }
+}
+
 #[cfg(desktop)]
 fn downloads() -> Option<PathBuf> {
     dirs::download_dir().map(|d| d.join("larpVIT"))
@@ -691,7 +729,7 @@ fn finished_file(folder: &std::path::Path) -> Option<PathBuf> {
 /// copy in Downloads/larpVIT.
 #[tauri::command]
 async fn fetch_file(app: State<'_, App>, kind: String, args: BTreeMap<String, String>, key: String, save: bool) -> Out<Value> {
-    let folder = app.store.previews().join(safe_name(&key));
+    let folder = app.store.previews().join(cache_folder_name(&key));
     let path = match finished_file(&folder) {
         Some(p) => p,
         None => {
@@ -887,6 +925,7 @@ pub fn run() {
             let dir = tauri_app.path().app_data_dir()?;
             let cache = tauri_app.path().app_cache_dir()?;
             let store = Store::new(dir, cache);
+            sweep_old_previews(store.previews());
             let mut v = Vtop::new(MODEL.and_then(Solver::parse), campus(&store.campus()).1);
             v.otp_wait = store.read(OTP_WAIT).as_deref() == Some("1");
             if let Some((u, p)) = store.credentials() {
@@ -928,6 +967,7 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     use super::finished_file;
+    use super::{cache_folder_name, is_cache_folder_name};
 
     #[test]
     fn only_a_complete_file_counts_as_fetched() {
@@ -941,5 +981,29 @@ mod tests {
         std::fs::write(dir.join("notes.pdf"), b"PDFDATA").unwrap();
         assert_eq!(finished_file(&dir), Some(dir.join("notes.pdf")));
         std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn cache_folder_names_do_not_collide_on_punctuation() {
+        let names: std::collections::HashSet<_> =
+            ["a/b", "a:b", "a b", "a_b"].into_iter().map(cache_folder_name).collect();
+        assert_eq!(names.len(), 4);
+
+        let name = cache_folder_name("course/notes.pdf");
+        assert_eq!(name, cache_folder_name("course/notes.pdf"));
+        assert!(name.startsWith("course_notes.pdf-"));
+        assert!(is_cache_folder_name(&name));
+        assert!(!is_cache_folder_name("course_notes.pdf"));
+        assert_eq!(
+            cache_folder_name("abc"),
+            "abc-ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+        );
+
+        let first = cache_folder_name(&format!("{}1", "a".repeat(100)));
+        let second = cache_folder_name(&format!("{}2", "a".repeat(100)));
+        assert_ne!(first, second);
+        assert_eq!(first.len(), 105);
+        assert_eq!(second.len(), 105);
+        assert!(first.startsWith(&format!("{}-", "a".repeat(40))));
     }
 }
