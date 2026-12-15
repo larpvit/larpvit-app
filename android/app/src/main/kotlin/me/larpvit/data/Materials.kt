@@ -146,7 +146,7 @@ class MaterialsStore(private val context: Context, private val repo: Repo, val f
     fun rows(cached: CachedCourse, snapshot: Snapshot?): List<MaterialRow> {
         val (names, ids) = myFaculty(cached.course, snapshot)
         val course = cached.course.let { it.copy(name = repo.state.value.aliases.courseName(it.code, it.name)) }
-        return cached.page.materials.map { m ->
+        return cached.page.materials.distinctBy { it.fileId }.map { m ->
             val mine = (m.uploaderId.isNotEmpty() && m.uploaderId in ids) || facultyKey(m.uploader) in names
             MaterialRow(course, m, cached.page.modules[m.module].orEmpty(), mine)
         }.sortedWith(compareByDescending<MaterialRow> { it.mine }.thenByDescending { it.day })

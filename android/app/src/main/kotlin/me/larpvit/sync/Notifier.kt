@@ -15,6 +15,7 @@ import me.larpvit.MainActivity
 import me.larpvit.R
 import me.larpvit.data.Alert
 import me.larpvit.data.AlertChannel
+import me.larpvit.data.cacheId
 
 /**
  * Posts [Alert]s, each at most once: keys already sent are remembered (the last few
@@ -49,10 +50,10 @@ object Notifier {
                 if (list.size >= 3) {
                     val style = NotificationCompat.InboxStyle()
                     list.forEach { style.addLine("${it.title} · ${it.text}") }
-                    nm.notify(channel.id.hashCode(), builder(context, channel, channel.title, "${list.size} updates").setStyle(style).build())
+                    nm.notify(channel.id, 0, builder(context, channel, channel.title, "${list.size} updates").setStyle(style).build())
                 } else {
                     list.forEach {
-                        nm.notify(it.key.hashCode(), builder(context, channel, it.title, it.text)
+                        nm.notify(cacheId(it.key), 1, builder(context, channel, it.title, it.text)
                             .setStyle(NotificationCompat.BigTextStyle().bigText(it.text)).build())
                     }
                 }
