@@ -64,6 +64,28 @@ class PlanningTest {
     }
 
     @Test
+    fun examBudgetClampsFarFutureCutoffsAndRejectsBadCounts() {
+        val monday = java.time.LocalDate.of(2026, 12, 14)
+        val max = java.time.LocalDate.MAX
+        fun budget(attended: Int, total: Int, calendar: AcademicCalendar): ExamBudget? {
+            val att = row.copy(classType = "Theory", attended = attended, total = total)
+            val course = me.larpvit.vtop.TimetableCourse("1", att.courseCode, att.courseName, att.classType,
+                1.0, "A1", "", "")
+            val snapshot = snap().copy(attendance = listOf(att), timetable = listOf(course), calendar = calendar)
+            return snapshot.examBudget(weekOf(snapshot).getValue(1).first(), monday.atTime(7, 0))
+        }
+        val farEnd = AcademicCalendar("S", monday, max, max, emptyList())
+        assertEquals(ExamBudget("FAT", 29, true), budget(0, 0, farEnd))
+        val farCat = farEnd.copy(days = listOf(CalDay(max, "CAT-1", 0, null)))
+        assertEquals(ExamBudget("CAT 1", 29, true), budget(0, 0, farCat))
+        assertNull(budget(-1, 0, farEnd))
+        assertNull(budget(0, -1, farEnd))
+        assertNull(budget(1, 0, farEnd))
+        assertNull(budget(5, 4, farEnd))
+        assertEquals(ExamBudget("FAT", 115, true), budget(Int.MAX_VALUE, Int.MAX_VALUE, farEnd))
+    }
+
+    @Test
     fun namesKeepExtensionsAndColorsSurviveSettingsRestore() {
         val file = Attachment("a", "CS", "2026-12-14", 0, "file", "a.pdf", "one.two.pdf", "application/pdf", 0)
         assertEquals("one.two", file.stem)
