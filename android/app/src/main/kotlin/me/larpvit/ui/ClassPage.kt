@@ -203,8 +203,11 @@ internal fun ClassPageScreen(route: Route.ClassPage) {
     val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
         val f = shot?.let { File(it) }
         if (ok && f != null && f.exists() && f.length() > 0) {
-            repo.points.keep(route.code, date, start, f, Attachment.Photo, "Photo ${LocalDateTime.now().format(DateTimeFormatter.ofPattern("d MMM HH.mm", Locale.ENGLISH))}.jpg", "image/jpeg")
-            haptics.confirm()
+            // Null means the book could not be saved (keep removes the file and the store
+            // toasts), so only confirm a photo that was actually kept.
+            if (repo.points.keep(route.code, date, start, f, Attachment.Photo, "Photo ${LocalDateTime.now().format(DateTimeFormatter.ofPattern("d MMM HH.mm", Locale.ENGLISH))}.jpg", "image/jpeg") != null) {
+                haptics.confirm()
+            }
         } else f?.delete()
         shot = null
     }
