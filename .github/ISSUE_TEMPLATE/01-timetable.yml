@@ -6,6 +6,18 @@ body:
       value: |
         **This report is public.** Leave out names, registration numbers, full class IDs, passwords, OTPs and session details. Never attach backups, logs or saved VTOP pages. Crop or redact any screenshots first.
         For security issues, [report privately](https://github.com/larpvit/larpvit-app/security/advisories/new).
+  - type: checkboxes
+    id: triage
+    attributes:
+      label: Before submitting
+      description: Read the [contribution rules](https://github.com/larpvit/larpvit-app/blob/main/CONTRIBUTING.md). One problem per report. Please wait for triage before sending a batch or writing a PR.
+      options:
+        - label: I checked existing issues and PRs for this problem.
+          required: true
+        - label: I observed this problem myself or can provide a failing test with sample data.
+          required: true
+        - label: This report covers one problem and contains no personal or sensitive information.
+          required: true
   - type: dropdown
     id: campus
     attributes:
@@ -62,3 +74,10 @@ body:
     attributes:
       label: Other clues or cropped screenshots
       description: A missing slot or just the two-letter class ID prefix (CH or VL) can help. Hide personal details, including anything in the background.
+  - type: textarea
+    id: verification
+    attributes:
+      label: How did you verify this?
+      description: A short first-hand observation is enough. For source reviews, include a minimal failing test or reproduction with sample data. Disclose substantial AI assistance and what you checked yourself.
+    validations:
+      required: true

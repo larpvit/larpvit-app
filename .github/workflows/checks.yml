@@ -1,0 +1,28 @@
+name: Contribution checks
+on:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: "22"
+      - run: node --test desktop/tests/*.test.cjs
+      - name: Test the campus map with local fixtures
+        working-directory: map-service
+        run: npm ci --ignore-scripts && npm test
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          distribution: temurin
+          java-version: "17"
+      # These suites use synthetic fixtures and do not need the private slot table or model.
+      - working-directory: android
+        run: bash gradlew --no-daemon :core:test --tests '*SlotGridTest' --tests '*WatchedWindowsTest' :app:testGithubDebugUnitTest --tests '*SecureWhileHoldersTest' --tests '*FacultySyncTest' --tests '*RouteTest' --tests '*HomeRemindersTest' --tests '*BackupSafetyTest'
