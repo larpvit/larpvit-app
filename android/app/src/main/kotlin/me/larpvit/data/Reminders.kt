@@ -13,5 +13,5 @@ internal fun List<Reminder>.toJson(): String = JSONArray(map {
 
 internal fun remindersFromJson(text: String): List<Reminder> = runCatching {
     val a = JSONArray(text)
-    List(a.length()) { a.getJSONObject(it) }.map { Reminder(it.getLong("id"), it.getString("title"), LocalDate.parse(it.getString("date"))) }
+    a.readItems { Reminder(it.getLong("id"), it.getString("title"), LocalDate.parse(it.getString("date"))) }
 }.getOrDefault(emptyList())

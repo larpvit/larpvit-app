@@ -225,6 +225,7 @@ fun classReminders(
     while (!day.atStartOfDay().isAfter(end)) {
         val order = snapshot.calendar?.timetableDay(day) ?: if (snapshot.calendar == null) day.dayOfWeek.value else null
         for (slot in order?.let { week[it] }.orEmpty()) {
+            if (slot.meeting.start !in 0..1439) continue
             val start = day.atTime(slot.meeting.start / 60, slot.meeting.start % 60)
             val at = start.minusMinutes(prefs.beforeClass.toLong())
             if (!at.isAfter(now) || start.isAfter(end)) continue

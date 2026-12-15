@@ -38,11 +38,19 @@ class FileStore(private val context: Context) {
 
     private fun dir(key: String) = File(root, folderName(key))
 
-    private fun folderName(key: String) = key.replace(Regex("[^A-Za-z0-9_.-]"), "_")
+    private fun folderName(key: String) = cacheId(key)
+
+    // Saved files predate hashed paths. Adopt them only when the stored key matches.
+    private fun migrate(folder: File): File {
+        val key = File(folder, KEY).takeIf { it.isFile }?.readText() ?: return folder
+        val dest = dir(key)
+        if (dest == folder || dest.exists()) return folder
+        return if (folder.renameTo(dest)) dest else folder
+    }
 
     /** [key]'s copy fetched just to read, if it's still there. */
     fun preview(key: String): File? =
-        File(previews, folderName(key)).listFiles().orEmpty().firstOrNull { it.isFile && !it.name.startsWith(".") }
+        File(previews, folderName(key)).takeIf { File(it, KEY).takeIf { k -> k.isFile }?.readText() == key }?.listFiles().orEmpty().firstOrNull { it.isFile && !it.name.startsWith(".") }
 
     /** Moves a read-only copy into Downloads, so it stays. */
     fun keep(key: String): File? {
@@ -71,7 +79,8 @@ class FileStore(private val context: Context) {
     }
 
     private fun scan(): Map<String, File> =
-        root.listFiles().orEmpty().filter { it.isDirectory }.mapNotNull { d ->
+        root.listFiles().orEmpty().filter { it.isDirectory }.mapNotNull { folder ->
+            val d = migrate(folder)
             val key = File(d, KEY).takeIf { it.exists() }?.readText() ?: return@mapNotNull null
             // An empty file from an older version isn't saved: it can be fetched again.
             val file = d.listFiles().orEmpty().firstOrNull { it.isFile && !it.name.startsWith(".") && it.length() > 0 } ?: return@mapNotNull null
@@ -97,6 +106,7 @@ class FileStore(private val context: Context) {
                 }
             }
             val folder = if (preview) File(previews, folderName(key)) else dir(key)
+            check(!folder.exists() || File(folder, KEY).readText() == key)
             folder.deleteRecursively()
             folder.mkdirs()
             File(folder, KEY).writeText(key)
@@ -115,7 +125,8 @@ class FileStore(private val context: Context) {
     }
 
     fun delete(key: String) {
-        dir(key).deleteRecursively()
+        val folder = file(key)?.parentFile ?: dir(key)
+        if (File(folder, KEY).takeIf { it.isFile }?.readText() == key) folder.deleteRecursively()
         _saved.update { it - key }
     }
 

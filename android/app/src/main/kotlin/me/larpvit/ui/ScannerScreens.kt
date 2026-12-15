@@ -139,6 +139,7 @@ internal fun ScannerHost() {
     val repo = LocalRepo.current
     val state by repo.scanner.state.collectAsState()
     val s = state ?: return
+    DisposableEffect(Unit) { onDispose { pageCache.evictAll() } }
     var screen by rememberSaveable { mutableStateOf("camera") }
     var crop by rememberSaveable { mutableStateOf<Long?>(null) }
     var askClose by remember { mutableStateOf(false) }
@@ -399,7 +400,9 @@ private fun DarkIcon(icon: me.larpvit.design.RisoIcon, description: String, size
 // ---- rendering cache -----------------------------------------------------------------------
 
 /** Rendered pages, keyed by everything that changes how they look; a few dozen at most. */
-private val pageCache = object : android.util.LruCache<String, ImageBitmap>(40) {}
+private val pageCache = object : android.util.LruCache<String, ImageBitmap>(24 * 1024 * 1024) {
+    override fun sizeOf(key: String, value: ImageBitmap) = value.width * value.height * 4
+}
 
 private fun pageKey(p: ScanPage, side: Int) = buildString {
     append(side).append('|').append(p.filter).append('|').append(p.turns)
@@ -417,7 +420,8 @@ private fun rememberPage(p: ScanPage, side: Int): ImageBitmap? {
     val img by produceState(cached, key) {
         if (value == null) {
             value = withContext(Dispatchers.Default) {
-                val parts = p.shots.mapNotNull { Render.shot(it.file, it.quad, p.turns, p.filter, side) }
+                val partSide = minOf(side, kotlin.math.sqrt(4_000_000.0 / p.shots.size.coerceAtLeast(1)).toInt())
+                val parts = p.shots.mapNotNull { Render.shot(it.file, it.quad, p.turns, p.filter, partSide) }
                 when (parts.size) {
                     0 -> null
                     1 -> parts[0]
@@ -431,15 +435,16 @@ private fun rememberPage(p: ScanPage, side: Int): ImageBitmap? {
 
 /** Photos one above the other on white, as a combined page will print. */
 private fun stack(parts: List<android.graphics.Bitmap>): android.graphics.Bitmap {
-    val w = parts.maxOf { it.width }
+    val ratio = parts.sumOf { it.height.toDouble() / it.width } + (parts.size + 1) / 30.0
+    val w = minOf(parts.maxOf { it.width }, kotlin.math.sqrt(4_000_000 / ratio).toInt(), (8192 / ratio).toInt()).coerceAtLeast(1)
     val gap = w / 30
-    val h = parts.sumOf { it.height * w / it.width } + gap * (parts.size + 1)
+    val h = (parts.sumOf { (it.height * w / it.width).coerceAtLeast(1) } + gap * (parts.size + 1)).coerceAtMost(8192)
     val out = android.graphics.Bitmap.createBitmap(w, h, android.graphics.Bitmap.Config.ARGB_8888)
     val c = android.graphics.Canvas(out)
     c.drawColor(android.graphics.Color.WHITE)
     var y = gap
     parts.forEach { b ->
-        val bh = b.height * w / b.width
+        val bh = (b.height * w / b.width).coerceAtLeast(1)
         c.drawBitmap(b, null, android.graphics.Rect(0, y, w, y + bh), android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG))
         y += bh + gap
     }
@@ -603,9 +608,15 @@ private fun EditorScreen(s: ScanState, onCamera: (Into) -> Unit, onCrop: (Long) 
                     export(null) { pdf ->
                         val f = repo.points.newFile("pdf")
                         withContext(Dispatchers.IO) { f.writeBytes(pdf.bytes) }
-                        repo.points.keep(spot.course, spot.date, spot.start, f, me.larpvit.data.Attachment.Scan, fileName, "application/pdf")
-                        haptics.confirm()
-                        repo.scanner.close()
+                        if (repo.points.keep(spot.course, spot.date, spot.start, f, me.larpvit.data.Attachment.Scan, fileName, "application/pdf") != null) {
+                            haptics.confirm()
+                            repo.scanner.close()
+                        } else {
+                            // Not kept: stay open with the pages intact so it can be retried,
+                            // saved or shared instead of being lost behind a success close.
+                            haptics.reject()
+                            note = "Couldn't keep this scan in the class. Try again, or Save or Share it instead."
+                        }
                     }
                 }, enabled = s.pages.isNotEmpty() && busy == null, accent = true, fillWidth = true, modifier = Modifier.fillMaxWidth())
                 Spacer(Modifier.height(10.dp))

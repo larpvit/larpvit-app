@@ -33,10 +33,13 @@ class MapStore(private val context: Context, private val scope: CoroutineScope, 
     private val _state = MutableStateFlow(State())
     val state: StateFlow<State> = _state
 
+    private var loading: kotlinx.coroutines.Job? = null
+
     /** Reads the map once, off the main thread. */
-    fun ensure() {
-        if (_state.value.map != null) return
-        scope.launch(Dispatchers.IO) {
+
+    @Synchronized fun ensure() {
+        if (_state.value.map != null || loading?.isActive == true) return
+        loading = scope.launch(Dispatchers.IO) {
             if (chennai) updates.offline()?.let { _state.value = it; return@launch }
             // Older versions kept a downloaded copy here; it's never read again.
             if (!chennai) File(context.filesDir, "campus-map").takeIf { it.exists() }?.deleteRecursively()

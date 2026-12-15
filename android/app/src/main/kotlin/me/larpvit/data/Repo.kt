@@ -92,6 +92,8 @@ class Repo(private val context: Context) {
     private val prefs = context.getSharedPreferences("larpvit", Context.MODE_PRIVATE)
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val lock = Mutex()
+    // Look changes are read, changed and saved as one step, so two at once can't lose one.
+    private val lookLock = Any()
     private var client = newClient(me.larpvit.vtop.Campus.of(prefs.getString(K_CAMPUS, null)))
 
     private fun newClient(campus: me.larpvit.vtop.Campus): VtopClient {
@@ -165,6 +167,12 @@ class Repo(private val context: Context) {
     val facultyFocus = MutableStateFlow<String?>(null)
 
     init {
+        runCatching {
+            Backup.recover(context.filesDir) { look, codes, aliases ->
+                check(prefs.edit().putString(K_LOOK, look.toJson()).putString(K_CODES, aliasesToJson(codes))
+                    .putString(K_ALIASES, aliasesToJson(aliases)).commit())
+            }
+        }.onFailure { Log.w(TAG, "Restore recovery incomplete: " + it.javaClass.simpleName) }
         scope.launch { context.getExternalFilesDir(null)?.let { File(it, "vtop-pages").deleteRecursively() } }
         val creds = credentials()
         _state.value = UiState(
@@ -345,13 +353,13 @@ class Repo(private val context: Context) {
         sync()
     }
 
-    fun setLook(l: Look) {
+    fun setLook(l: Look) = synchronized(lookLock) {
         prefs.edit().putString(K_LOOK, l.toJson()).apply()
         _state.update { it.copy(look = l) }
         NowWidget.refresh(context)
     }
 
-    fun updateLook(change: (Look) -> Look) = setLook(change(_state.value.look))
+    fun updateLook(change: (Look) -> Look) = synchronized(lookLock) { setLook(change(_state.value.look)) }
 
     fun setAppLock(on: Boolean) {
         prefs.edit().putBoolean(K_LOCK, on).apply()
@@ -410,8 +418,12 @@ class Repo(private val context: Context) {
 
     /** A restore from a .larpvit file: your look, short codes and course names, all at once. */
     fun restoreYours(look: Look, codes: Map<String, String>, aliases: Map<String, String>) {
-        check(prefs.edit().putString(K_LOOK, look.toJson()).putString(K_CODES, aliasesToJson(codes)).putString(K_ALIASES, aliasesToJson(aliases)).commit()) { "Could not save settings." }
-        _state.update { it.copy(look = look, codes = codes, aliases = aliases, pictureAt = picturePhoto.lastModified()) }
+        // A restored look is held to the same palette and Home migration as a loaded one.
+        val kept = look.sanitized()
+        synchronized(lookLock) {
+            check(prefs.edit().putString(K_LOOK, kept.toJson()).putString(K_CODES, aliasesToJson(codes)).putString(K_ALIASES, aliasesToJson(aliases)).commit()) { "Could not save settings." }
+            _state.update { it.copy(look = kept, codes = codes, aliases = aliases, pictureAt = picturePhoto.lastModified()) }
+        }
         NowWidget.refresh(context)
     }
 
@@ -494,7 +506,26 @@ class Repo(private val context: Context) {
 
     /** Circulars, faculty projects and what's open, now: opening one of those screens for the first time, or a pull. */
     suspend fun refreshWatched() {
-        val (circulars, projects, windows) = onVtop { c -> Triple(c.circulars(), c.facultyProjects(), c.openWindows()) }
+        val (circulars, projects, windows) = onVtop { c ->
+            var firstFailure: VtopException? = null
+            fun <T> read(block: () -> T): T? = try {
+                block()
+            } catch (e: SessionExpired) {
+                throw e
+            } catch (e: BadCredentials) {
+                throw e
+            } catch (e: VtopException) {
+                if (firstFailure == null) firstFailure = e
+                null
+            }
+            val circulars = read { c.circulars() }
+            val projects = read { c.facultyProjects() }
+            val windows = read { c.openWindows() }
+            // All three failing is the old error, not a quiet refresh that keeps stale lists.
+            // A failed one alone is null, so withWatched keeps its last good list, as in sync.
+            if (circulars == null && projects == null && windows == null) firstFailure?.let { throw it }
+            Triple(circulars, projects, windows)
+        }
         val now = System.currentTimeMillis()
         updateSnapshot { it.copy(feeds = it.feeds.withWatched(circulars, projects, windows, now)) }
     }
@@ -794,6 +825,8 @@ class Repo(private val context: Context) {
                 calendarAt = old?.calendarAt ?: 0,
                 faculty = old?.faculty.orEmpty(),
                 facultyAt = old?.facultyAt ?: 0,
+                facultyTriedAt = old?.facultyTriedAt ?: 0,
+                pendingHistory = old?.pendingHistory.orEmpty(),
                 feeds = _state.value.snapshot?.feeds ?: HomeFeeds(),
                 moodle = _state.value.snapshot?.moodle.orEmpty(),
                 moodleAt = _state.value.snapshot?.moodleAt ?: 0,
@@ -816,13 +849,14 @@ class Repo(private val context: Context) {
             val history = old?.history.orEmpty().filterKeys { k -> attendance.any { it.key == k } }.toMutableMap()
             val stale = attendance.filter { row ->
                 val prev = before[row.key]
-                row.detail.usable && (row.key !in history || prev == null || prev.attended != row.attended || prev.total != row.total)
+                row.detail.usable && (row.key in full.pendingHistory || row.key !in history || prev == null || prev.attended != row.attended || prev.total != row.total)
             }
+            val pending = mutableSetOf<String>()
             stale.forEachIndexed { i, row ->
                 section("Attendance history ${i + 1}/${stale.size}", "history", creds, full) { client.attendanceDetail(row, semester.id) }
-                    ?.let { history[row.key] = it }
+                    ?.let { history[row.key] = it } ?: run { pending += row.key }
             }
-            full = full.copy(history = history)
+            full = full.copy(history = history, pendingHistory = pending)
 
             // Academics: each section on its own, so one odd page keeps its old data
             // instead of failing the sync. Session expiry still re-logs in (withSession).
@@ -910,18 +944,27 @@ class Repo(private val context: Context) {
                 cal?.let { full = full.copy(calendar = it, calendarAt = now) }
                 if (groupsSeen.isNotEmpty()) full = full.copy(feeds = full.feeds.copy(classGroups = groupsSeen))
             }
-            if (full.timetable.isNotEmpty() && (full.facultyAt == 0L || now - full.facultyAt > 7 * 24 * 3_600_000L)) {
+            if (full.timetable.isNotEmpty() && facultyRefreshDue(full.facultyAt, full.facultyTriedAt, now)) {
                 // Each of your teachers through VTOP's own faculty search: the hit whose name
-                // matches (or the only hit), then its card.
+                // matches (or the only hit), then its card. A search that ran but found no
+                // card is an empty list here, while a failed search is null, so the attempt
+                // stamp below only lands when every search actually ran. One unfindable
+                // teacher then waits for the weekly refresh instead of making every sync
+                // search everyone again; a search that failed still retries next sync.
                 val names = full.timetable.map { it.faculty }.filter { facultyKey(it).length >= 3 }.distinctBy { facultyKey(it) }.take(128)
-                val cards = names.mapIndexedNotNull { i, name ->
+                val searched = names.mapIndexed { i, name ->
                     section("Faculty ${i + 1}/${names.size}", "faculty", creds, full) {
                         val hits = client.searchFaculty(facultyKey(name))
                         val hit = hits.singleOrNull { facultyKey(it.name) == facultyKey(name) } ?: hits.singleOrNull()
-                        hit?.let { client.faculty(it.empId) }
+                        listOfNotNull(hit?.let { client.faculty(it.empId) })
                     }
                 }
-                full = full.copy(faculty = (cards + full.faculty).distinctBy { facultyKey(it.name) }, facultyAt = if (cards.size == names.size) now else full.facultyAt)
+                val cards = searched.filterNotNull().flatten()
+                full = full.copy(
+                    faculty = pruneFacultyCards(cards, full.faculty, full.timetable.map { it.faculty }),
+                    facultyAt = if (cards.size == names.size) now else full.facultyAt,
+                    facultyTriedAt = if (searched.all { it != null }) now else full.facultyTriedAt,
+                )
             }
 
             // Since you last looked: new marks first, then attendance moves; else keep the last list.

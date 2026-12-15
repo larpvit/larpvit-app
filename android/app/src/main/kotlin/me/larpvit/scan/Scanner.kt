@@ -1,5 +1,6 @@
 package me.larpvit.scan
 
+import me.larpvit.data.copyNewFile
 import android.content.Context
 import android.net.Uri
 import me.larpvit.data.UploadTarget
@@ -124,10 +125,12 @@ class Scanner(private val context: Context, private val scope: CoroutineScope) {
     /** Photos picked from the gallery: copied in (the originals are left alone), then added in order. */
     suspend fun import(uris: List<Uri>) {
         val files = withContext(Dispatchers.IO) {
-            uris.mapNotNull { uri ->
+            var left = 128L * 1024 * 1024
+            uris.take(30).mapNotNull { uri ->
+                if (left <= 0) return@mapNotNull null
                 runCatching {
                     val f = newPhotoFile()
-                    context.contentResolver.openInputStream(uri)?.use { input -> f.outputStream().use { input.copyTo(it) } }
+                    context.contentResolver.openInputStream(uri)?.use { input -> input.copyNewFile(f, minOf(left, 32L * 1024 * 1024)); left -= f.length() }
                     f.takeIf { it.length() > 0 }
                 }.getOrNull()
             }

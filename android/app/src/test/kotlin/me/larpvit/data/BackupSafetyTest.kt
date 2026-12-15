@@ -24,6 +24,32 @@ class BackupSafetyTest {
         assertNull(attachmentFile(dir, "book.json.bak"))
     }
 
+    @Test fun interruptedRestoreUsesTheBookAsCommitPoint() {
+        for (committed in listOf(false, true)) {
+            val root = temp.newFolder()
+            val stage = java.io.File(root, "restore-123").apply { mkdir(); resolve("points").mkdir() }
+            java.io.File(stage, "journal.json").writeText("""{"prior":{"look":{}},"photo":true,"added":["new.pdf"]}""")
+            val points = java.io.File(root, "points").apply { mkdir() }
+            val picture = java.io.File(root, "look/picture.jpg").apply { parentFile!!.mkdir(); writeText("new") }
+            java.io.File(stage, "prior.jpg").writeText("old")
+            val file = java.io.File(points, "new.pdf").apply { writeText("attachment") }
+            writeBook(points, PointsBook(restoreId = stage.name.takeIf { committed }))
+            var rolledBack = false
+            Backup.recover(root) { _, _, _ -> rolledBack = true }
+            assertEquals(committed, file.exists())
+            assertEquals(!committed, rolledBack)
+            assertEquals(if (committed) "new" else "old", picture.readText())
+            assertFalse(stage.exists())
+        }
+    }
+
+    @Test fun cappedCopyRemovesPartialFile() {
+        val file = java.io.File(temp.newFolder(), "photo")
+        assertThrows(IllegalStateException::class.java) { byteArrayOf(1, 2).inputStream().copyNewFile(file, 1) }
+        assertFalse(file.exists())
+        assertNotEquals(cacheId("x/y"), cacheId("x_y"))
+    }
+
     @Test fun longNoteConsumesEveryLine() {
         var start = 0
         var pages = 0

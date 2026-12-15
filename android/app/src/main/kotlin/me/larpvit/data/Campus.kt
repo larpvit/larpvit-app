@@ -47,6 +47,7 @@ data class Campus(
     val curriculumAt: Long = 0,
     val semesterGrades: Map<String, SemesterGrades> = emptyMap(),
     val gradesAt: Long = 0,
+    val semesterFetchedAt: Map<String, Long> = emptyMap(),
     /** The course-page dropdown: this semester's courses and next semester's. */
     val courses: List<CourseOption> = emptyList(),
     val coursesAt: Long = 0,
@@ -121,15 +122,16 @@ class CampusStore(private val context: Context, private val repo: Repo) {
         runCatching { file.takeIf { it.exists() }?.readText()?.let(Vault::decrypt)?.let { CacheJson.decodeFromString(Campus.serializer(), it) } }
             .getOrNull() ?: Campus()
 
-    private fun save(c: Campus) {
-        runCatching { file.writeText(Vault.encrypt(CacheJson.encodeToString(Campus.serializer(), c))) }
+    @Synchronized private fun save() {
+        val c = _state.value
+        runCatching { file.publishText(Vault.encrypt(CacheJson.encodeToString(Campus.serializer(), c))) }
     }
 
     fun markMessagesSeen(messages: List<VtopMessage>) {
         val seen = messages.map { it.hashCode() }.toSet()
         if (seen == _state.value.seenMessages) return
         _state.update { it.copy(seenMessages = seen) }
-        repo.launch { save(_state.value) }
+        repo.launch { save() }
     }
 
     fun at(section: Section, c: Campus = _state.value): Long = when (section) {
@@ -163,7 +165,7 @@ class CampusStore(private val context: Context, private val repo: Repo) {
                 val now = System.currentTimeMillis()
                 val update: (Campus) -> Campus = repo.onVtop { c -> fetch(section, c, now) }
                 _state.update(update)
-                save(_state.value)
+                save()
             } catch (e: Exception) {
                 _errors.update { it + (section to repo.explain(e)) }
             } finally {
@@ -175,7 +177,7 @@ class CampusStore(private val context: Context, private val repo: Repo) {
     suspend fun refreshNow(section: Section) {
         val update: (Campus) -> Campus = repo.onVtop { c -> fetch(section, c, System.currentTimeMillis()) }
         _state.update(update)
-        save(_state.value)
+        save()
     }
 
     private fun fetch(section: Section, c: VtopClient, now: Long): (Campus) -> Campus = when (section) {
@@ -228,14 +230,15 @@ class CampusStore(private val context: Context, private val repo: Repo) {
     /** VTOP's own results page for one semester (two requests), kept for offline. */
     fun loadSemester(semesterId: String, force: Boolean = false) {
         val have = _state.value.semesterGrades[semesterId]
-        if (Section.Grades in _loading.value || (have != null && !force)) return
+        if (Section.Grades in _loading.value || (have != null && !force && Section.Grades.fresh(_state.value.semesterFetchedAt[semesterId] ?: 0))) return
         _loading.update { it + Section.Grades }
         _errors.update { it - Section.Grades }
         repo.launch {
             try {
                 val g = repo.onVtop { c -> c.semesterGrades(semesterId) }
-                _state.update { it.copy(semesterGrades = it.semesterGrades + (semesterId to g), gradesAt = System.currentTimeMillis()) }
-                save(_state.value)
+                _state.update { it.copy(semesterGrades = it.semesterGrades + (semesterId to g), gradesAt = System.currentTimeMillis(),
+                    semesterFetchedAt = it.semesterFetchedAt + (semesterId to System.currentTimeMillis())) }
+                save()
             } catch (e: Exception) {
                 _errors.update { it + (Section.Grades to repo.explain(e)) }
             } finally {

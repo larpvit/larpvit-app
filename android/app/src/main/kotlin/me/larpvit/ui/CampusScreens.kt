@@ -202,7 +202,7 @@ internal fun PersonCard(p: Person, index: Int) {
             if (p.cabin.isNotBlank()) InkChip("Cabin ${p.cabin}")
             if (p.email.isNotBlank()) {
                 Box(Modifier.feltClickable(role = Role.Button) {
-                    runCatching { context.startActivity(Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:" + p.email)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                    runCatching { context.startActivity(Intent(Intent.ACTION_SENDTO, Uri.fromParts("mailto", p.email, null)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
                 }) { InkChip(p.email, solid = true) }
             }
         }

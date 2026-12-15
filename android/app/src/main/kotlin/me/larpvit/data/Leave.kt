@@ -55,7 +55,7 @@ fun Snapshot.catStarts(today: LocalDate): List<Pair<String, LocalDate>> {
         val name = when (t) { "CAT1", "CATI" -> "CAT 1"; "CAT2", "CATII" -> "CAT 2"; else -> return@mapNotNull null }
         runCatching { LocalDate.parse(e.date.trim(), vtopDay) }.getOrNull()?.let { name to it }
     }.groupBy({ it.first }, { it.second }).mapValues { (_, d) -> d.min() }
-    return listOf("CAT 1", "CAT 2").mapNotNull { n -> (fromCal[n] ?: fromExams[n])?.let { n to it } }
+    return listOf("CAT 1", "CAT 2").mapNotNull { n -> (fromCal[n]?.takeIf { it > today } ?: fromExams[n])?.let { n to it } }
         .filter { it.second.isAfter(today) }
 }
 

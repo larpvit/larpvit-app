@@ -89,7 +89,7 @@ internal fun friendsToJson(list: List<Friend>): String = JSONArray(list.map { f 
 
 internal fun friendsFromJson(text: String?): List<Friend> = runCatching {
     val a = JSONArray(text ?: return emptyList())
-    List(a.length()) { a.getJSONObject(it) }.mapNotNull { o ->
+    a.readItems { o ->
         WeekCode.decode(o.getString("week"))?.let { (_, classes) -> Friend(o.getLong("id"), o.getString("name"), classes,
             o.optJSONArray("groups")?.let { a -> List(a.length()) { a.getString(it) }.toSet() }.orEmpty(),
             o.optLong("updated"), o.optBoolean("plan", o.getString("name").endsWith(" · plan"))) }

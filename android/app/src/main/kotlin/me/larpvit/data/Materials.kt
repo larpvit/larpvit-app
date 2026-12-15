@@ -97,10 +97,10 @@ class MaterialsStore(private val context: Context, private val repo: Repo, val f
     private val _errors = MutableStateFlow<Map<String, String>>(emptyMap())
     val errors: StateFlow<Map<String, String>> = _errors
 
-    private fun fileFor(key: String) = File(dir, key.hashCode().toUInt().toString(16) + ".enc")
+    private fun fileFor(key: String) = File(dir, cacheId(key) + ".enc")
 
     private fun loadAll(): Map<String, CachedCourse> =
-        dir.listFiles().orEmpty().mapNotNull { f ->
+        dir.listFiles().orEmpty().filter { it.extension == "enc" }.sortedBy { it.lastModified() }.mapNotNull { f ->
             runCatching { Vault.decrypt(f.readText())?.let { CacheJson.decodeFromString(CachedCourse.serializer(), it) } }.getOrNull()
         }.associateBy { it.course.key }
 
@@ -116,7 +116,7 @@ class MaterialsStore(private val context: Context, private val repo: Repo, val f
             try {
                 val page = repo.onVtop { c -> c.courseMaterials(course) }
                 val cached = CachedCourse(course, page, System.currentTimeMillis())
-                fileFor(key).writeText(Vault.encrypt(CacheJson.encodeToString(CachedCourse.serializer(), cached)))
+                fileFor(key).publishText(Vault.encrypt(CacheJson.encodeToString(CachedCourse.serializer(), cached)))
                 _pages.update { it + (key to cached) }
             } catch (e: Exception) {
                 _errors.update { it + (key to repo.explain(e)) }
@@ -126,8 +126,8 @@ class MaterialsStore(private val context: Context, private val repo: Repo, val f
         }
     }
 
-    /** Every course in [courses] not fetched yet (or stale), one after another, for search. */
-    fun loadMissing(courses: List<CourseOption>) = courses.forEach { load(it) }
+    /** Bound the number of course pages queued by a single search. */
+    fun loadMissing(courses: List<CourseOption>) = courses.distinctBy { it.key }.take(128).forEach { load(it) }
 
     /**
      * Your faculty for [course], as uppercase names (the timetable's) and employee ids (the

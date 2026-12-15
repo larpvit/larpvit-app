@@ -101,6 +101,9 @@ internal class ChennaiUpdates(private val context: Context) {
         val out = pointer.startWrite()
         try { out.write(manifest); pointer.finishWrite(out) }
         catch (e: Exception) { pointer.failWrite(out); throw e }
+        // Keep the version still being drawn until the next successful update.
+        root.listFiles().orEmpty().filter { it.isDirectory && it.name.toIntOrNull()?.let { n -> n < v && n != current.version } == true }
+            .forEach { it.deleteRecursively() }
         return MapStore.State(next, version = v, models = File(dir, names[2]), message = "Map v$v is ready offline.")
     }
 }

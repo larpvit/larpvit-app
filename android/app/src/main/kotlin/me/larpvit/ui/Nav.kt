@@ -15,6 +15,11 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.toMutableStateList
 import androidx.compose.ui.Modifier
 import me.larpvit.design.rememberMotionEnabled
+import java.time.LocalDate
+
+/** A restored class date is only opened when it is a real date in a plausible year. */
+internal fun classPageDateOrNull(date: String): LocalDate? =
+    runCatching { LocalDate.parse(date) }.getOrNull()?.takeIf { it.year in 2000..2100 }
 
 /**
  * Screens above the tabs. Each has a string id, so the stack survives rotation and the
@@ -117,7 +122,7 @@ sealed class Route(val id: String) {
                 "fr" -> if (p.size >= 2) FacultyReview(p[1]) else null
                 "floor" -> if (p.size == 4) Floor(p[1], p[2], p[3]) else null
                 "rev" -> if (p.size == 5) Revision(p[1], p[2], p[3], p[4]) else null
-                "cls" -> if (p.size in 4..5) p[3].toIntOrNull()?.let { ClassPage(p[1], p[2], it, p.getOrNull(4).orEmpty()) } else null
+                "cls" -> if (p.size in 4..5) p[3].toIntOrNull()?.takeIf { it in 0..1439 }?.takeIf { classPageDateOrNull(p[2]) != null }?.let { ClassPage(p[1], p[2], it, p.getOrNull(4).orEmpty()) } else null
                 "pdf" -> if (p.size == 4) p.drop(1).map { java.net.URLDecoder.decode(it, "UTF-8") }.let { PdfView(it[0], it[1], it[2]) } else null
                 else -> null
             }

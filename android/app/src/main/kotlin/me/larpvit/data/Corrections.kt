@@ -66,7 +66,7 @@ internal fun correctionsToJson(list: List<Correction>): String = JSONArray(list.
 
 internal fun correctionsFromJson(text: String?): List<Correction> = runCatching {
     val a = JSONArray(text ?: return emptyList())
-    List(a.length()) { a.getJSONObject(it) }.map {
+    a.readItems {
         Correction(it.getString("course"), it.getString("date"), it.getString("slot"), it.optBoolean("od"), it.optLong("at"))
     }
 }.getOrDefault(emptyList())

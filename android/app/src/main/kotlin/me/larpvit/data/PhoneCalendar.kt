@@ -1,5 +1,7 @@
 package me.larpvit.data
 
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import android.Manifest
 import android.content.ContentProviderOperation
 import android.content.ContentValues
@@ -21,6 +23,7 @@ import kotlinx.coroutines.withContext
  * sync while it's on. Signing out deletes the calendar.
  */
 object PhoneCalendar {
+    private val writes = Mutex()
     private const val ACCOUNT = "larpVIT"
     private const val PREFS = "larpvit.calendar"
     private const val K_ON = "on"
@@ -62,23 +65,24 @@ object PhoneCalendar {
     }
 
     /** Turns it on and writes [events]; returns how many went in. Needs the calendar permissions. */
-    suspend fun turnOn(context: Context, events: List<ClassEvent>, color: Int): Int {
-        setEnabled(context, true)
-        return replace(context, events, color)
+    suspend fun turnOn(context: Context, events: List<ClassEvent>, color: Int): Int = writes.withLock {
+        replace(context, events, color).also { setEnabled(context, true) }
     }
 
     /** After a sync, while it's on: the classes from now rewritten. */
-    suspend fun refresh(context: Context, events: List<ClassEvent>, color: Int) {
-        if (!enabled(context) || !permitted(context)) return
+    suspend fun refresh(context: Context, events: List<ClassEvent>, color: Int): Unit = writes.withLock {
+        if (!enabled(context) || !permitted(context) || events.isEmpty()) return@withLock
         runCatching { replace(context, events, color) }.onFailure { Log.w("larpVIT", "calendar update failed: ${it.javaClass.simpleName}") }
     }
 
     /** Off: the calendar and its events go. */
-    suspend fun turnOff(context: Context) = withContext(Dispatchers.IO) {
-        setEnabled(context, false)
-        if (!permitted(context)) return@withContext
-        calendarId(context)?.let { id ->
-            runCatching { context.contentResolver.delete(asSyncAdapter(Calendars.CONTENT_URI), "${Calendars._ID} = ?", arrayOf(id.toString())) }
+    suspend fun turnOff(context: Context) = writes.withLock {
+        withContext(Dispatchers.IO) {
+            setEnabled(context, false)
+            if (!permitted(context)) return@withContext
+            calendarId(context)?.let { id ->
+                runCatching { context.contentResolver.delete(asSyncAdapter(Calendars.CONTENT_URI), "${Calendars._ID} = ?", arrayOf(id.toString())) }
+            }
         }
     }
 
@@ -86,7 +90,8 @@ object PhoneCalendar {
         val id = ensureCalendar(context, color)
         val now = System.currentTimeMillis()
         val resolver = context.contentResolver
-        resolver.delete(asSyncAdapter(Events.CONTENT_URI), "${Events.CALENDAR_ID} = ? AND ${Events.DTSTART} >= ?", arrayOf(id.toString(), now.toString()))
+        val clear = ContentProviderOperation.newDelete(asSyncAdapter(Events.CONTENT_URI))
+            .withSelection("${Events.CALENDAR_ID} = ? AND ${Events.DTSTART} >= ?", arrayOf(id.toString(), now.toString())).build()
         val ops = events.filter { it.startAt.toInstant().toEpochMilli() >= now }.map { e ->
             ContentProviderOperation.newInsert(asSyncAdapter(Events.CONTENT_URI))
                 .withValue(Events.CALENDAR_ID, id)
@@ -100,7 +105,8 @@ object PhoneCalendar {
                 .withValue(Events.AVAILABILITY, Events.AVAILABILITY_BUSY)
                 .build()
         }
-        ops.chunked(100).forEach { resolver.applyBatch(CalendarContract.AUTHORITY, ArrayList(it)) }
+        // A provider failure must not leave a separately committed delete.
+        resolver.applyBatch(CalendarContract.AUTHORITY, ArrayList(listOf(clear) + ops))
         ops.size
     }
 }

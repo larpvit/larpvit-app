@@ -47,7 +47,13 @@ data class Snapshot(
     val calendarAt: Long = 0,
     /** Directory cards for this semester's faculty. */
     val faculty: List<FacultyInfo> = emptyList(),
+    /** When a faculty search last found a card for every teacher. */
     val facultyAt: Long = 0,
+    /** When a faculty search last ran to completion, card or no card, so one unfindable
+     *  teacher does not make every sync search everyone again. 0 in caches from before
+     *  this field existed. */
+    val facultyTriedAt: Long = 0,
+    val pendingHistory: Set<String> = emptySet(),
     /** Remarks, feedback, events, the proctor's note and registration, from VTOP's home page. */
     val feeds: HomeFeeds = HomeFeeds(),
     /** The slot grid from your timetable page, as SlotGrid lines: the class times of a campus without a bundled table. */
@@ -134,6 +140,8 @@ data class Snapshot(
                 .put("school", it.school).put("email", it.email).put("cabin", it.cabin)
         }))
         put("facultyAt", facultyAt)
+        put("facultyTriedAt", facultyTriedAt)
+        put("pendingHistory", JSONArray(pendingHistory.toList()))
         grades?.let { g ->
             put("grades", JSONObject().putNum("cgpa", g.cgpa).putNum("earned", g.creditsEarned).put("entries", JSONArray(g.entries.map {
                 JSONObject().put("code", it.courseCode).put("title", it.courseTitle).put("credits", it.credits)
@@ -148,6 +156,7 @@ data class Snapshot(
 
         fun fromJson(text: String): Snapshot? = runCatching {
             val o = JSONObject(text)
+            require(o.optInt("v", 1) in 1..2)
             Snapshot(
                 semester = semOf(o.getJSONObject("semester")),
                 semesters = o.getJSONArray("semesters").objects().map(::semOf),
@@ -221,6 +230,8 @@ data class Snapshot(
                         it.getString("school"), it.getString("email"), it.getString("cabin"))
                 }.orEmpty(),
                 facultyAt = o.optLong("facultyAt"),
+                facultyTriedAt = o.optLong("facultyTriedAt"),
+                pendingHistory = o.optJSONArray("pendingHistory")?.let { a -> (0 until a.length()).map { a.getString(it) }.toSet() }.orEmpty(),
                 assignments = o.optJSONArray("assignments")?.objects()?.map { c ->
                     CourseAssignments(
                         c.getString("classId"), c.getString("code"), c.getString("name"), c.getString("type"),
@@ -260,7 +271,7 @@ data class Snapshot(
             )
         }.getOrNull()
 
-        private fun JSONArray.objects() = List(length()) { getJSONObject(it) }
+        private fun JSONArray.objects() = (0 until length()).mapNotNull { optJSONObject(it) }
         private fun JSONObject.putNum(key: String, v: Double?): JSONObject = put(key, v ?: JSONObject.NULL)
         private fun JSONObject.num(key: String): Double? = if (isNull(key)) null else optDouble(key).takeUnless { it.isNaN() }
 

@@ -149,9 +149,19 @@ internal fun bellText(at: Long): String {
 @Composable
 internal fun SecureWhile(on: Boolean) {
     val activity = LocalContext.current as? Activity ?: return
-    DisposableEffect(on) {
-        if (on) activity.window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
-        onDispose { if (on) activity.window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE) }
+    val window = activity.window ?: return
+    DisposableEffect(on, window) {
+        if (on) {
+            SecureWhileHolders.acquire(window)
+            window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        }
+        onDispose {
+            // Only the last holder for this window clears the flag, so leaving a nested
+            // secure screen (for example an OTP prompt) cannot expose one still active.
+            if (on && SecureWhileHolders.release(window)) {
+                window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+            }
+        }
     }
 }
 
@@ -173,7 +183,11 @@ internal fun ClassPageScreen(route: Route.ClassPage) {
 
     var date by rememberSaveable { mutableStateOf(route.date) }
     var start by rememberSaveable { mutableStateOf(route.start) }
-    val day = LocalDate.parse(date)
+    val day = classPageDateOrNull(date)
+    if (day == null || start !in 0..1439) {
+        RouteScreen(route, "Class notes") { Words("This saved class has an invalid date or time.") }
+        return
+    }
     val slot = remember(snapshot, date, start) { snapshot.slotAt(route.code, day, start) }
     val meetings = remember(snapshot, route.code) { snapshot.meetingsOf(route.code, LocalDate.now()) }
     val here = meetings.indexOfFirst { it.first == day && it.second.meeting.start == start }
@@ -203,8 +217,11 @@ internal fun ClassPageScreen(route: Route.ClassPage) {
     val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
         val f = shot?.let { File(it) }
         if (ok && f != null && f.exists() && f.length() > 0) {
-            repo.points.keep(route.code, date, start, f, Attachment.Photo, "Photo ${LocalDateTime.now().format(DateTimeFormatter.ofPattern("d MMM HH.mm", Locale.ENGLISH))}.jpg", "image/jpeg")
-            haptics.confirm()
+            // Null means the book could not be saved (keep removes the file and the store
+            // toasts), so only confirm a photo that was actually kept.
+            if (repo.points.keep(route.code, date, start, f, Attachment.Photo, "Photo ${LocalDateTime.now().format(DateTimeFormatter.ofPattern("d MMM HH.mm", Locale.ENGLISH))}.jpg", "image/jpeg") != null) {
+                haptics.confirm()
+            }
         } else f?.delete()
         shot = null
     }
@@ -487,19 +504,26 @@ internal fun AttachmentGrid(files: List<Attachment>, onOpen: (Attachment) -> Uni
     var editing by remember { mutableStateOf<Attachment?>(null) }
     editing?.let { file ->
         var stem by remember(file) { mutableStateOf(file.stem) }
+        var note by remember(file) { mutableStateOf<String?>(null) }
         val name = file.renamed(stem)
         PaperSheet({ editing = null }) {
             Mono("Rename attachment")
             Spacer(Modifier.height(10.dp))
-            BasicTextField(stem, { stem = it }, Modifier.fillMaxWidth().clip(TileShape)
+            BasicTextField(stem, { stem = it; note = null }, Modifier.fillMaxWidth().clip(TileShape)
                 .background(inks.raised).padding(12.dp).semantics { contentDescription = "File name" },
                 singleLine = true, textStyle = RisoType.body.copy(color = inks.text), cursorBrush = SolidColor(inks.a))
             Spacer(Modifier.height(6.dp))
-            Mono(name ?: "Enter a name without slashes", maxLines = 2)
+            Mono(
+                note ?: name ?: "Enter a name up to 120 characters, without slashes or another extension",
+                maxLines = 2,
+            )
             Spacer(Modifier.height(12.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 InkButton("Remove", { editing = null; onDelete(file) }, Modifier.weight(1f), quiet = true)
-                InkButton("Rename", { if (repo.points.rename(file, stem)) editing = null },
+                InkButton("Rename", {
+                    if (repo.points.rename(file, stem)) editing = null
+                    else note = "Couldn't rename it. It may have been removed."
+                },
                     Modifier.weight(1f), enabled = name != null && name != file.name)
             }
         }

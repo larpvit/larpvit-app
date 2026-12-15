@@ -39,6 +39,7 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import me.larpvit.data.CoursePalette
 import me.larpvit.data.suggestCode
 import me.larpvit.data.suggestName
 import me.larpvit.design.HeavyRule
@@ -160,18 +161,12 @@ internal fun RenameSheet(courseCode: String, onDismiss: () -> Unit) {
     }
 }
 
-private val palette = listOf(
-    "Default" to null, "Red" to 0xffb63445.toInt(), "Orange" to 0xffad5019.toInt(),
-    "Green" to 0xff267447.toInt(), "Teal" to 0xff007575.toInt(), "Blue" to 0xff285caa.toInt(),
-    "Violet" to 0xff7045ad.toInt(), "Pink" to 0xffab326f.toInt(),
-)
-
 @Composable
 private fun CourseColors(code: String, current: Int?) {
     val repo = LocalRepo.current
     val inks = LocalInks.current
     Row(Modifier.horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
-        palette.forEach { (name, color) ->
+        CoursePalette.entries.forEach { (name, color) ->
             val active = current == color
             Box(Modifier.size(44.dp).semantics {
                 contentDescription = "$code color, $name"

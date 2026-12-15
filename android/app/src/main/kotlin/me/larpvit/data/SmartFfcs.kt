@@ -367,7 +367,7 @@ internal fun smartFromJson(text: String?): SmartSetup = runCatching {
     val subs = o.getJSONArray("subjects")
     val r = o.getJSONObject("rules")
     SmartSetup(
-        List(subs.length()) { subs.getJSONObject(it) }.map { j ->
+        subs.readItems { j ->
             val f = j.optJSONArray("faculty")
             SmartSubject(j.getString("code"), j.optString("title"), (0 until (f?.length() ?: 0)).map { f!!.getString(it) }.toSet())
         },

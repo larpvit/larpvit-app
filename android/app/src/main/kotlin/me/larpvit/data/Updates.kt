@@ -27,18 +27,25 @@ object Updates {
         val req = Request.Builder().url(LATEST).header("Accept", "application/vnd.github+json").build()
         http.newCall(req).execute().use { res ->
             check(res.isSuccessful) { "GitHub answered ${res.code}" }
-            return parse(res.body?.string().orEmpty())
+            val source = checkNotNull(res.body).source()
+            check(!source.request(2L * 1024 * 1024 + 1)) { "Release metadata too large" }
+            return parse(source.readUtf8())
         }
     }
 
+    private fun apkUrl(version: String) = "https://github.com/larpvit/larpvit-app/releases/download/v$version/larpvit-$version.apk"
+
     fun parse(json: String): Release {
         val o = JSONObject(json)
+        val version = o.getString("tag_name").removePrefix("v")
+        require(version.matches(Regex("[0-9]{1,9}[.][0-9]{1,9}[.][0-9]{1,9}"))) { "Invalid release version" }
         val assets = o.optJSONArray("assets")
         val apk = (0 until (assets?.length() ?: 0)).map { assets!!.getJSONObject(it) }
-            .firstOrNull { it.optString("name").endsWith(".apk") }
+            .firstOrNull { it.optString("name") == "larpvit-$version.apk" &&
+                it.optString("browser_download_url") == apkUrl(version) }
         return Release(
-            version = o.getString("tag_name").removePrefix("v"),
-            url = o.getString("html_url"),
+            version = version,
+            url = "https://github.com/larpvit/larpvit-app/releases/tag/v$version",
             apk = apk?.optString("browser_download_url")?.ifBlank { null },
             sha256 = apk?.optString("digest")?.takeIf { it.startsWith("sha256:") }?.removePrefix("sha256:"),
             notes = notes(o.optString("body")),
@@ -58,35 +65,41 @@ object Updates {
      */
     fun download(release: Release, into: File, progress: (Float) -> Unit = {}): File {
         val url = checkNotNull(release.apk) { "This release has no APK" }
+        check(url == apkUrl(release.version) && release.version.matches(Regex("[0-9]+[.][0-9]+[.][0-9]+"))) { "Unexpected release URL" }
+        val limit = 256L * 1024 * 1024
         into.parentFile?.mkdirs()
         val part = File(into.path + ".part")
         val sha = MessageDigest.getInstance("SHA-256")
-        http.newCall(Request.Builder().url(url).build()).execute().use { res ->
-            check(res.isSuccessful) { "GitHub answered ${res.code}" }
-            val body = checkNotNull(res.body)
-            val total = body.contentLength().takeIf { it > 0 } ?: release.size
-            var got = 0L
-            part.outputStream().use { out ->
-                body.byteStream().use { input ->
-                    val buf = ByteArray(64 * 1024)
-                    while (true) {
-                        val n = input.read(buf)
-                        if (n < 0) break
-                        sha.update(buf, 0, n)
-                        out.write(buf, 0, n)
-                        got += n
-                        if (total > 0) progress((got.toFloat() / total).coerceIn(0f, 1f))
+        try {
+            http.newCall(Request.Builder().url(url).build()).execute().use { res ->
+                check(res.isSuccessful) { "GitHub answered ${res.code}" }
+                val body = checkNotNull(res.body)
+                val total = body.contentLength().takeIf { it > 0 } ?: release.size
+                check(total <= limit) { "Update too large" }
+                var got = 0L
+                part.outputStream().use { out ->
+                    body.byteStream().use { input ->
+                        val buf = ByteArray(64 * 1024)
+                        while (true) {
+                            val n = input.read(buf)
+                            if (n < 0) break
+                            check(got + n <= limit) { "Update too large" }
+                            sha.update(buf, 0, n)
+                            out.write(buf, 0, n)
+                            got += n
+                            if (total > 0) progress((got.toFloat() / total).coerceIn(0f, 1f))
+                        }
                     }
                 }
             }
-        }
-        val got = sha.digest().joinToString("") { "%02x".format(it) }
-        if (release.sha256 != null && !got.equals(release.sha256, ignoreCase = true)) {
-            part.delete()
-            error("The download didn't match GitHub's checksum")
-        }
-        check(part.renameTo(into) || (into.delete() && part.renameTo(into))) { "Couldn't save the download" }
-        return into
+            val got = sha.digest().joinToString("") { "%02x".format(it) }
+            if (release.sha256 != null && !got.equals(release.sha256, ignoreCase = true)) {
+                part.delete()
+                error("The download didn't match GitHub's checksum")
+            }
+            check(part.renameTo(into) || (into.delete() && part.renameTo(into))) { "Couldn't save the download" }
+            return into
+        } finally { part.delete() }
     }
 
     /** "0.10.0" is newer than "0.9.2"; anything after a '-' is ignored. */

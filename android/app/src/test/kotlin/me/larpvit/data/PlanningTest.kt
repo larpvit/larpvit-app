@@ -64,15 +64,129 @@ class PlanningTest {
     }
 
     @Test
+    fun labBudgetIsConservativeWhenAttendanceMayCountPeriods() {
+        val periods = row.copy(attended = 44, total = 56)
+        assertEquals(2, periods.skipsInSessions(4, true))
+        assertEquals(2, row.copy(attended = 22, total = 28).skipsInSessions(4, false))
+        assertEquals(3, periods.skipsInSessions(4, false))
+    }
+
+    @Test
+    fun examBudgetClampsFarFutureCutoffsAndRejectsBadCounts() {
+        val monday = java.time.LocalDate.of(2026, 12, 14)
+        val max = java.time.LocalDate.MAX
+        fun budget(attended: Int, total: Int, calendar: AcademicCalendar): ExamBudget? {
+            val att = row.copy(classType = "Theory", attended = attended, total = total)
+            val course = me.larpvit.vtop.TimetableCourse("1", att.courseCode, att.courseName, att.classType,
+                1.0, "A1", "", "")
+            val snapshot = snap().copy(attendance = listOf(att), timetable = listOf(course), calendar = calendar)
+            return snapshot.examBudget(weekOf(snapshot).getValue(1).first(), monday.atTime(7, 0))
+        }
+        val farEnd = AcademicCalendar("S", monday, max, max, emptyList())
+        assertEquals(ExamBudget("FAT", 29, true), budget(0, 0, farEnd))
+        val farCat = farEnd.copy(days = listOf(CalDay(max, "CAT-1", 0, null)))
+        assertEquals(ExamBudget("CAT 1", 29, true), budget(0, 0, farCat))
+        assertNull(budget(-1, 0, farEnd))
+        assertNull(budget(0, -1, farEnd))
+        assertNull(budget(1, 0, farEnd))
+        assertNull(budget(5, 4, farEnd))
+        assertEquals(ExamBudget("FAT", 115, true), budget(Int.MAX_VALUE, Int.MAX_VALUE, farEnd))
+    }
+
+    @Test
     fun namesKeepExtensionsAndColorsSurviveSettingsRestore() {
         val file = Attachment("a", "CS", "2026-12-14", 0, "file", "a.pdf", "one.two.pdf", "application/pdf", 0)
         assertEquals("one.two", file.stem)
         assertEquals("Chapter 1.pdf", file.renamed(" Chapter 1.pdf "))
-        assertEquals("Notes.jpg", file.copy(name = "photo.jpg").renamed("Notes"))
+        assertEquals("Notes.jpg", file.copy(file = "a.jpg", name = "photo.jpg").renamed("Notes"))
         assertNull(file.renamed("   "))
         assertNull(file.renamed("../test"))
-        val look = Look(courseColors = mapOf("CS" to -12345))
+        val look = Look(courseColors = mapOf("CS" to 0xffb63445.toInt()))
         assertEquals(look, Look.fromJson(look.toJson()))
+    }
+
+    @Test
+    fun renameTakesItsExtensionFromTheStoredFile() {
+        val file = Attachment(
+            "a", "CS", "2026-12-14", 0, "file", "a.pdf", "one.two.pdf", "application/pdf", 0,
+        )
+        assertEquals("evil.pdf", file.renamed("evil"))
+        assertNull(file.renamed("evil.apk"))
+        assertEquals("Notes.pdf", file.copy(name = "photo.jpg").renamed("Notes"))
+        assertNull(file.renamed("evil.apk.pdf"))
+        assertEquals("notes.pdf", file.renamed("notes.pdf.pdf"))
+        assertEquals("Chapter 1.pdf", file.renamed("Chapter 1.PDF"))
+        assertEquals("one.two.pdf", file.renamed("one.two"))
+        assertEquals("Lecture 1.5.pdf", file.renamed("Lecture 1.5"))
+        val bare = file.copy(file = "a", name = "notes")
+        assertEquals("evil", bare.renamed("evil"))
+        assertNull(bare.renamed("evil.apk"))
+        assertNull(file.renamed("evil\u202Efdp"))
+        assertNull(file.renamed("evil\u2066fdp"))
+        assertNull(file.renamed("evil\u2069fdp"))
+        assertNull(file.renamed("evil\u0007"))
+        assertNull(file.renamed("a/b"))
+        assertEquals("a".repeat(116) + ".pdf", file.renamed("a".repeat(116)))
+        assertNull(file.renamed("a".repeat(117)))
+    }
+
+    @Test
+    fun renameNeedsExactlyOneLiveAttachment() {
+        val a = Attachment(
+            "a", "CS", "2026-12-14", 0, "file", "a.pdf", "notes.pdf", "application/pdf", 0,
+        )
+        val b = a.copy(id = "b", file = "b.pdf", name = "other.pdf")
+        val book = PointsBook(files = listOf(a, b))
+        val renamed = book.withRenamedFile("a", "Chapter 1")
+        assertEquals("Chapter 1.pdf", renamed?.files?.first()?.name)
+        assertEquals("other.pdf", renamed?.files?.last()?.name)
+        assertNull(book.withRenamedFile("gone", "Chapter 1"))
+        assertNull(PointsBook(files = listOf(a, a.copy(name = "copy.pdf"))).withRenamedFile("a", "Chapter 1"))
+        assertNull(PointsBook(files = listOf(a.copy(trashedAt = 1))).withRenamedFile("a", "Chapter 1"))
+        assertNull(book.withRenamedFile("a", "evil.apk"))
+    }
+
+    @Test
+    fun courseColorsOutsideThePaletteAreDropped() {
+        val red = 0xffb63445.toInt()
+        val teal = 0xff007575.toInt()
+        // Transparent, white and any other colour outside the picker would hide the course.
+        val look = Look(
+            courseColors = mapOf(
+                "CS" to red,
+                "MA" to teal,
+                "PH" to 0,
+                "CH" to 0xffffffff.toInt(),
+                "BI" to -12345,
+                "" to red,
+                " " to red,
+                "CS 101" to red,
+                ("CS" + 9.toChar() + "101") to red,
+                "X".repeat(CoursePalette.MaxKeyLength + 1) to red,
+            ),
+        )
+        val kept = mapOf("CS" to red, "MA" to teal)
+        assertEquals(kept, look.sanitized().courseColors)
+        assertEquals(kept, Look.fromJson(look.toJson()).courseColors)
+        // Every colour the picker offers survives a round trip.
+        val palette = CoursePalette.entries.mapNotNull { it.second }
+        val every = Look(courseColors = palette.mapIndexed { i, color -> ("C" + i) to color }.toMap())
+        assertEquals(every, Look.fromJson(every.toJson()))
+    }
+
+    @Test
+    fun courseColorsAreCappedAndRestoredLookMigrates() {
+        val many = (0..CoursePalette.MaxEntries).associate { ("C" + it) to 0xffb63445.toInt() }
+        assertEquals(CoursePalette.MaxEntries, Look(courseColors = many).sanitized().courseColors.size)
+        // A restored look gets the Home migration a loaded one gets, not just the palette.
+        val restored = Look(
+            home = listOf("tiles", "attendance", "courses", "deadlines", "next", "pinned"),
+            hidden = setOf("deadlines", "next"),
+            courseColors = mapOf("CS" to 0),
+        ).sanitized()
+        assertEquals(Look().home, restored.home)
+        assertEquals(emptySet<String>(), restored.hidden)
+        assertEquals(emptyMap<String, Int>(), restored.courseColors)
     }
 
     @Test

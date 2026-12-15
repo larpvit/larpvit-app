@@ -682,7 +682,7 @@ private fun FacultySegment(snapshot: Snapshot) {
                                 if (f.email.isNotBlank()) {
                                     Box(Modifier.feltClickable(role = Role.Button) {
                                         runCatching {
-                                            context.startActivity(Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:" + f.email)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                                            context.startActivity(Intent(Intent.ACTION_SENDTO, Uri.fromParts("mailto", f.email, null)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                                         }
                                     }) { InkChip(f.email, solid = true) }
                                 }

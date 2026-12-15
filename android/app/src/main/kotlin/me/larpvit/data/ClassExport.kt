@@ -35,6 +35,7 @@ data class ClassEvent(
 fun Snapshot.classEvents(from: LocalDate): List<ClassEvent> {
     val cal = effectiveCalendar() ?: return emptyList()
     val last = listOfNotNull(cal.lastTheory, cal.lastLab).maxOrNull() ?: return emptyList()
+    if (java.time.temporal.ChronoUnit.DAYS.between(from, last) > 400) return emptyList()
     val week = weekOf(this)
     val out = mutableListOf<ClassEvent>()
     var d = listOfNotNull(from, cal.firstDay).max()
@@ -60,6 +61,7 @@ fun Snapshot.classEvents(from: LocalDate): List<ClassEvent> {
                 )
             }
         }
+        if (d == last) break
         d = d.plusDays(1)
     }
     return out
@@ -92,8 +94,11 @@ private fun escape(s: String) = s.replace("\r\n", "\n").replace("\r", "\n").repl
 private fun fold(line: String): String {
     val out = StringBuilder()
     var bytes = 0
-    for (ch in line) {
-        val n = ch.toString().toByteArray(Charsets.UTF_8).size
+    var offset = 0
+    while (offset < line.length) {
+        val ch = String(Character.toChars(line.codePointAt(offset)))
+        offset += ch.length
+        val n = ch.toByteArray(Charsets.UTF_8).size
         if (bytes + n > 75) {
             out.append("\r\n ")
             bytes = 1
