@@ -206,10 +206,14 @@ class PointsStore(private val context: Context, private val scope: CoroutineScop
         }.getOrNull()
     }
 
-    /** Keeps a file already written into the points folder (a camera shot, a scan's PDF). */
-    fun keep(course: String, date: String, start: Int, file: File, kind: String, name: String, mime: String): Attachment {
+/**
+     * Keeps a file already written into the points folder (a camera shot, a scan's PDF).
+     * Null when the book could not be saved, like [add] and [attach]; the file is removed
+     * then, as nothing in the book points at it, and the caller must not report success.
+     */
+    fun keep(course: String, date: String, start: Int, file: File, kind: String, name: String, mime: String): Attachment? {
         val a = Attachment(UUID.randomUUID().toString(), course, date, start, kind, file.name, name, mime, System.currentTimeMillis())
-        change { it.copy(files = it.files + a) }
+        if (!change { it.copy(files = it.files + a) }) { file.delete(); return null }
         return a
     }
 
