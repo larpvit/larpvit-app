@@ -794,6 +794,7 @@ class Repo(private val context: Context) {
                 calendarAt = old?.calendarAt ?: 0,
                 faculty = old?.faculty.orEmpty(),
                 facultyAt = old?.facultyAt ?: 0,
+                facultyTriedAt = old?.facultyTriedAt ?: 0,
                 feeds = _state.value.snapshot?.feeds ?: HomeFeeds(),
                 moodle = _state.value.snapshot?.moodle.orEmpty(),
                 moodleAt = _state.value.snapshot?.moodleAt ?: 0,
@@ -910,18 +911,27 @@ class Repo(private val context: Context) {
                 cal?.let { full = full.copy(calendar = it, calendarAt = now) }
                 if (groupsSeen.isNotEmpty()) full = full.copy(feeds = full.feeds.copy(classGroups = groupsSeen))
             }
-            if (full.timetable.isNotEmpty() && (full.facultyAt == 0L || now - full.facultyAt > 7 * 24 * 3_600_000L)) {
+            if (full.timetable.isNotEmpty() && facultyRefreshDue(full.facultyAt, full.facultyTriedAt, now)) {
                 // Each of your teachers through VTOP's own faculty search: the hit whose name
-                // matches (or the only hit), then its card.
+                // matches (or the only hit), then its card. A search that ran but found no
+                // card is an empty list here, while a failed search is null, so the attempt
+                // stamp below only lands when every search actually ran. One unfindable
+                // teacher then waits for the weekly refresh instead of making every sync
+                // search everyone again; a search that failed still retries next sync.
                 val names = full.timetable.map { it.faculty }.filter { facultyKey(it).length >= 3 }.distinctBy { facultyKey(it) }.take(128)
-                val cards = names.mapIndexedNotNull { i, name ->
+                val searched = names.mapIndexed { i, name ->
                     section("Faculty ${i + 1}/${names.size}", "faculty", creds, full) {
                         val hits = client.searchFaculty(facultyKey(name))
                         val hit = hits.singleOrNull { facultyKey(it.name) == facultyKey(name) } ?: hits.singleOrNull()
-                        hit?.let { client.faculty(it.empId) }
+                        listOfNotNull(hit?.let { client.faculty(it.empId) })
                     }
                 }
-                full = full.copy(faculty = (cards + full.faculty).distinctBy { facultyKey(it.name) }, facultyAt = if (cards.size == names.size) now else full.facultyAt)
+                val cards = searched.filterNotNull().flatten()
+                full = full.copy(
+                    faculty = pruneFacultyCards(cards, full.faculty, full.timetable.map { it.faculty }),
+                    facultyAt = if (cards.size == names.size) now else full.facultyAt,
+                    facultyTriedAt = if (searched.all { it != null }) now else full.facultyTriedAt,
+                )
             }
 
             // Since you last looked: new marks first, then attendance moves; else keep the last list.
