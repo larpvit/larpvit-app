@@ -76,14 +76,23 @@ object SlotTimes {
             }
             val fields = line.split(' ').filter { it.isNotEmpty() }
             val slot = fields[0]
-            tables.getOrPut(section) { mutableMapOf() }[slot] = fields.drop(1).map { f ->
-                val (day, range) = f.split(':')
-                val (start, end) = range.split('-')
-                Meeting(day.toInt(), toMinutes(start), toMinutes(end), slot)
+            // A malformed token (bad shape, day, hour or minute, or end not after start)
+            // is skipped, so bad server or stored grid data cannot crash the timetable.
+            val meetings = fields.drop(1).mapNotNull { f ->
+                val parts = Regex("^(\\d+):(\\d{4})-(\\d{4})$").matchEntire(f) ?: return@mapNotNull null
+                val day = parts.groupValues[1].toIntOrNull() ?: return@mapNotNull null
+                val start = toMinutes(parts.groupValues[2]) ?: return@mapNotNull null
+                val end = toMinutes(parts.groupValues[3]) ?: return@mapNotNull null
+                if (day !in 1..7 || end <= start) null else Meeting(day, start, end, slot)
             }
+            if (meetings.isNotEmpty()) tables.getOrPut(section) { mutableMapOf() }[slot] = meetings
         }
         return tables
     }
 
-    private fun toMinutes(hhmm: String) = hhmm.substring(0, 2).toInt() * 60 + hhmm.substring(2).toInt()
+    private fun toMinutes(hhmm: String): Int? {
+        val h = hhmm.substring(0, 2).toIntOrNull() ?: return null
+        val min = hhmm.substring(2).toIntOrNull() ?: return null
+        return if (h in 0..23 && min in 0..59) h * 60 + min else null
+    }
 }
