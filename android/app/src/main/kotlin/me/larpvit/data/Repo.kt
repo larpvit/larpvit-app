@@ -494,7 +494,26 @@ class Repo(private val context: Context) {
 
     /** Circulars, faculty projects and what's open, now: opening one of those screens for the first time, or a pull. */
     suspend fun refreshWatched() {
-        val (circulars, projects, windows) = onVtop { c -> Triple(c.circulars(), c.facultyProjects(), c.openWindows()) }
+        val (circulars, projects, windows) = onVtop { c ->
+            var firstFailure: VtopException? = null
+            fun <T> read(block: () -> T): T? = try {
+                block()
+            } catch (e: SessionExpired) {
+                throw e
+            } catch (e: BadCredentials) {
+                throw e
+            } catch (e: VtopException) {
+                if (firstFailure == null) firstFailure = e
+                null
+            }
+            val circulars = read { c.circulars() }
+            val projects = read { c.facultyProjects() }
+            val windows = read { c.openWindows() }
+            // All three failing is the old error, not a quiet refresh that keeps stale lists.
+            // A failed one alone is null, so withWatched keeps its last good list, as in sync.
+            if (circulars == null && projects == null && windows == null) firstFailure?.let { throw it }
+            Triple(circulars, projects, windows)
+        }
         val now = System.currentTimeMillis()
         updateSnapshot { it.copy(feeds = it.feeds.withWatched(circulars, projects, windows, now)) }
     }
