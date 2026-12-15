@@ -71,8 +71,51 @@ class PlanningTest {
         assertEquals("Notes.jpg", file.copy(name = "photo.jpg").renamed("Notes"))
         assertNull(file.renamed("   "))
         assertNull(file.renamed("../test"))
-        val look = Look(courseColors = mapOf("CS" to -12345))
+        val look = Look(courseColors = mapOf("CS" to 0xffb63445.toInt()))
         assertEquals(look, Look.fromJson(look.toJson()))
+    }
+
+    @Test
+    fun courseColorsOutsideThePaletteAreDropped() {
+        val red = 0xffb63445.toInt()
+        val teal = 0xff007575.toInt()
+        // Transparent, white and any other colour outside the picker would hide the course.
+        val look = Look(
+            courseColors = mapOf(
+                "CS" to red,
+                "MA" to teal,
+                "PH" to 0,
+                "CH" to 0xffffffff.toInt(),
+                "BI" to -12345,
+                "" to red,
+                " " to red,
+                "CS 101" to red,
+                ("CS" + 9.toChar() + "101") to red,
+                "X".repeat(CoursePalette.MaxKeyLength + 1) to red,
+            ),
+        )
+        val kept = mapOf("CS" to red, "MA" to teal)
+        assertEquals(kept, look.sanitized().courseColors)
+        assertEquals(kept, Look.fromJson(look.toJson()).courseColors)
+        // Every colour the picker offers survives a round trip.
+        val palette = CoursePalette.entries.mapNotNull { it.second }
+        val every = Look(courseColors = palette.mapIndexed { i, color -> ("C" + i) to color }.toMap())
+        assertEquals(every, Look.fromJson(every.toJson()))
+    }
+
+    @Test
+    fun courseColorsAreCappedAndRestoredLookMigrates() {
+        val many = (0..CoursePalette.MaxEntries).associate { ("C" + it) to 0xffb63445.toInt() }
+        assertEquals(CoursePalette.MaxEntries, Look(courseColors = many).sanitized().courseColors.size)
+        // A restored look gets the Home migration a loaded one gets, not just the palette.
+        val restored = Look(
+            home = listOf("tiles", "attendance", "courses", "deadlines", "next", "pinned"),
+            hidden = setOf("deadlines", "next"),
+            courseColors = mapOf("CS" to 0),
+        ).sanitized()
+        assertEquals(Look().home, restored.home)
+        assertEquals(emptySet<String>(), restored.hidden)
+        assertEquals(emptyMap<String, Int>(), restored.courseColors)
     }
 
     @Test
