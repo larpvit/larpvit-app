@@ -149,9 +149,19 @@ internal fun bellText(at: Long): String {
 @Composable
 internal fun SecureWhile(on: Boolean) {
     val activity = LocalContext.current as? Activity ?: return
-    DisposableEffect(on) {
-        if (on) activity.window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
-        onDispose { if (on) activity.window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE) }
+    val window = activity.window ?: return
+    DisposableEffect(on, window) {
+        if (on) {
+            SecureWhileHolders.acquire(window)
+            window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        }
+        onDispose {
+            // Only the last holder for this window clears the flag, so leaving a nested
+            // secure screen (for example an OTP prompt) cannot expose one still active.
+            if (on && SecureWhileHolders.release(window)) {
+                window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+            }
+        }
     }
 }
 
