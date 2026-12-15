@@ -2,6 +2,13 @@
 
 Downloads are on the [releases page](https://github.com/larpvit/larpvit-app/releases). larpVIT updates itself after the first install.
 
+## 0.12.0 — 2026-12-15
+
+- **Android Home** adds Ongoing Classes and Upcoming Reminders below Pinned. Swipe through classes, assignments and note alerts. Move or hide either row in Edit Home.
+- **Attendance** shows how many future classes you can miss and still reach 75% by the next CAT 1, CAT 2 or FAT. Labs use Lab FAT. The estimate assumes you attend every other remaining session.
+- **Subject colors** appear on Home and in Day and Grid views. Hold a class in Day view or open Course names & colors to choose a color.
+- **Notes** let you hold a PDF, photo or scan to rename it. The original file and extension stay intact.
+
 ## 0.11.2 — 2026-12-15
 
 - **Sign-in and sync** stop on unclear login responses, check campus paths more strictly and handle alternate attendance layouts. VTOP downloads are limited to 512 MiB each.

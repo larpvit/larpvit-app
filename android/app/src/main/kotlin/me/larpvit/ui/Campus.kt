@@ -381,7 +381,7 @@ internal fun YouScreen(route: Route) {
         SettingRow("Home and picture", icon = RisoIcon.Home, onClick = { nav.go(Route.EditHome) }) {
             HomePicture(state.look, state.pictureAt, repo.picturePhoto, Modifier.size(34.dp).clip(TileShape))
         }
-        SettingRow("Course names", icon = RisoIcon.Pencil, onClick = { nav.go(Route.CourseNames) }) {
+        SettingRow("Course names & colors", icon = RisoIcon.Pencil, onClick = { nav.go(Route.CourseNames) }) {
             snapshot?.timetable?.firstOrNull()?.let { Mono(state.chipCode(snapshot, it.courseCode)) }
         }
         ListHead("01", "Requests")

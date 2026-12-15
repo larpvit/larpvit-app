@@ -12,6 +12,8 @@ enum class HomeBlock(val id: String, val title: String) {
     Courses("courses", "Courses"),
     Tiles("tiles", "Now, due, exams"),
     Pinned("pinned", "Pinned"),
+    Classes("classes", "Ongoing Classes"),
+    Reminders("reminders", "Upcoming Reminders"),
     ;
 
     companion object {
@@ -58,6 +60,7 @@ data class Look(
     /** The tab bar's outline as a hand-inked line rather than cut corners. */
     val breakHints: Boolean = false,
     val inkedBar: Boolean = false,
+    val courseColors: Map<String, Int> = emptyMap(),
 ) {
     val accentOf: Accent get() = Accent.of(accent)
 
@@ -78,7 +81,11 @@ data class Look(
             val splitDefault = listOf("tiles", "attendance", "courses", "deadlines", "next", "pinned")
             val retired = setOf("deadlines", "next")
             val order = if (saved.home == splitDefault) Look().home else saved.home - retired
-            return saved.copy(home = order, hidden = saved.hidden - retired)
+            val added = listOf(HomeBlock.Classes.id, HomeBlock.Reminders.id)
+            val migrated = if (HomeBlock.Pinned.id in order && added.none { it in order }) {
+                order.flatMap { if (it == HomeBlock.Pinned.id) listOf(it) + added else listOf(it) }
+            } else order
+            return saved.copy(home = migrated, hidden = saved.hidden - retired)
         }
     }
 }

@@ -213,6 +213,11 @@ class PointsStore(private val context: Context, private val scope: CoroutineScop
         return a
     }
 
+    fun rename(a: Attachment, stem: String): Boolean {
+        val name = a.renamed(stem) ?: return false
+        return change { b -> b.copy(files = b.files.map { if (it.id == a.id) it.copy(name = name) else it }) }
+    }
+
     fun fileOf(a: Attachment): File = requireNotNull(attachmentFile(dir, a.file)) { "Invalid attachment name." }
 
     /** A fresh file in the points folder to write into: a camera shot, a scan. */
@@ -233,6 +238,16 @@ class PointsStore(private val context: Context, private val scope: CoroutineScop
     }
 
     @Synchronized fun refresh() = _book.update { load() }
+}
+
+internal val Attachment.stem: String
+    get() = name.substringBeforeLast('.').ifEmpty { name }
+
+internal fun Attachment.renamed(input: String): String? {
+    val suffix = name.removePrefix(stem)
+    val clean = input.trim().removeSuffix(suffix).trim()
+    if (clean.isBlank() || clean.all { it == '.' } || clean.any { it.isISOControl() || it == '/' || it == '\\' }) return null
+    return clean + suffix
 }
 
 /** All attachments live directly beside the book and may never address the book itself. */

@@ -1,5 +1,12 @@
 package me.larpvit.ui
 
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.selected
+import me.larpvit.design.feltClickable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -53,7 +60,7 @@ internal fun CourseNamesScreen(route: Route) {
     val state by repo.state.collectAsState()
     val haptics = rememberHaptics()
     val courses = remember(state.snapshot?.syncedAt) { repo.vtopCourses() }
-    RouteScreen(route, "Your names") {
+    RouteScreen(route, "Names & colors") {
         if (courses.isEmpty()) {
             Mono("Your courses show here after the first sync")
             return@RouteScreen
@@ -81,6 +88,7 @@ internal fun CourseNamesScreen(route: Route) {
                         onName = { repo.setAlias(code, it) },
                         onCode = { repo.setCode(code, it) },
                     )
+                    CourseColors(code, state.look.courseColors[code])
                 }
                 me.larpvit.design.Rule()
             }
@@ -146,7 +154,39 @@ internal fun RenameSheet(courseCode: String, onDismiss: () -> Unit) {
             onName = { repo.setAlias(courseCode, it) },
             onCode = { repo.setCode(courseCode, it) },
         )
+        CourseColors(courseCode, state.look.courseColors[courseCode])
         Spacer(Modifier.height(10.dp))
         InkButton("Save", onDismiss, fillWidth = true, modifier = Modifier.fillMaxWidth())
+    }
+}
+
+private val palette = listOf(
+    "Default" to null, "Red" to 0xffb63445.toInt(), "Orange" to 0xffad5019.toInt(),
+    "Green" to 0xff267447.toInt(), "Teal" to 0xff007575.toInt(), "Blue" to 0xff285caa.toInt(),
+    "Violet" to 0xff7045ad.toInt(), "Pink" to 0xffab326f.toInt(),
+)
+
+@Composable
+private fun CourseColors(code: String, current: Int?) {
+    val repo = LocalRepo.current
+    val inks = LocalInks.current
+    Row(Modifier.horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
+        palette.forEach { (name, color) ->
+            val active = current == color
+            Box(Modifier.size(44.dp).semantics {
+                contentDescription = "$code color, $name"
+                selected = active
+            }.feltClickable {
+                repo.updateLook { look ->
+                    look.copy(courseColors = if (color == null) look.courseColors - code else look.courseColors + (code to color))
+                }
+            }, contentAlignment = Alignment.Center) {
+                Box(Modifier.size(34.dp).then(if (active) Modifier.border(2.dp, inks.text, CircleShape) else Modifier)
+                    .padding(5.dp).background(color?.let { Color(it) } ?: inks.raised, CircleShape),
+                    contentAlignment = Alignment.Center) {
+                    if (color == null) Words("×", size = 16.sp)
+                }
+            }
+        }
     }
 }

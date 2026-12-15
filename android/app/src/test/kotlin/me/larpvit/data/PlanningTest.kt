@@ -27,9 +27,9 @@ class PlanningTest {
     @Test
     fun compactHomeRestoresTheDefaultAndKeepsCustomOrder() {
         val split = Look.fromJson("""{"home":["tiles","attendance","courses","deadlines","next","pinned"]}""")
-        org.junit.Assert.assertEquals(listOf("attendance", "courses", "tiles", "pinned"), split.home)
+        org.junit.Assert.assertEquals(listOf("attendance", "courses", "tiles", "pinned", "classes", "reminders"), split.home)
         val custom = Look.fromJson("""{"home":["attendance","pinned","tiles","deadlines","courses","next"],"hidden":["tiles","deadlines"]}""")
-        org.junit.Assert.assertEquals(listOf("attendance", "pinned", "tiles", "courses"), custom.home)
+        org.junit.Assert.assertEquals(listOf("attendance", "pinned", "classes", "reminders", "tiles", "courses"), custom.home)
         org.junit.Assert.assertEquals(setOf("tiles"), custom.hidden)
         org.junit.Assert.assertEquals(custom, Look.fromJson(custom.toJson()))
     }
@@ -37,8 +37,42 @@ class PlanningTest {
     @Test
     fun oldHomeDropsTheSecondClassWithoutReorderingPins() {
         val look = Look.fromJson("""{"home":["attendance","courses","tiles","next","pinned"],"hidden":["next"]}""")
-        assertEquals(listOf("attendance", "courses", "tiles", "pinned"), look.blocks.map { it.id })
+        assertEquals(listOf("attendance", "courses", "tiles", "pinned", "classes", "reminders"), look.blocks.map { it.id })
         assertEquals(Look(), look)
+    }
+
+    @Test
+    fun examBudgetChangesAtCatsAndLabsIgnoreCats() {
+        val monday = java.time.LocalDate.of(2026, 12, 14)
+        val calendar = AcademicCalendar("S", monday, monday.plusWeeks(8), monday.plusWeeks(7), listOf(
+            CalDay(monday.plusWeeks(2), "CAT-1", 0, null),
+            CalDay(monday.plusWeeks(4), "CAT-2", 0, null),
+        ))
+        fun budget(lab: Boolean, day: Long, hour: Int = 7): ExamBudget? {
+            val att = row.copy(classType = if (lab) "Lab" else "Theory", attended = 0, total = 0)
+            val course = me.larpvit.vtop.TimetableCourse("1", att.courseCode, att.courseName, att.classType,
+                1.0, if (lab) "L1+L2" else "A1", "", "")
+            val snapshot = snap().copy(attendance = listOf(att), timetable = listOf(course), calendar = calendar)
+            return snapshot.examBudget(weekOf(snapshot).getValue(1).first(), monday.plusDays(day).atTime(hour, 0))
+        }
+        assertEquals(ExamBudget("CAT 1", 1, true), budget(false, 0))
+        assertEquals(ExamBudget("CAT 1", 0, true), budget(false, 0, 9))
+        assertEquals("CAT 2", budget(false, 15)?.exam)
+        assertEquals("FAT", budget(false, 29)?.exam)
+        assertEquals(ExamBudget("Lab FAT", 1, true), budget(true, 0))
+        assertNull(budget(true, 60))
+    }
+
+    @Test
+    fun namesKeepExtensionsAndColorsSurviveSettingsRestore() {
+        val file = Attachment("a", "CS", "2026-12-14", 0, "file", "a.pdf", "one.two.pdf", "application/pdf", 0)
+        assertEquals("one.two", file.stem)
+        assertEquals("Chapter 1.pdf", file.renamed(" Chapter 1.pdf "))
+        assertEquals("Notes.jpg", file.copy(name = "photo.jpg").renamed("Notes"))
+        assertNull(file.renamed("   "))
+        assertNull(file.renamed("../test"))
+        val look = Look(courseColors = mapOf("CS" to -12345))
+        assertEquals(look, Look.fromJson(look.toJson()))
     }
 
     @Test

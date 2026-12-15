@@ -1,6 +1,7 @@
 package me.larpvit.ui
 
 import me.larpvit.ui.map.showOnMap
+import me.larpvit.data.effectiveCalendar
 import me.larpvit.data.hint
 import me.larpvit.data.remainingFor
 import me.larpvit.data.summary
@@ -32,6 +33,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -126,7 +128,7 @@ internal fun TodayScreen(state: UiState, snapshot: Snapshot) {
         val rows = snapshot.attendance
         val exempt = snapshot.attendanceExempt
         val risk = if (exempt) null else rows.filter { it.atRisk }.minByOrNull { it.percent }
-        val plan = remember(snapshot, now) { planFor(weekOf(snapshot), now, snapshot.calendar) }
+        val plan = remember(snapshot, now) { planFor(weekOf(snapshot), now, snapshot.effectiveCalendar()) }
 
         var first = true
         look.blocks.forEach { block ->
@@ -143,6 +145,8 @@ internal fun TodayScreen(state: UiState, snapshot: Snapshot) {
                     Spacer(Modifier.height(if (first) 14.dp else 10.dp))
                     DayTiles(snapshot, plan, today, accentNow = risk == null || HomeBlock.Attendance.id in look.hidden, hold = hold)
                 }
+                HomeBlock.Classes -> HomeClasses(state, snapshot, plan, now, hold)
+                HomeBlock.Reminders -> HomeReminders(state, snapshot, now, hold)
                 HomeBlock.Pinned -> {
                     Spacer(Modifier.height(16.dp))
                     PinnedRow(look, hold)
@@ -246,8 +250,12 @@ private fun CourseChips(state: UiState, snapshot: Snapshot, exempt: Boolean, hol
         rows.chunked(across).forEach { line ->
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 line.forEach { r ->
+                    val lookColor = state.look.courseColors[r.courseCode]
                     StatChip(
-                        r.figure, state.codeFor(r), Modifier.weight(1f),
+                        r.figure, state.codeFor(r), Modifier.weight(1f).drawWithContent {
+                            drawContent()
+                            lookColor?.let { drawCircle(androidx.compose.ui.graphics.Color(it), 3.dp.toPx(), Offset(8.dp.toPx(), 8.dp.toPx())) }
+                        },
                         hot = !exempt && r.atRisk,
                         onClick = {
                             repo.attendanceFocus.value = r.key

@@ -108,7 +108,7 @@ internal fun WeekTab(snapshot: Snapshot) {
         me.larpvit.design.Segments(listOf("Day", "Grid", "Month"), mode, { mode = it })
         Spacer(Modifier.height(14.dp))
         if (mode == 1) {
-            WeekGrid(week, calendar, dates.filter { it.dayOfWeek != DayOfWeek.SUNDAY || classesOn(week, it, calendar).isNotEmpty() }, todayDate, now.hour * 60 + now.minute, snapshot.attendanceExempt) { d ->
+            WeekGrid(week, calendar, dates.filter { it.dayOfWeek != DayOfWeek.SUNDAY || classesOn(week, it, calendar).isNotEmpty() }, todayDate, now.hour * 60 + now.minute, snapshot.attendanceExempt, ui.look.courseColors) { d ->
                 picked = dates.first { it.dayOfWeek.value == d }.toString()
                 mode = 0
             }
@@ -198,6 +198,7 @@ internal fun WeekTab(snapshot: Snapshot) {
             val notes = book.count(slot.course.courseCode, date.toString(), m.start)
             ClassRow(
                 slot, live, done, i == upcoming, notes, snapshot.attendanceExempt, if (live) m.end - minute else 0,
+                color = ui.look.courseColors[slot.course.courseCode]?.let { Color(it) },
                 onOpen = { nav.go(Route.ClassPage(slot.course.courseCode, date.toString(), m.start)) },
                 onHold = { renaming = slot.course.courseCode },
             )
@@ -220,7 +221,7 @@ internal fun WeekTab(snapshot: Snapshot) {
 /** One class in the day: struck through when it's over, the accent block while it's on. */
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
-private fun ClassRow(slot: ClassSlot, live: Boolean, done: Boolean, upcoming: Boolean, notes: Int, exempt: Boolean, minutesLeft: Int, onOpen: () -> Unit, onHold: () -> Unit) {
+private fun ClassRow(slot: ClassSlot, live: Boolean, done: Boolean, upcoming: Boolean, notes: Int, exempt: Boolean, minutesLeft: Int, color: Color?, onOpen: () -> Unit, onHold: () -> Unit) {
     val inks = LocalInks.current
     val m = slot.meeting
     val type = if (slot.isLab) "Lab" else "Theory"
@@ -233,9 +234,9 @@ private fun ClassRow(slot: ClassSlot, live: Boolean, done: Boolean, upcoming: Bo
             .drawBehind {
                 val x = (timeWidth + 9.dp).toPx()
                 drawLine(inks.rule, Offset(x, 0f), Offset(x, size.height), 1.dp.toPx())
-                if (live || upcoming) {
+                if (live || upcoming || color != null) {
                     val center = Offset(x, 21.dp.toPx())
-                    drawCircle(inks.a, 5.dp.toPx(), center)
+                    drawCircle(color ?: inks.a, 5.dp.toPx(), center)
                     if (!live) drawCircle(inks.paper, 3.dp.toPx(), center)
                 }
             }
@@ -331,6 +332,7 @@ private fun WeekGrid(
     todayDate: LocalDate,
     minute: Int,
     exempt: Boolean,
+    colors: Map<String, Int>,
     onDay: (Int) -> Unit,
 ) {
     val inks = LocalInks.current
@@ -391,6 +393,8 @@ private fun WeekGrid(
                     }
                     byDate.getValue(date).forEach { slot ->
                         val m = slot.meeting
+                        val custom = colors[slot.course.courseCode]?.let { Color(it) }
+                        val foreground = if (custom == null) inks.paper else Color.White
                         val risk = slot.attendance?.atRisk == true && !exempt
                         Box(
                             Modifier
@@ -399,13 +403,13 @@ private fun WeekGrid(
                                 .fillMaxWidth()
                                 .height(hour * ((m.end - m.start) / 60f))
                                 .clip(RoundedCornerShape(4.dp))
-                                .background(if (risk) inks.a else inks.b)
+                                .background(custom ?: if (risk) inks.a else inks.b)
                                 .feltClickable(role = Role.Button) { detail = date to slot }
                                 .padding(3.dp),
                         ) {
                             Column {
-                                BasicText((if (risk) "!" else "") + courseInitials(slot.course.courseName), style = RisoType.small.copy(color = inks.paper, fontSize = 11.sp, fontWeight = FontWeight.SemiBold), maxLines = 1)
-                                BasicText(slot.course.venue, style = RisoType.small.copy(color = inks.paper, fontSize = 9.sp), maxLines = 1)
+                                BasicText((if (risk) "!" else "") + courseInitials(slot.course.courseName), style = RisoType.small.copy(color = foreground, fontSize = 11.sp, fontWeight = FontWeight.SemiBold), maxLines = 1)
+                                BasicText(slot.course.venue, style = RisoType.small.copy(color = foreground, fontSize = 9.sp), maxLines = 1)
                             }
                         }
                     }

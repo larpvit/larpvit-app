@@ -317,3 +317,36 @@ fun Snapshot.recoveryDate(row: AttendanceRow, at: LocalDateTime): LocalDate? {
     }
     return null
 }
+
+internal data class ExamBudget(val exam: String, val skips: Int, val reachable: Boolean)
+
+/** Project the cumulative percentage at the next cutoff, attending every other meeting. */
+internal fun Snapshot.examBudget(slot: ClassSlot, at: LocalDateTime): ExamBudget? {
+    val row = slot.attendance ?: return null
+    if (attendanceExempt) return null
+    val today = at.toLocalDate()
+    val cal = effectiveCalendar()
+    val lab = slot.isLab
+    val end = cal?.endFor(lab)
+    val cat = if (lab) null else catStarts(today).minByOrNull { it.second }
+    val finalName = if (lab) "Lab FAT" else "FAT"
+    val finalStart = exams.filter {
+        it.type.filter(Char::isLetter).equals(if (lab) "LabFAT" else "FAT", true) &&
+            (!lab || it.courseCode == row.courseCode)
+    }.mapNotNull { vtopDate(it.date) }.filter { it > today }.minOrNull()
+    val calendarFat = cal?.days?.filter { it.date > today && it.type.filter(Char::isLetter).equals(finalName.replace(" ", ""), true) }?.minOfOrNull { it.date }
+    val finalDay = listOfNotNull(end, finalStart?.minusDays(1), calendarFat?.minusDays(1)).minOrNull()
+    val cutoff = cat?.takeIf { finalDay == null || it.second <= finalDay.plusDays(1) }
+    val through = cutoff?.second?.minusDays(1) ?: finalDay ?: return null
+    if (through < today) return null
+    val meetings = meetingsFor(row)
+    if (meetings.isEmpty()) return null
+    var remaining = 0
+    var date = today
+    while (date <= through) {
+        remaining += countOn(meetings, cal, date, at)
+        date = date.plusDays(1)
+    }
+    val possible = row.skipTillEnd(remaining)
+    return ExamBudget(cutoff?.first ?: finalName, possible.coerceIn(0, remaining), possible >= 0)
+}

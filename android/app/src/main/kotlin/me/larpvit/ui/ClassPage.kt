@@ -82,6 +82,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import me.larpvit.data.renamed
+import me.larpvit.data.stem
 import me.larpvit.data.Attachment
 import me.larpvit.data.ClassMeeting
 import me.larpvit.data.ClassSlot
@@ -476,23 +478,45 @@ internal fun Chip(icon: RisoIcon, text: String, solid: Boolean) {
     }
 }
 
-/** Four to a row, square: photos as themselves, anything else by its type. Hold one to remove it. */
+/** Four to a row, square: photos as themselves, anything else by its type. Hold one to rename or remove it. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun AttachmentGrid(files: List<Attachment>, onOpen: (Attachment) -> Unit, onDelete: (Attachment) -> Unit) {
+    val repo = LocalRepo.current
+    val inks = LocalInks.current
+    var editing by remember { mutableStateOf<Attachment?>(null) }
+    editing?.let { file ->
+        var stem by remember(file) { mutableStateOf(file.stem) }
+        val name = file.renamed(stem)
+        PaperSheet({ editing = null }) {
+            Mono("Rename attachment")
+            Spacer(Modifier.height(10.dp))
+            BasicTextField(stem, { stem = it }, Modifier.fillMaxWidth().clip(TileShape)
+                .background(inks.raised).padding(12.dp).semantics { contentDescription = "File name" },
+                singleLine = true, textStyle = RisoType.body.copy(color = inks.text), cursorBrush = SolidColor(inks.a))
+            Spacer(Modifier.height(6.dp))
+            Mono(name ?: "Enter a name without slashes", maxLines = 2)
+            Spacer(Modifier.height(12.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                InkButton("Remove", { editing = null; onDelete(file) }, Modifier.weight(1f), quiet = true)
+                InkButton("Rename", { if (repo.points.rename(file, stem)) editing = null },
+                    Modifier.weight(1f), enabled = name != null && name != file.name)
+            }
+        }
+    }
+    Mono("Hold to rename or remove", Modifier.padding(bottom = 6.dp))
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         files.chunked(4).forEach { row ->
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 row.forEach { a ->
                     androidx.compose.runtime.key(a.id) {
-                        Thumb(
-                            a,
-                            Modifier
-                                .weight(1f)
-                                .aspectRatio(1f)
-                                .feltCombinedClickable(remember { MutableInteractionSource() }, indication = null, role = Role.Button, onLongClick = { onDelete(a) }, onClick = { onOpen(a) })
-                                .semantics { contentDescription = "${a.name}. Hold to remove" },
-                        )
+                        Column(Modifier.weight(1f)
+                            .feltCombinedClickable(remember { MutableInteractionSource() }, indication = null,
+                                role = Role.Button, onLongClick = { editing = a }, onClick = { onOpen(a) })
+                            .semantics { contentDescription = a.name + ". Hold to rename or remove" }) {
+                            Thumb(a, Modifier.fillMaxWidth().aspectRatio(1f))
+                            if (a.image) Mono(a.stem, Modifier.padding(top = 4.dp), maxLines = 2)
+                        }
                     }
                 }
                 repeat(4 - row.size) { Spacer(Modifier.weight(1f)) }
