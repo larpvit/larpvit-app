@@ -68,11 +68,52 @@ class PlanningTest {
         val file = Attachment("a", "CS", "2026-12-14", 0, "file", "a.pdf", "one.two.pdf", "application/pdf", 0)
         assertEquals("one.two", file.stem)
         assertEquals("Chapter 1.pdf", file.renamed(" Chapter 1.pdf "))
-        assertEquals("Notes.jpg", file.copy(name = "photo.jpg").renamed("Notes"))
+        assertEquals("Notes.jpg", file.copy(file = "a.jpg", name = "photo.jpg").renamed("Notes"))
         assertNull(file.renamed("   "))
         assertNull(file.renamed("../test"))
         val look = Look(courseColors = mapOf("CS" to -12345))
         assertEquals(look, Look.fromJson(look.toJson()))
+    }
+
+    @Test
+    fun renameTakesItsExtensionFromTheStoredFile() {
+        val file = Attachment(
+            "a", "CS", "2026-12-14", 0, "file", "a.pdf", "one.two.pdf", "application/pdf", 0,
+        )
+        assertEquals("evil.pdf", file.renamed("evil"))
+        assertNull(file.renamed("evil.apk"))
+        assertEquals("Notes.pdf", file.copy(name = "photo.jpg").renamed("Notes"))
+        assertNull(file.renamed("evil.apk.pdf"))
+        assertEquals("notes.pdf", file.renamed("notes.pdf.pdf"))
+        assertEquals("Chapter 1.pdf", file.renamed("Chapter 1.PDF"))
+        assertEquals("one.two.pdf", file.renamed("one.two"))
+        assertNull(file.renamed("Lecture 1.5"))
+        val bare = file.copy(file = "a", name = "notes")
+        assertEquals("evil", bare.renamed("evil"))
+        assertNull(bare.renamed("evil.apk"))
+        assertNull(file.renamed("evil\u202Efdp"))
+        assertNull(file.renamed("evil\u2066fdp"))
+        assertNull(file.renamed("evil\u2069fdp"))
+        assertNull(file.renamed("evil\u0007"))
+        assertNull(file.renamed("a/b"))
+        assertEquals("a".repeat(116) + ".pdf", file.renamed("a".repeat(116)))
+        assertNull(file.renamed("a".repeat(117)))
+    }
+
+    @Test
+    fun renameNeedsExactlyOneLiveAttachment() {
+        val a = Attachment(
+            "a", "CS", "2026-12-14", 0, "file", "a.pdf", "notes.pdf", "application/pdf", 0,
+        )
+        val b = a.copy(id = "b", file = "b.pdf", name = "other.pdf")
+        val book = PointsBook(files = listOf(a, b))
+        val renamed = book.withRenamedFile("a", "Chapter 1")
+        assertEquals("Chapter 1.pdf", renamed?.files?.first()?.name)
+        assertEquals("other.pdf", renamed?.files?.last()?.name)
+        assertNull(book.withRenamedFile("gone", "Chapter 1"))
+        assertNull(PointsBook(files = listOf(a, a.copy(name = "copy.pdf"))).withRenamedFile("a", "Chapter 1"))
+        assertNull(PointsBook(files = listOf(a.copy(trashedAt = 1))).withRenamedFile("a", "Chapter 1"))
+        assertNull(book.withRenamedFile("a", "evil.apk"))
     }
 
     @Test
