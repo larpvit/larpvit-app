@@ -1,6 +1,7 @@
 package me.larpvit.data
 
 import me.larpvit.vtop.AttendanceRow
+import me.larpvit.vtop.FacultyInfo
 import me.larpvit.vtop.Meeting
 import me.larpvit.vtop.SlotTimes
 import me.larpvit.vtop.TimetableCourse
@@ -284,6 +285,20 @@ private val Spaces = Regex("\\s+")
 /** "Dr. Asha  Raman" and "ASHA RAMAN" match: uppercase, titles and punctuation dropped. */
 fun facultyKey(name: String): String =
     name.uppercase().replace(FacultyTitle, "").replace(NotALetter, " ").trim().replace(Spaces, " ")
+
+/** A faculty refresh is due weekly from the last completed attempt, not only from a
+ *  complete success. The success stamp counts too, for caches from before attempts. */
+internal fun facultyRefreshDue(facultyAt: Long, facultyTriedAt: Long, now: Long): Boolean {
+    val last = maxOf(facultyAt, facultyTriedAt)
+    return last == 0L || now - last > 7 * 24 * 3_600_000L
+}
+
+/** Fresh cards plus cached cards for teachers still present, with fresh cards first
+ *  so a directory spelling that differs from the timetable is kept. */
+internal fun pruneFacultyCards(fresh: List<FacultyInfo>, cached: List<FacultyInfo>, presentNames: Collection<String>): List<FacultyInfo> {
+    val present = presentNames.map(::facultyKey).toSet()
+    return (fresh + cached.filter { facultyKey(it.name) in present }).distinctBy { facultyKey(it.name) }
+}
 
 /** Where a quick capture lands: one meeting of one course. */
 data class CaptureAt(val code: String, val date: LocalDate, val start: Int, val name: String)
