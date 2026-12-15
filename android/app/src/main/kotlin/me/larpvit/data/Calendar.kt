@@ -3,6 +3,7 @@ package me.larpvit.data
 import org.json.JSONArray
 import org.json.JSONObject
 import java.time.LocalDate
+import java.time.temporal.ChronoUnit
 
 /** One day of the academic calendar. [type] as published: Instructional, Holiday, CAT-1, CAT-2, FAT… */
 data class CalDay(val date: LocalDate, val type: String, val dayOrder: Int, val note: String?) {
@@ -43,7 +44,7 @@ data class AcademicCalendar(
         val out = mutableListOf<Triple<String, LocalDate, LocalDate>>()
         for (d in days.filter { it.exam }.sortedBy { it.date }) {
             val last = out.lastOrNull()
-            if (last != null && last.first == d.type && !d.date.isAfter(last.third.plusDays(3))) {
+            if (last != null && last.first == d.type && ChronoUnit.DAYS.between(last.third, d.date) <= 3) {
                 out[out.lastIndex] = last.copy(third = d.date)
             } else {
                 out += Triple(d.type, d.date, d.date)
