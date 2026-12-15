@@ -47,7 +47,12 @@ data class Snapshot(
     val calendarAt: Long = 0,
     /** Directory cards for this semester's faculty. */
     val faculty: List<FacultyInfo> = emptyList(),
+    /** When a faculty search last found a card for every teacher. */
     val facultyAt: Long = 0,
+    /** When a faculty search last ran to completion, card or no card, so one unfindable
+     *  teacher does not make every sync search everyone again. 0 in caches from before
+     *  this field existed. */
+    val facultyTriedAt: Long = 0,
     /** Remarks, feedback, events, the proctor's note and registration, from VTOP's home page. */
     val feeds: HomeFeeds = HomeFeeds(),
     /** The slot grid from your timetable page, as SlotGrid lines: the class times of a campus without a bundled table. */
@@ -134,6 +139,7 @@ data class Snapshot(
                 .put("school", it.school).put("email", it.email).put("cabin", it.cabin)
         }))
         put("facultyAt", facultyAt)
+        put("facultyTriedAt", facultyTriedAt)
         grades?.let { g ->
             put("grades", JSONObject().putNum("cgpa", g.cgpa).putNum("earned", g.creditsEarned).put("entries", JSONArray(g.entries.map {
                 JSONObject().put("code", it.courseCode).put("title", it.courseTitle).put("credits", it.credits)
@@ -221,6 +227,7 @@ data class Snapshot(
                         it.getString("school"), it.getString("email"), it.getString("cabin"))
                 }.orEmpty(),
                 facultyAt = o.optLong("facultyAt"),
+            facultyTriedAt = o.optLong("facultyTriedAt"),
                 assignments = o.optJSONArray("assignments")?.objects()?.map { c ->
                     CourseAssignments(
                         c.getString("classId"), c.getString("code"), c.getString("name"), c.getString("type"),
