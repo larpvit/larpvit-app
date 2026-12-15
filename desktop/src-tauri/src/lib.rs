@@ -994,6 +994,7 @@ mod tests {
         assert!(name.startsWith("course_notes.pdf-"));
         assert!(is_cache_folder_name(&name));
         assert!(!is_cache_folder_name("course_notes.pdf"));
+            assert!(cache_folder_name("---").startsWith("file-"));
         assert_eq!(
             cache_folder_name("abc"),
             "abc-ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
