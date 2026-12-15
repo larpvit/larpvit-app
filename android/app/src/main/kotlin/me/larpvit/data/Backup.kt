@@ -153,28 +153,56 @@ object Backup {
             val yours = File(staging, "yours.json").takeIf { it.isFile }?.let {
                 json.decodeFromString(Yours.serializer(), it.readText())
             }
-            val here = repo.points.book.value
-            val owners = here.files.associateBy { it.file }
-            val files = incoming.files
-            val targets = files.associateWith { a ->
-                val target = requireNotNull(attachmentFile(dir, a.file)) { "Invalid attachment name." }
-                require(!target.exists() || owners[a.file]?.id == a.id) { "Attachment name already in use." }
-                target
+            require(incoming.files.distinctBy { it.file }.size == incoming.files.size &&
+                incoming.files.distinctBy { it.id }.size == incoming.files.size &&
+                incoming.points.distinctBy { it.id }.size == incoming.points.size) { "Duplicate backup entries." }
+            synchronized(repo.points) {
+                val here = repo.points.book.value
+                val state = repo.state.value
+                val added = mutableListOf<File>()
+                val photo = File(staging, "picture.jpg")
+                val prior = File(staging, "prior.jpg")
+                val target = repo.picturePhoto
+                var changedPhoto = false
+                var changedPrefs = false
+                val fileIds = incoming.files.map { it.id }.toSet()
+                val pointIds = incoming.points.map { it.id }.toSet()
+                try {
+                    val files = incoming.files.map { f ->
+                        val dest = repo.points.newFile(f.file.substringAfterLast('.', "bin").take(8)
+                            .takeIf { it.isNotEmpty() && it.all(Char::isLetterOrDigit) } ?: "bin")
+                        java.nio.file.Files.move(File(staging, "points/" + f.file).toPath(), dest.toPath())
+                        added += dest
+                        f.copy(file = dest.name)
+                    }
+                    val merged = PointsBook(here.points.filterNot { it.id in pointIds } + incoming.points,
+                        here.files.filterNot { it.id in fileIds } + files)
+                    if (photo.isFile) {
+                        target.parentFile?.mkdirs()
+                        if (target.exists()) target.copyTo(prior)
+                        java.nio.file.Files.move(photo.toPath(), target.toPath(), java.nio.file.StandardCopyOption.ATOMIC_MOVE,
+                            java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+                        changedPhoto = true
+                    }
+                    if (yours != null || changedPhoto) {
+                        changedPrefs = true
+                        repo.restoreYours(yours?.look ?: state.look, yours?.codes ?: state.codes, yours?.aliases ?: state.aliases)
+                    }
+                    repo.points.replace(merged)
+                } catch (failure: Throwable) {
+                    added.forEach { it.delete() }
+                    if (changedPhoto) {
+                        if (prior.exists()) java.nio.file.Files.move(prior.toPath(), target.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+                        else target.delete()
+                    }
+                    if (changedPrefs) repo.restoreYours(state.look, state.codes, state.aliases)
+                    throw failure
+                }
+                val kept = repo.points.book.value.files.map { it.file }.toSet()
+                here.files.filter { it.id in fileIds && it.file !in kept }.forEach { runCatching { attachmentFile(dir, it.file)?.delete() } }
             }
-            require(files.map { it.file }.distinct().size == files.size) { "Duplicate attachment name." }
-            File(staging, "picture.jpg").takeIf { it.isFile }?.let {
-                repo.picturePhoto.parentFile?.mkdirs()
-                it.copyTo(repo.picturePhoto, overwrite = true)
-            }
-            for ((a, target) in targets) File(staging, "points/" + a.file).copyTo(target, overwrite = true)
-            val merged = PointsBook(
-                points = (here.points.filterNot { p -> incoming.points.any { it.id == p.id } } + incoming.points),
-                files = (here.files.filterNot { f -> files.any { it.id == f.id } } + files),
-            )
-            repo.points.replace(merged)
-            repo.points.rearm()
-            yours?.let { repo.restoreYours(it.look, it.codes, it.aliases) }
-            Restored(incoming.points.size, files.size)
+            runCatching { repo.points.rearm() }
+            Restored(incoming.points.size, incoming.files.size)
         } finally {
             staging.deleteRecursively()
         }

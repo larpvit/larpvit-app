@@ -165,6 +165,7 @@ class Repo(private val context: Context) {
     val facultyFocus = MutableStateFlow<String?>(null)
 
     init {
+        scope.launch { context.getExternalFilesDir(null)?.let { File(it, "vtop-pages").deleteRecursively() } }
         val creds = credentials()
         _state.value = UiState(
             signedIn = creds != null,
@@ -409,7 +410,7 @@ class Repo(private val context: Context) {
 
     /** A restore from a .larpvit file: your look, short codes and course names, all at once. */
     fun restoreYours(look: Look, codes: Map<String, String>, aliases: Map<String, String>) {
-        prefs.edit().putString(K_LOOK, look.toJson()).putString(K_CODES, aliasesToJson(codes)).putString(K_ALIASES, aliasesToJson(aliases)).apply()
+        check(prefs.edit().putString(K_LOOK, look.toJson()).putString(K_CODES, aliasesToJson(codes)).putString(K_ALIASES, aliasesToJson(aliases)).commit()) { "Could not save settings." }
         _state.update { it.copy(look = look, codes = codes, aliases = aliases, pictureAt = picturePhoto.lastModified()) }
         NowWidget.refresh(context)
     }
@@ -717,6 +718,7 @@ class Repo(private val context: Context) {
                 PhoneCalendar.turnOff(context)
                 me.larpvit.sync.Reminders.cancelAll(context)
                 dumpDir().deleteRecursively()
+                me.larpvit.ui.clearFacultyCards()
                 files.wipe()
                 campus.wipe()
                 materials.wipe()
@@ -776,7 +778,7 @@ class Repo(private val context: Context) {
             dump("attendance", creds.first)
             val partial = Snapshot(
                 semester, semesters, attendance, old?.timetable.orEmpty(),
-                System.currentTimeMillis(),
+                old?.syncedAt ?: 0L,
                 Snapshot.diff(old, attendance).ifEmpty { old?.changes.orEmpty() },
                 marks = old?.marks.orEmpty(),
                 exams = old?.exams.orEmpty(),
@@ -801,7 +803,7 @@ class Repo(private val context: Context) {
             var full = if (timetableFresh) {
                 partial
             } else {
-                _state.update { it.copy(snapshot = partial, busy = "Fetching timetable") }
+                _state.update { it.copy(busy = "Fetching timetable") }
                 val (timetable, grid) = withSession(creds) { client.timetableWithGrid(semester.id) }
                 dump("timetable", creds.first)
                 partial.copy(timetable = timetable, slotGrid = grid.ifBlank { partial.slotGrid }, feeds = partial.feeds.copy(timetableAt = System.currentTimeMillis()))
@@ -911,7 +913,7 @@ class Repo(private val context: Context) {
             if (full.timetable.isNotEmpty() && (full.facultyAt == 0L || now - full.facultyAt > 7 * 24 * 3_600_000L)) {
                 // Each of your teachers through VTOP's own faculty search: the hit whose name
                 // matches (or the only hit), then its card.
-                val names = full.timetable.map { it.faculty }.filter { facultyKey(it).length >= 3 }.distinctBy { facultyKey(it) }
+                val names = full.timetable.map { it.faculty }.filter { facultyKey(it).length >= 3 }.distinctBy { facultyKey(it) }.take(128)
                 val cards = names.mapIndexedNotNull { i, name ->
                     section("Faculty ${i + 1}/${names.size}", "faculty", creds, full) {
                         val hits = client.searchFaculty(facultyKey(name))
@@ -919,7 +921,7 @@ class Repo(private val context: Context) {
                         hit?.let { client.faculty(it.empId) }
                     }
                 }
-                full = full.copy(faculty = cards.ifEmpty { full.faculty }, facultyAt = now)
+                full = full.copy(faculty = (cards + full.faculty).distinctBy { facultyKey(it.name) }, facultyAt = if (cards.size == names.size) now else full.facultyAt)
             }
 
             // Since you last looked: new marks first, then attendance moves; else keep the last list.
@@ -1122,7 +1124,7 @@ class Repo(private val context: Context) {
     // ---- debug dumps ---------------------------------------------------------------
 
     /** App-specific external storage, so a saved page can be pulled over USB (adb) to fix a parser. */
-    private fun dumpDir() = File(context.getExternalFilesDir(null) ?: context.filesDir, "vtop-pages")
+    private fun dumpDir() = File(context.cacheDir, "vtop-pages")
 
     /**
      * Opt-in (Account → "Save VTOP pages"): keeps the last raw page of each kind so a
@@ -1134,12 +1136,11 @@ class Repo(private val context: Context) {
 
     private fun dump(name: String, regNo: String) {
         if (!_state.value.dumpPages) return
-        val html = client.lastPage?.second ?: return
-        val scrubbed = html
-            .replace(Regex(Regex.escape(regNo), RegexOption.IGNORE_CASE), "REGNO")
-            .replace(Regex("""<input[^>]*name=["']_csrf["'][^>]*>""", RegexOption.IGNORE_CASE), """<input type="hidden" name="_csrf" value="CSRF">""")
-        dumpDir().mkdirs()
-        File(dumpDir(), "$name.html").writeText(scrubbed)
+        runCatching {
+            val scrubbed = client.diagnosticPage(regNo) ?: return
+            dumpDir().mkdirs()
+            File(dumpDir(), "$name.html").writeText(scrubbed)
+        }
     }
 
     private fun message(e: Exception): String = when (e) {

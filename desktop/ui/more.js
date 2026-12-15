@@ -83,7 +83,7 @@ function screenMessages() {
 
 function screenSpotlight() {
   return simplePage("Spot-light", "VTOP's notices.", "spotlight", (items) => {
-    const sections = Object.entries(items.reduce((m, x) => ((m[x.section || "Notices"] ||= []).push(x), m), {}));
+    const sections = Object.entries(items.reduce((m, x) => ((m[x.section || "Notices"] ||= []).push(x), m), Object.create(null)));
     return sections.length ? sections.map(([t, list]) => [h("h2", null, t), h("div.card", null, list.map((s) => s.download
       ? fileRow(s.title, "File", "spotlight", { path: s.download }, `spot_${s.download.split("/").pop()}`)
       : h("div.row", { style: { padding: "5px 0" } }, h("div.grow.strong", null, s.title), button("Open", () => api("open_link", { url: s.link })))))]) : empty("No notices.");
@@ -114,13 +114,13 @@ function screenSports() {
 function screenCurriculum() {
   return simplePage("Curriculum", null, "curriculum", (d) => [
     h("div.grid3", null, d.categories.map((c) => h("div.card", null, h("div.strong", null, c.name), small(`${num(c.credits)} of ${num(c.max)} credits`)))),
-    Object.entries(d.courses.reduce((m, c) => ((m[c.group] ||= []).push(c), m), {})).map(([g, list]) => [h("h2", null, g), h("div.card", null, list.map((c) => fileRow(`${c.code} · ${c.title}`, [c.type, c.credits != null && `${num(c.credits)} credits`, c.ltpj].filter(Boolean).join(" · "), "syllabus", { courseCode: c.code }, `syl_${c.code}`)))]),
+    Object.entries(d.courses.reduce((m, c) => ((m[c.group] ||= []).push(c), m), Object.create(null))).map(([g, list]) => [h("h2", null, g), h("div.card", null, list.map((c) => fileRow(`${c.code} · ${c.title}`, [c.type, c.credits != null && `${num(c.credits)} credits`, c.ltpj].filter(Boolean).join(" · "), "syllabus", { courseCode: c.code }, `syl_${c.code}`)))]),
   ]);
 }
 
 function screenCertificates() {
   return simplePage("Certificates", "graVITas, University Day and Six Sigma.", "certificates", (list) => [
-    list.length ? Object.entries(list.reduce((m, c) => ((m[c.source] ||= []).push(c), m), {})).map(([src, certs]) => [h("h2", null, src), h("div.card", null, certs.map((c) => fileRow(titleCase(c.title), c.detail, "certificate", { ...c.params, path: c.path, menu: c.menu }, `cert_${c.path}_${Object.values(c.params).join("_")}`.replace(/[^\w.-]/g, "_"))))]) : empty("No certificates on these pages yet."),
+    list.length ? Object.entries(list.reduce((m, c) => ((m[c.source] ||= []).push(c), m), Object.create(null))).map(([src, certs]) => [h("h2", null, src), h("div.card", null, certs.map((c) => fileRow(titleCase(c.title), c.detail, "certificate", { ...c.params, path: c.path, menu: c.menu }, `cert_${c.path}_${Object.values(c.params).join("_")}`.replace(/[^\w.-]/g, "_"))))]) : empty("No certificates on these pages yet."),
     h("div", { style: { marginTop: "14px" } }, button("Club event certificates", () => go("events"))),
   ]);
 }
@@ -137,10 +137,10 @@ function screenRules() {
       const hit = (text) => words.every((w) => text.toLowerCase().includes(w));
       if (tab === 0) {
         const found = d.faqs.filter((f) => hit(`${f.question} ${f.answer}`));
-        const groups = Object.entries(found.reduce((m, f) => ((m[f.domain] ||= []).push(f), m), {}));
+        const groups = Object.entries(found.reduce((m, f) => ((m[f.domain] ||= []).push(f), m), Object.create(null)));
         body.replaceChildren(...(groups.length ? groups.flatMap(([g, list]) => [h("h2", null, titleCase(g)), h("div.card", null, list.map((f) => h("details", { style: { padding: "4px 0" } }, h("summary.strong", { style: { cursor: "pointer" } }, f.question), h("div.small", { style: { marginTop: "4px" } }, f.answer || "VTOP gives no answer."))))]) : [empty("No answers here.")]));
       } else {
-        const groups = Object.entries(d.malpractice.filter((r) => hit(`${r.nature} ${r.action}`)).reduce((m, r) => ((m[r.exam] ||= []).push(r), m), {}));
+        const groups = Object.entries(d.malpractice.filter((r) => hit(`${r.nature} ${r.action}`)).reduce((m, r) => ((m[r.exam] ||= []).push(r), m), Object.create(null)));
         body.replaceChildren(...groups.flatMap(([g, list]) => [h("h2", null, g), h("div.card", null, list.map((r, i) => [i ? h("hr.hair") : null, h("div.strong", null, r.nature), small(r.action)]))]));
       }
     };
@@ -200,7 +200,7 @@ const Reviews = {
     this.book ||= fetch("data/reviews.json").then((r) => r.json()).then((d) => {
       const byEmp = new Map(d.faculty.filter((f) => f.empId).map((f) => [f.empId.trim().toUpperCase(), f]));
       // A name only matches on your own campus, and only when it's one teacher's there.
-      const names = {};
+      const names = Object.create(null);
       for (const f of d.faculty) {
         const on = (names[f.campus] ||= new Map());
         const k = matchKey(f.name);

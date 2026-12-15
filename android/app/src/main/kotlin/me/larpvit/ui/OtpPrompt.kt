@@ -33,7 +33,8 @@ import me.larpvit.design.RisoType
 internal fun OtpPrompt(modifier: Modifier = Modifier, onBack: (() -> Unit)? = null) {
     val repo = LocalRepo.current
     val state by repo.state.collectAsState()
-    var code by rememberSaveable { mutableStateOf("") }
+    SecureWhile(true)
+    var code by androidx.compose.runtime.remember { mutableStateOf("") }
     val busy = state.busy != null
     val ready = code.length >= 4 && !busy
     InkCard(modifier.fillMaxWidth(), kind = me.larpvit.design.Kind.Vtop, plate = LocalInks.current.a, plateOffset = 4.dp) {

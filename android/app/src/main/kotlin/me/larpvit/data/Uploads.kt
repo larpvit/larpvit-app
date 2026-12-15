@@ -57,7 +57,8 @@ class Uploads(private val repo: Repo) {
 
     /** Checks the file the way VTOP's page does (type and size), so a wrong one never leaves the phone. */
     /** [size] is what the file says it is (null if unknown); [bytes] null when it wasn't read (too big, or unreadable). */
-    fun pick(key: String, name: String, mime: String, size: Long?, bytes: ByteArray?, note: String? = null) {
+    @Synchronized fun pick(key: String, name: String, mime: String, size: Long?, bytes: ByteArray?, note: String? = null) {
+        if (_state.value[key] is UploadState.Sending || _state.value[key] is UploadState.Otp) return
         val problem = problemWith(name, size ?: bytes?.size?.toLong(), bytes)
         val ext = name.substringAfterLast('.', "").lowercase()
         set(
@@ -71,10 +72,10 @@ class Uploads(private val repo: Repo) {
     fun send(target: UploadTarget, consent: UserConsent) =
         send(target.key, consent, target.semesterId, target.classId, target.code, target.replacing)
 
-    fun clear(key: String) = set(key, null)
+    @Synchronized fun clear(key: String) { if (_state.value[key] !is UploadState.Sending) set(key, null) }
 
     /** The confirm tap: open VTOP's form for [code] and send the picked file through it. */
-    fun send(key: String, consent: UserConsent, semesterId: String?, classId: String, code: String, replacing: Boolean) {
+    @Synchronized fun send(key: String, consent: UserConsent, semesterId: String?, classId: String, code: String, replacing: Boolean) {
         val ready = _state.value[key] as? UploadState.Ready ?: return
         set(key, UploadState.Sending("Opening VTOP's upload form", null))
         repo.scope.launch {
@@ -119,7 +120,7 @@ class Uploads(private val repo: Repo) {
     }
 
     /** The emailed code. Not retried after a re-login: VTOP holds the new file in the old session. */
-    fun submitOtp(key: String, consent: UserConsent, classId: String, code: String, otp: String) {
+    @Synchronized fun submitOtp(key: String, consent: UserConsent, classId: String, code: String, otp: String) {
         val wait = _state.value[key] as? UploadState.Otp ?: return
         set(key, UploadState.Sending("Checking the code", null))
         repo.scope.launch {
@@ -138,8 +139,9 @@ class Uploads(private val repo: Repo) {
     }
 
     /** Cancel on the OTP step: VTOP drops the new file and keeps the old one, as its own Cancel does. */
-    fun cancel(key: String, classId: String) {
+    @Synchronized fun cancel(key: String, classId: String) {
         val was = _state.value[key]
+        if (was is UploadState.Sending) return
         set(key, null)
         if (was is UploadState.Otp) repo.scope.launch {
             runCatching {

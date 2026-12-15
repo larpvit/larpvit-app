@@ -89,6 +89,37 @@ async function verify() {
   }
   assert(Yours.data.friends.at(-1).name === "Alex 2", "duplicate");
 
+  assert(!WeekCode.decode("LARPVIT1:" + "A".repeat(100) + ":A1@MB"), "name cap");
+  assert(!WeekCode.decode("LARPVIT1:Alex:" + "A1@MB,".repeat(150)), "week cap");
+  assert(!Ics.file([{ uid: "a\r\nBAD", title: "b\rBAD", date: new Date(), allDay: true }]).includes("\rBAD"), "calendar escapes CR");
+  let stopped = 0;
+  const old = window.__TAURI__.core.invoke;
+  const saved = JSON.stringify(Yours.data);
+  window.__TAURI__.core.invoke = async () => saved;
+  await Yours.load();
+  window.__TAURI__.core.invoke = old;
+  assert(Yours.data.friends.length === 20, "retain stored week codes");
+  Object.defineProperty(navigator, "mediaDevices", { value: { getUserMedia: async () => {
+    const stream = new MediaStream();
+    stream.getTracks = () => [{ stop: () => stopped++ }];
+    return stream;
+  } } });
+  press("Scan with the camera");
+  await tick();
+  assert(page.querySelector("video"), "mounted QR camera");
+  page.remove();
+  await tick();
+  assert(stopped === 1, "QR camera stopped");
+  const scan = screenScanner(s, {});
+  area.append(scan);
+  Array.from(scan.querySelectorAll("button")).find(b => b.textContent === "Use the camera").click();
+  await tick();
+  assert(scan.querySelector("video"), "mounted scanner");
+  scan.remove();
+  await tick();
+  assert(stopped === 2, "document camera stopped");
+  area.append(page);
+
   const exam = { ...t, date: "18-Dec-2026", type: "CAT" };
   area.append(revisionCard(s, [{ e: exam, d: Dates.addDays(new Date(), 4) }]));
   const clickRevision = async (text) => {

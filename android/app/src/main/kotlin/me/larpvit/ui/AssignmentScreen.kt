@@ -289,7 +289,8 @@ internal fun UploadStep(
 
 @Composable
 private fun OtpCard(st: UploadState.Otp, onSubmit: (String) -> Unit, onCancel: () -> Unit) {
-    var code by rememberSaveable { mutableStateOf("") }
+    SecureWhile(true)
+    var code by androidx.compose.runtime.remember { mutableStateOf("") }
     InkCard(Modifier.fillMaxWidth(), kind = me.larpvit.design.Kind.Assignments, plateOffset = 4.dp) {
         InkText("Check your email", label = true)
         Spacer(Modifier.height(8.dp))

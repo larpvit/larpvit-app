@@ -31,13 +31,15 @@ object WeekCode {
 
     /** The name and classes in [text], which may be a whole message with the code inside; null if there's none. */
     fun decode(text: String): Pair<String, List<SharedClass>>? {
+        if (text.length > 16384) return null
         val at = text.indexOf(PREFIX)
         if (at < 0) return null
         val body = text.substring(at + PREFIX.length).trim().substringBefore(' ').substringBefore('\n')
         val name = runCatching { URLDecoder.decode(body.substringBefore(':'), "UTF-8") }.getOrNull()?.trim().orEmpty()
+        if (name.length > 60 || body.count { it == ',' } >= 128) return null
         val classes = body.substringAfter(':', "").split(',').mapNotNull { c ->
             val slot = c.substringBefore('@').trim().uppercase()
-            if (slot.isEmpty() || !Regex("[A-Z0-9+]+").matches(slot)) null else SharedClass(slot, c.substringAfter('@', "").trim().uppercase().take(8))
+            if (slot.isEmpty() || slot.length > 128 || !Regex("[A-Z0-9+]+").matches(slot)) null else SharedClass(slot, c.substringAfter('@', "").trim().uppercase().take(8))
         }
         return if (name.isEmpty() && classes.isEmpty()) null else name.ifEmpty { "Friend" } to classes
     }

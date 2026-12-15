@@ -3,6 +3,8 @@ package me.larpvit.ui
 import android.content.Context
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -101,8 +103,13 @@ internal fun BackupScreen(route: Route) {
             if (ok) { haptics.confirm(); last = repo.backedUpAt; note = "Saved" } else { haptics.reject(); note = "Couldn't save it there" }
         }
     }
+    var picked by remember { mutableStateOf<android.net.Uri?>(null) }
     val restore = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
+        picked = uri
+    }
+    fun restoreFile(uri: android.net.Uri) {
+        picked = null
         busy = "Restoring"
         scope.launch {
             note = runCatching {
@@ -112,6 +119,17 @@ internal fun BackupScreen(route: Route) {
                 { e -> haptics.reject(); e.message ?: "Couldn't read that file" },
             )
             busy = null
+        }
+    }
+
+    picked?.let { uri ->
+        PaperSheet(onDismiss = { picked = null }) {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Words("Restore this backup?", size = 19.sp, bold = true)
+                Words("Notes and files will merge. Matching entries, your picture, appearance, codes and course names may be replaced.", size = 15.sp)
+                InkButton("Cancel", { picked = null }, raised = true, fillWidth = true)
+                InkButton("Restore backup", { if (picked == uri && busy == null) restoreFile(uri) }, fillWidth = true)
+            }
         }
     }
 

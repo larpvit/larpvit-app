@@ -48,6 +48,13 @@ class WatchAlertsTest {
     }
 
     @Test
+    fun completeWindowReadRemovesOldEntries() {
+        val f = HomeFeeds(windows = listOf(win(true)))
+        assertEquals(f.windows, f.withWatched(null, null, null, 9).windows)
+        assertTrue(f.withWatched(emptyList(), emptyList(), emptyList(), 9).windows.isEmpty())
+    }
+
+    @Test
     fun aFailedOrEmptyReadingKeepsTheLastList() {
         val f = HomeFeeds(circulars = listOf(circ("1")), watchAt = 5)
         val failed = f.withWatched(null, emptyList(), listOf(win(true)), 9)

@@ -364,7 +364,7 @@ private fun AboutSettings() {
         }
         ToggleRow(
             "Save VTOP pages",
-            "Keeps the last raw page of each kind on this phone so a broken parser can be fixed. Your username and tokens are scrubbed.",
+            "Keeps a filtered copy in private cache for debugging. Pages can still contain personal details.",
             state.dumpPages,
         ) { repo.setDumpPages(!state.dumpPages) }
     }
@@ -543,7 +543,12 @@ private fun VtopPhoto(dataUri: String) {
     val bitmap = remember(dataUri) {
         runCatching {
             val bytes = android.util.Base64.decode(dataUri.substringAfter(','), android.util.Base64.DEFAULT)
-            android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
+            val opts = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
+            opts.inJustDecodeBounds = false
+            opts.inSampleSize = 1
+            while (maxOf(opts.outWidth, opts.outHeight) / opts.inSampleSize > 512) opts.inSampleSize *= 2
+            android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)?.asImageBitmap()
         }.getOrNull()
     } ?: return
     Image(

@@ -31,15 +31,12 @@ impl Store {
         &self.previews
     }
 
-    fn key(&self) -> Result<Vec<u8>, String> {
+    fn key(&self, create: bool) -> Result<Vec<u8>, String> {
+        static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+        let _guard = LOCK.lock().map_err(|_| "Keychain unavailable.")?;
         let e = entry("vault-key")?;
-        if let Ok(k) = e.get_password() {
-            if let Ok(bytes) = B64.decode(k) {
-                if bytes.len() == 32 {
-                    return Ok(bytes);
-                }
-            }
-        }
+        if let Some(bytes) = existing_key(e.get_password())? { return Ok(bytes); }
+        if !create || self.has_vault()? { return Err("Vault key missing. Unlock your keychain and retry.".into()); }
         let mut k = vec![0u8; 32];
         rand::thread_rng().fill_bytes(&mut k);
         e.set_password(&B64.encode(&k)).map_err(|_| "Couldn't save to this computer's keychain.".to_string())?;
@@ -48,7 +45,7 @@ impl Store {
 
     /// Writes [name], encrypted. Replaced in one step, so a crash can't leave half a file.
     pub fn write(&self, name: &str, text: &str) -> Result<(), String> {
-        let key = self.key()?;
+        let key = self.key(true)?;
         let cipher = Aes256Gcm::new(Key::<Aes256Gcm>::from_slice(&key));
         let mut nonce = [0u8; 12];
         rand::thread_rng().fill_bytes(&mut nonce);
@@ -60,12 +57,17 @@ impl Store {
         std::fs::rename(&tmp, self.dir.join(name)).map_err(|e| e.to_string())
     }
 
+    pub fn read_checked(&self, name: &str) -> Result<Option<String>, String> {
+        if !self.dir.join(name).try_exists().map_err(|e| e.to_string())? { return Ok(None); }
+        self.read(name).map(Some).ok_or("Could not open encrypted data. Unlock the keychain and restart larpVIT.".into())
+    }
+
     pub fn read(&self, name: &str) -> Option<String> {
         let bytes = std::fs::read(self.dir.join(name)).ok()?;
         if bytes.len() < 13 {
             return None;
         }
-        let key = self.key().ok()?;
+        let key = self.key(false).ok()?;
         let cipher = Aes256Gcm::new(Key::<Aes256Gcm>::from_slice(&key));
         let plain = cipher.decrypt(Nonce::from_slice(&bytes[..12]), &bytes[12..]).ok()?;
         String::from_utf8(plain).ok()
@@ -75,6 +77,22 @@ impl Store {
         entry("credentials")?
             .set_password(&serde_json::json!({ "u": username, "p": password }).to_string())
             .map_err(|_| "Couldn't save to this computer's keychain.".to_string())
+    }
+
+    pub fn has_vault(&self) -> Result<bool, String> {
+        for item in std::fs::read_dir(&self.dir).map_err(|e| e.to_string())? {
+            if item.map_err(|e| e.to_string())?.path().extension().is_some_and(|s| s == "enc") { return Ok(true); }
+        }
+        Ok(false)
+    }
+
+    pub fn owner(&self) -> Result<Option<String>, String> {
+        match entry("credentials")?.get_password() {
+            Ok(s) => serde_json::from_str::<serde_json::Value>(&s).ok()
+                .and_then(|v| v["u"].as_str().map(String::from)).map(Some).ok_or("Unreadable credentials.".into()),
+            Err(keyring::Error::NoEntry) => Ok(None),
+            Err(_) => Err("Unlock your keychain and retry.".into()),
+        }
     }
 
     pub fn credentials(&self) -> Option<(String, String)> {
@@ -113,4 +131,21 @@ impl Store {
             self.set_campus(&campus);
         }
     }
+}
+
+fn existing_key(result: keyring::Result<String>) -> Result<Option<Vec<u8>>, String> {
+    match result {
+        Ok(value) => B64.decode(value).ok().filter(|k| k.len() == 32).map(Some).ok_or("Invalid vault key.".into()),
+        Err(keyring::Error::NoEntry) => Ok(None),
+        Err(_) => Err("Unlock your keychain and retry.".into()),
+    }
+}
+
+#[test]
+fn only_missing_key_allows_creation() {
+    assert_eq!(existing_key(Ok(B64.encode([1;32]))).unwrap(), Some(vec![1;32]));
+    assert_eq!(existing_key(Err(keyring::Error::NoEntry)).unwrap(), None);
+    assert!(existing_key(Err(keyring::Error::BadEncoding(vec![]))).is_err());
+    assert!(existing_key(Ok("bad".into())).is_err());
+    assert!(existing_key(Ok(B64.encode([1;31]))).is_err());
 }

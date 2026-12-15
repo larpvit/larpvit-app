@@ -68,9 +68,11 @@ async fn keep_session(app: &App, v: &Vtop) {
 /// What the window needs when it opens: whether you're signed in, and the last sync.
 #[tauri::command]
 async fn status(app: State<'_, App>) -> Out<Value> {
+    let owner = app.store.owner()?;
     let snapshot = app.snapshot.lock().await.clone();
+    if snapshot.is_none() { app.store.read_checked(SNAPSHOT)?; }
     Ok(json!({
-        "signedIn": app.store.credentials().is_some(),
+        "signedIn": owner.is_some(),
         "canSignIn": MODEL.is_some(),
         "snapshot": snapshot,
         "slots": SLOTS,
@@ -83,9 +85,9 @@ async fn status(app: State<'_, App>) -> Out<Value> {
 #[tauri::command]
 async fn sign_in(app: State<'_, App>, username: String, password: String, campus_id: Option<String>, captcha: Option<String>) -> Out<()> {
     let mut v = app.vtop.lock().await;
-    point_at(&app, &mut v, campus_id);
+    let picked = point_at(&app, &mut v, campus_id, Some(&username))?;
     v.otp_wait = false;
-    let _ = app.store.write(OTP_WAIT, "0");
+    app.store.write(OTP_WAIT, "0")?;
     let done = match captcha.as_deref().map(str::trim).filter(|c| !c.is_empty()) {
         Some(typed) if MODEL.is_none() => v.finish_typed_login(&username, &password, typed).await,
         _ => v.login(&username, &password).await,
@@ -98,6 +100,7 @@ async fn sign_in(app: State<'_, App>, username: String, password: String, campus
     done.map_err(err)?;
     v.set_credentials(username.trim().to_string(), password.clone());
     app.store.save_credentials(username.trim(), &password)?;
+    app.store.set_campus(picked);
     keep_session(&app, &v).await;
     Ok(())
 }
@@ -109,10 +112,9 @@ async fn login_code(app: State<'_, App>, code: String) -> Out<()> {
     let mut v = app.vtop.lock().await;
     v.submit_login_otp(&code).await.map_err(err)?;
     let _ = app.store.write(OTP_WAIT, "0");
-    if app.store.credentials().is_none() {
-        if let Some((u, p)) = v.credentials() {
-            app.store.save_credentials(&u, &p)?;
-        }
+    if let Some((u, p)) = v.credentials() {
+        app.store.save_credentials(&u, &p)?;
+        app.store.set_campus(v.campus_id());
     }
     keep_session(&app, &v).await;
     Ok(())
@@ -131,10 +133,9 @@ async fn login_code_again(app: State<'_, App>) -> Out<String> {
     match v.login_saved().await {
         Ok(()) => {
             let _ = app.store.write(OTP_WAIT, "0");
-            if app.store.credentials().is_none() {
-                if let Some((u, p)) = v.credentials() {
-                    app.store.save_credentials(&u, &p)?;
-                }
+            if let Some((u, p)) = v.credentials() {
+                app.store.save_credentials(&u, &p)?;
+                app.store.set_campus(v.campus_id());
             }
             keep_session(&app, &v).await;
             Ok("in".into())
@@ -160,15 +161,33 @@ async fn login_code_cancel(app: State<'_, App>) -> Out<()> {
     Ok(())
 }
 
+fn same_owner(old: &str, current: &str, user: Option<&str>, picked: &str) -> bool {
+    picked == current && user.is_none_or(|u| old.trim().eq_ignore_ascii_case(u.trim()))
+}
+
+#[test]
+fn account_changes_require_sign_out() {
+    assert!(same_owner("student", "chennai", Some(" STUDENT "), "chennai"));
+    assert!(!same_owner("student", "chennai", Some("second"), "chennai"));
+    assert!(!same_owner("student", "chennai", None, "vellore"));
+}
+
 /// Points the client at the campus picked at sign-in.
-fn point_at(app: &App, v: &mut Vtop, campus_id: Option<String>) {
-    let Some(id) = campus_id else { return };
-    let picked = campus(&id);
-    if picked.0 != campus(&app.store.campus()).0 {
-        // Another VTOP: a fresh client pointed at it.
+fn point_at(app: &App, v: &mut Vtop, campus_id: Option<String>, user: Option<&str>) -> Out<&'static str> {
+    let current = campus(&app.store.campus()).0;
+    let picked = campus(campus_id.as_deref().unwrap_or(current));
+    let owner = app.store.owner()?;
+    if let Some(old) = owner {
+        if !same_owner(&old, current, user, picked.0) {
+            return Err("Sign out before changing account or campus.".into());
+        }
+    } else if [SNAPSHOT, SESSION, MOODLE_CREDS, MOODLE_LIST, MOODLE_SESSION, COLD].iter().any(|key| app.store.read_checked(key).map_or(true, |data| data.is_some())) {
+        return Err("Sign out before changing account.".into());
+    }
+    if picked.0 != v.campus_id() {
         *v = Vtop::new(MODEL.and_then(Solver::parse), picked.1);
     }
-    app.store.set_campus(picked.0);
+    Ok(picked.0)
 }
 
 /// Without the captcha weights (a build from source), VTOP's captcha to type: a fresh login
@@ -179,7 +198,7 @@ async fn typed_captcha(app: State<'_, App>, campus_id: Option<String>, again: bo
         return Err("This build solves the captcha itself.".into());
     }
     let mut v = app.vtop.lock().await;
-    point_at(&app, &mut v, campus_id);
+    point_at(&app, &mut v, campus_id, None)?;
     if again { v.another_captcha().await } else { v.begin_typed_login().await }.map_err(err)
 }
 
@@ -187,6 +206,7 @@ async fn typed_captcha(app: State<'_, App>, campus_id: Option<String>, again: bo
 async fn sign_out(app: State<'_, App>) -> Out<()> {
     let mut v = app.vtop.lock().await;
     v.logout().await;
+    *v = Vtop::new(MODEL.and_then(Solver::parse), campus(&app.store.campus()).1);
     app.store.wipe();
     *app.snapshot.lock().await = None;
     Ok(())
@@ -211,7 +231,7 @@ async fn sync_now(window: tauri::Window, app: State<'_, App>, everything: bool, 
         }
     };
     keep_session(&app, &v).await;
-    let _ = app.store.write(SNAPSHOT, &serde_json::to_string(&new).unwrap_or_default());
+    app.store.write(SNAPSHOT, &serde_json::to_string(&new).map_err(|e| e.to_string())?)?;
     *app.snapshot.lock().await = Some(new.clone());
     Ok(new)
 }
@@ -223,11 +243,14 @@ fn j<T: serde::Serialize>(v: T) -> Value {
 /// A section read when its screen opens, and kept for offline.
 #[tauri::command]
 async fn section(app: State<'_, App>, name: String, arg: Option<String>, force: Option<bool>) -> Out<Value> {
-    let key = match &arg {
+    let mut v = app.vtop.lock().await;
+    let owner = app.store.owner()?.ok_or("Sign in first.")?;
+    let section_key = match &arg {
         Some(a) => format!("{name}|{a}"),
         None => name.clone(),
     };
-    let mut cold: BTreeMap<String, Value> = app.store.read(COLD).and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
+    let key = serde_json::to_string(&(v.campus_id(), owner, section_key)).map_err(|e| e.to_string())?;
+    let mut cold: BTreeMap<String, Value> = app.store.read_checked(COLD)?.and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
     let fresh_for = match name.as_str() {
         "rules" | "curriculum" => 14 * 86400,
         "people" | "courses" | "materials" => 86400,
@@ -244,7 +267,6 @@ async fn section(app: State<'_, App>, name: String, arg: Option<String>, force: 
     }
     let sem = app.snapshot.lock().await.as_ref().map(|s| s.semester.id.clone()).unwrap_or_default();
     let a = arg.clone().unwrap_or_default();
-    let mut v = app.vtop.lock().await;
     let read: Result<Value, VtopError> = async {
         Ok(match name.as_str() {
             "people" => json!({ "proctor": v.proctor().await?, "hodDean": v.hod_dean().await.unwrap_or_default() }),
@@ -333,7 +355,28 @@ async fn form_read(app: State<'_, App>, name: String, args: Option<BTreeMap<Stri
     if read.is_ok() {
         keep_session(&app, &v).await;
     }
-    read.map_err(err)
+    read.map(|value| visible_form(&name, value)).map_err(err)
+}
+
+// Keep parser data intact for submissions. Only the display model crosses the IPC boundary.
+fn visible_form(name: &str, mut value: Value) -> Value {
+    if let Some(form) = value.get_mut("form").and_then(Value::as_object_mut) {
+        form.remove("hidden");
+    }
+    if let Some(obj) = value.as_object_mut() {
+        obj.remove("hidden");
+        if matches!(name, "leave" | "paperCourses") { obj.remove("fields"); }
+    }
+    value
+}
+
+#[test]
+fn only_visible_form_controls_cross_ipc() {
+    let page = json!({"form":{"fields":[{"name":"course"}],"hidden":[["_csrf","private"]]}});
+    assert_eq!(visible_form("nightSlip", page), json!({"form":{"fields":[{"name":"course"}]}}));
+    for name in ["leave", "paperCourses"] {
+        assert_eq!(visible_form(name, json!({"fields":[["id","private"]]})), json!({}));
+    }
 }
 
 #[derive(serde::Deserialize)]
@@ -411,11 +454,12 @@ async fn vtop_send(app: State<'_, App>, action: String, args: Option<Value>, fil
 /// Your reminders, corrections, friends and plans, encrypted with the rest.
 #[tauri::command]
 async fn yours_load(app: State<'_, App>) -> Out<Option<String>> {
-    Ok(app.store.read(YOURS))
+    app.store.read_checked(YOURS)
 }
 
 #[tauri::command]
 async fn yours_save(app: State<'_, App>, text: String) -> Out<()> {
+    if text.len() > 16 * 1024 * 1024 { return Err("Local data too large.".into()); }
     app.store.write(YOURS, &text)
 }
 
@@ -481,6 +525,7 @@ async fn file_delete(app: State<'_, App>, path: String) -> Out<()> {
 /// A file made here (a scan as a PDF, the classes as .ics) into Downloads/larpVIT.
 #[tauri::command]
 async fn save_made(name: String, text: Option<String>, data: Option<String>) -> Out<Value> {
+    if text.as_ref().or(data.as_ref()).is_some_and(|s| s.len() > 128 * 1024 * 1024) { return Err("File too large.".into()); }
     let dir = downloads().ok_or("No Downloads folder on this computer.")?;
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let bytes = match (text, data) {
@@ -505,8 +550,15 @@ fn qr_encode(text: String) -> Out<Value> {
 /// Whatever QR code is in this picture.
 #[tauri::command]
 fn qr_decode(data: String) -> Out<Option<String>> {
+    if data.len() > 16 * 1024 * 1024 { return Err("Picture too large.".into()); }
     let bytes = base64::engine::general_purpose::STANDARD.decode(data).map_err(|_| "Couldn't read that picture.".to_string())?;
-    let img = image::load_from_memory(&bytes).map_err(|_| "Couldn't read that picture.".to_string())?.to_luma8();
+    let mut reader = image::ImageReader::new(std::io::Cursor::new(bytes)).with_guessed_format().map_err(|e| e.to_string())?;
+    let mut limits = image::Limits::default();
+    limits.max_image_width = Some(6000);
+    limits.max_image_height = Some(6000);
+    limits.max_alloc = Some(96 * 1024 * 1024);
+    reader.limits(limits);
+    let img = reader.decode().map_err(|_| "Couldn't read that picture.".to_string())?.to_luma8();
     let mut prepared = rqrr::PreparedImage::prepare(img);
     Ok(prepared.detect_grids().into_iter().find_map(|g| g.decode().ok().map(|(_, text)| text)))
 }
@@ -684,7 +736,11 @@ async fn open_file(app: State<'_, App>, path: String) -> Out<()> {
 fn open_link(url: String) -> Out<()> {
     // A phone number to dial (the emergency numbers, on a phone): digits only.
     let dial = url.strip_prefix("tel:").map(|n| !n.is_empty() && n.chars().all(|c| c.is_ascii_digit())).unwrap_or(false);
-    if !url.starts_with("https://") && !url.starts_with("http://") && !url.starts_with("mailto:") && !dial {
+    let mail = url.strip_prefix("mailto:").is_some_and(|s| {
+        s.split_once('@').is_some_and(|(user, domain)| !user.is_empty() && !domain.is_empty() && !domain.contains('@'))
+            && s.bytes().all(|b| b.is_ascii_alphanumeric() || b".+-_@".contains(&b))
+    });
+    if !url.starts_with("https://") && !url.starts_with("http://") && !mail && !dial {
         return Err("That isn't a web link.".into());
     }
     open::that_detached(url).map_err(|e| e.to_string())
@@ -695,7 +751,7 @@ fn open_link(url: String) -> Out<()> {
 async fn latest_version() -> Out<Option<String>> {
     let client = reqwest::Client::builder().user_agent("larpVIT").build().map_err(|e| e.to_string())?;
     let resp = client.get("https://api.github.com/repos/larpvit/larpvit-app/releases/latest").send().await.map_err(|e| e.to_string())?;
-    let v: Value = resp.json().await.map_err(|e| e.to_string())?;
+    let v: Value = serde_json::from_str(&vtop::client::limited_text(resp).await.map_err(err)?).map_err(|e| e.to_string())?;
     Ok(v["tag_name"].as_str().map(|t| t.trim_start_matches('v').to_string()))
 }
 
@@ -704,7 +760,7 @@ async fn latest_version() -> Out<Option<String>> {
 async fn latest_release() -> Out<Option<Value>> {
     let client = reqwest::Client::builder().user_agent("larpVIT").build().map_err(|e| e.to_string())?;
     let resp = client.get("https://api.github.com/repos/larpvit/larpvit-app/releases/latest").send().await.map_err(|e| e.to_string())?;
-    let v: Value = resp.json().await.map_err(|e| e.to_string())?;
+    let v: Value = serde_json::from_str(&vtop::client::limited_text(resp).await.map_err(err)?).map_err(|e| e.to_string())?;
     let notes: Vec<String> = v["body"]
         .as_str()
         .unwrap_or("")
@@ -730,7 +786,7 @@ async fn library_page(app: State<'_, App>, query: String, offset: u32) -> Out<Va
         .await
         .map_err(|_| "The library didn't answer. Check your connection and try again.".to_string())?;
     let url = res.url().to_string();
-    let html = res.text().await.map_err(|e| e.to_string())?;
+    let html = vtop::client::limited_text(res).await.map_err(|e| e.to_string())?;
     Ok(json!({ "html": html, "url": url, "base": base }))
 }
 

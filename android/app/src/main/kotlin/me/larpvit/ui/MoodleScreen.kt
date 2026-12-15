@@ -81,7 +81,8 @@ internal fun MoodleScreen(route: Route) {
         error?.let { ErrorNote(it) { error = null } }
         if (!state.moodleSignedIn) {
             var user by remember { mutableStateOf("") }
-            var pass by remember { mutableStateOf("") }
+            SecureWhile(true)
+    var pass by remember { mutableStateOf("") }
             InkText("Sign in with your Moodle username and password. larpVIT keeps them encrypted on this phone and only reads what's due; it never submits anything.", style = RisoType.small, modifier = Modifier.padding(bottom = 12.dp))
             InkField(user, { user = it.take(60) }, "Moodle username", modifier = Modifier.fillMaxWidth(), keyboardOptions = KeyboardOptions(autoCorrectEnabled = false))
             Spacer(Modifier.height(10.dp))
@@ -123,7 +124,7 @@ internal fun MoodleScreen(route: Route) {
                     Row(
                         Modifier
                             .fillMaxWidth()
-                            .feltClickable(enabled = d.url.isNotBlank(), role = Role.Button) {
+                            .feltClickable(enabled = Uri.parse(d.url).let { it.scheme == "https" && !it.host.isNullOrBlank() }, role = Role.Button) {
                                 runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(d.url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
                             }
                             .padding(vertical = 8.dp),

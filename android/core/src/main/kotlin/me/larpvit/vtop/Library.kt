@@ -48,7 +48,7 @@ object LibraryCatalog {
             .build()
         http.newCall(Request.Builder().url(url).get().build()).execute().use { res ->
             if (!res.isSuccessful) throw java.io.IOException("The library answered ${res.code}")
-            return parse(res.body?.string().orEmpty(), base, res.request.url.toString())
+            return parse(res.body?.limitedText().orEmpty(), base, res.request.url.toString())
         }
     }
 

@@ -2,6 +2,13 @@
 
 Downloads are on the [releases page](https://github.com/larpvit/larpvit-app/releases). larpVIT updates itself after the first install.
 
+## 0.11.2 — 2026-12-15
+
+- **Sign-in and sync** stop on unclear login responses, check campus paths more strictly and handle alternate attendance layouts. VTOP downloads are limited to 512 MiB each.
+- **Android notes** save in order and keep a recovery copy. Restore asks before merging, handles filename conflicts and rolls back failed changes. Long points now continue across PDF pages.
+- **Desktop** stops both cameras when you leave the screen and preserves encrypted data when the keychain is unavailable. Sign out before changing accounts or campuses.
+- **Both** validate shared weeks and calendar exports more carefully. Android also protects password and code screens and keeps more cached information when a refresh fails.
+
 ## 0.11.1 — 2026-12-14
 
 - **Chennai timetables** now recognise CH class IDs. If you saw “No timetable yet” despite seeing attendance, update and tap Sync now once.

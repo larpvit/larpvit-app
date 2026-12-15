@@ -51,10 +51,10 @@ data class HomeFeeds(
     /**
      * A new reading of what's watched. Null is a read that failed and an empty list a page that
      * changed shape: either way the last good list stays, so a later reading doesn't count
-     * everything as new. Windows merge by id, as one page can fail alone.
+     * everything as new. A complete window list replaces the previous reading.
      */
     fun withWatched(circulars: List<Circular>?, projects: List<FacultyProject>?, windows: List<VtopWindow>?, now: Long): HomeFeeds {
-        val merged = (windows.orEmpty() + this.windows.filter { o -> windows.orEmpty().none { it.id == o.id } })
+        val merged = windows ?: this.windows
         return copy(
             circulars = circulars?.ifEmpty { null } ?: this.circulars,
             projects = projects?.ifEmpty { null } ?: this.projects,

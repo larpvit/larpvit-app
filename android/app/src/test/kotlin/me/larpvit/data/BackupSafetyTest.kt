@@ -10,6 +10,38 @@ import org.junit.rules.TemporaryFolder
 
 class BackupSafetyTest {
     @get:Rule val temp = TemporaryFolder()
+    @Test fun recoveryAndCorruptionProtection() {
+        val dir = temp.newFolder()
+        val file = java.io.File(dir, "book.json")
+        val book = PointsBook(points = listOf(Point("p", "a", "2026-12-01", 540, "hello", 1)))
+        writeBook(dir, book)
+        writeBook(dir, PointsBook())
+        file.writeText("broken")
+        assertEquals(book, readBook(dir))
+        java.io.File(dir, "book.json.bak").writeText("broken too")
+        assertThrows(IllegalStateException::class.java) { writeBook(dir, PointsBook()) }
+        assertEquals("broken", file.readText())
+        assertNull(attachmentFile(dir, "book.json.bak"))
+    }
+
+    @Test fun longNoteConsumesEveryLine() {
+        var start = 0
+        var pages = 0
+        while (start < 200) {
+            val end = pageEnd(start, 200, 720) { it * 18 }
+            assertTrue(end > start)
+            start = end
+            pages++
+        }
+        assertEquals(5, pages)
+        assertEquals(200, start)
+    }
+
+    @Test fun oversizedWeeksAreRejected() {
+        assertNull(WeekCode.decode("LARPVIT1:" + "a".repeat(200) + ":A1@SJT"))
+        assertNull(WeekCode.decode("LARPVIT1:Name:" + "A1@SJT,".repeat(200)))
+    }
+
     private val manifest = "larpvit.json" to """{"at":1,"files":true}"""
     private fun archive(vararg files: Pair<String, String>) = ByteArrayOutputStream().apply {
         ZipOutputStream(this).use { zip ->

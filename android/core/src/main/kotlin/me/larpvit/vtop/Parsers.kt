@@ -50,7 +50,7 @@ object Parsers {
         if ("securityotpform" in html.lowercase()) return LoginOutcome.OtpRequired
         if ("/vtop/content" in finalUrl || "authorizedidx" in html.lowercase()) return LoginOutcome.Success
         val text = Jsoup.parse(html).text().lowercase()
-        if ("invalid captcha" in text || ("captcha" in text && "invalid" in text)) return LoginOutcome.WrongCaptcha
+        if ("invalid captcha" in text || "captcha is invalid" in text || "incorrect captcha" in text) return LoginOutcome.WrongCaptcha
         if (("invalid" in text && ("login" in text || "credential" in text || "user" in text || "password" in text)) ||
             "bad credentials" in text
         ) return LoginOutcome.BadCredentials

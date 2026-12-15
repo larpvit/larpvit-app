@@ -73,6 +73,8 @@ internal fun VtopFacultySearch(query: String) {
 }
 
 /** Details are fetched once, on the first tap. */
+internal fun clearFacultyCards() = facultyCards.clear()
+
 private val facultyCards = mutableStateMapOf<String, FacultyInfo?>()
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -124,10 +126,10 @@ private fun FacultyHitCard(hit: FacultyHit) {
                 if (card.cabin.isBlank() && card.email.isBlank()) InkText("No cabin or email on VTOP.", style = RisoType.small)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (card.cabin.isNotBlank()) me.larpvit.ui.map.MapChip(card.cabin, label = "Cabin ${card.cabin}")
-                    if (card.email.isNotBlank()) {
+                    if (android.util.Patterns.EMAIL_ADDRESS.matcher(card.email).matches()) {
                         Box(Modifier.feltClickable(role = Role.Button) {
                             runCatching {
-                                context.startActivity(Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:" + card.email)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                                context.startActivity(Intent(Intent.ACTION_SENDTO, Uri.fromParts("mailto", card.email, null)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                             }
                         }) { InkChip(card.email, solid = true) }
                     }

@@ -81,7 +81,7 @@ impl Moodle {
             return Err(MoodleError::Other(format!("Moodle answered {}", res.status().as_u16())));
         }
         let at = res.url().clone();
-        Ok((at, res.text().await.map_err(|_| MoodleError::Other(UNREACHABLE.into()))?))
+        Ok((at, crate::vtop::client::limited_text(res).await.map_err(|_| MoodleError::Other(UNREACHABLE.into()))?))
     }
 
     pub async fn login(&mut self, username: &str, password: &str) -> Result<(), MoodleError> {

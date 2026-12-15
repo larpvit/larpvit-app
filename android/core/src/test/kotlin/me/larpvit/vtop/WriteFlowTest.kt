@@ -45,7 +45,7 @@ class WriteFlowTest {
                     "/vtop/examinations/doDAssignmentOtpUpload" -> page(res(otpReply))
                     "/vtop/hostels/student/leave/1" -> page("<div>Hostel Leave Request Screen</div>")
                     "/vtop/hostels/student/leave/2" -> page(res("leave_form.html"))
-                    "/vtop/hostels/student/leave/3" -> page("<div id=\"Message\">Leave applied successfully</div>")
+                    "/vtop/hostels/student/leave/3" -> if (redirectedWrite) MockResponse().setResponseCode(307).addHeader("Location", "/vtop/hostels/student/leave/3") else page("<div id=\"Message\">Leave applied successfully</div>")
                     "/vtop/hostels/messComplaintPage" -> page(res("mess_complaint_page.html"))
                     "/vtop/hostels/messComplaint/save" -> page("<div><span class=\"text-success\">Complaint submitted successfully</span></div>")
                     "/vtop/examinations/paperSeeing/PaperSeeing" -> page(res("paper_seeing_page.html"))
@@ -79,6 +79,7 @@ class WriteFlowTest {
     private fun client() = VtopClient({ null }, CaptchaSolver.constant(), server.url("/vtop").toString(), pause = {})
         .apply { restoreSession("SESSION-CSRF\nREGNO") }
 
+    private var redirectedWrite = false
     private val consent = UserConsent("test")
 
     @Test
@@ -122,6 +123,17 @@ class WriteFlowTest {
 
         otpReply = "upload_done.html"
         assertEquals(UploadOutcome.Uploaded("28 Oct 2026 11:36 PM"), c.submitUploadOtp(consent, again, "654321", "CP"))
+    }
+
+    @Test fun consentDoesNotTransferToRedirects() {
+        redirectedWrite = true
+        val c = client()
+        val form = c.leaveForm()!!
+        org.junit.Assert.assertThrows(UnexpectedPage::class.java) {
+            c.applyLeave(consent, form, LeaveRequest("HT1", "Chennai",
+                LocalDateTime.of(2026, 11, 7, 9, 30), LocalDateTime.of(2026, 11, 9, 18, 0), "Family function"))
+        }
+        assertEquals(1, seen.count { it.path!!.endsWith("/leave/3") })
     }
 
     @Test
@@ -294,7 +306,7 @@ class WriteFlowTest {
     fun nothingWritesWithoutTheConsentMethods() {
         val c = client()
         for (path in listOf(
-            "examinations/doDAssignmentUploadMethod", "examinations/doDAssignmentOtpUpload", "hostels/student/leave/3", "finance/otpVerfication",
+            "../other", "a//b", "a;b", "examinations/doDAssignmentUploadMethod", "examinations/doDAssignmentOtpUpload", "hostels/student/leave/3", "finance/otpVerfication",
             "hostels/late/hour/student/request/3", "hostels/late/hour/student/request/10",
             "event/swf/registered/doEventRegistraiton", "others/bonafide/StudentBonafideSave", "academics/common/saveAcademicsCourseFeedback",
             "examinations/paperSeeing/PaperSeeingSubmit", "processViewEcaInvoice", "cancleInvoiceGenerateEca",
@@ -306,7 +318,8 @@ class WriteFlowTest {
             try {
                 c.downloadSpotlight(path, ByteArrayOutputStream())
                 fail("$path went through")
-            } catch (_: Offline) {
+            } catch (e: UnexpectedPage) {
+                org.junit.Assert.assertTrue(e.cause is java.io.IOException)
             }
         }
         assertFalse(seen.any { it.path!!.contains("Upload") || it.path!!.contains("leave/3") || it.path!!.contains("otpVerfication") || it.path!!.contains("request/") })

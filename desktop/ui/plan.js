@@ -68,7 +68,7 @@ function score(t, rules) {
 function assess(order, picked, rules, friends = []) {
   const picks = [];
   let split = 0;
-  const byCode = {};
+  const byCode = Object.create(null);
   order.forEach((p, i) => (byCode[p.code] ||= []).push(i));
   for (const idx of Object.values(byCode)) {
     let common = null;
@@ -116,12 +116,12 @@ function findTimetables(subjects, options, rules, limit = 10, millis = 3000, exp
   for (const s of subjects) {
     const all = options[s.code] || [];
     if (!all.length) { missing.push(`${s.code} has no classes in the allocation`); continue; }
-    const byType = {};
+    const byType = Object.create(null);
     for (const c of all) (byType[c.type] ||= []).push(c);
     for (const [type, list] of Object.entries(byType)) {
       const allowed = list.filter((c) => !s.faculty.length || s.faculty.some((f) => facultyKey(f) === facultyKey(c.faculty)));
       const fits = allowed.filter((c) => c.meetings.length && c.meetings.every((m) => m.start >= rules.earliest && (rules.latest == null || m.end <= rules.latest)));
-      const bySlot = {};
+      const bySlot = Object.create(null);
       for (const c of fits) (bySlot[c.slot] ||= []).push(c);
       const choices = Object.values(bySlot).map((classes) => ({ classes, meetings: classes[0].meetings.filter((m) => m.day >= 1 && m.day <= 5) }));
       if (!choices.length) missing.push(`${s.code} ${type}`.trim() + (allowed.length ? ": none within your start and end times" : ": none with the faculty you picked"));
@@ -209,7 +209,7 @@ function screenFfcs() {
   const withFriends = new Set();
   const friendWeeks = () => Yours.data.friends.filter((f) => withFriends.has(f.id)).map((f) => (WeekCode.decode(f.week)?.classes || []).flatMap((c) => meetingsOf(c.slot, App.slots)));
   const subjects = [];
-  const options = {};
+  const options = Object.create(null);
   const chosen = h("div.stack");
   const results = h("div");
   const courseSelect = h("select.field", { "aria-label": "Course" }, h("option", { value: "" }, "Pick a category first"));
@@ -344,7 +344,7 @@ function screenFfcs() {
 
 /** The first day of each CAT after today, from the calendar or else the exam schedule: [["CAT 1", date], ...]. */
 function catStarts(s, cal, today) {
-  const first = {};
+  const first = Object.create(null);
   const add = (n, d) => { if (d && (!first[n] || d < first[n])) first[n] = d; };
   for (const d of cal?.days || []) if (/^CAT/i.test(d.type)) add(d.type.endsWith("2") ? "CAT 2" : "CAT 1", d.date);
   // The exam schedule fills in a CAT the calendar doesn't name, as on Android.
@@ -608,7 +608,13 @@ function screenMess() {
 // ---- your own course names ---------------------------------------------------------------------------
 
 const Names = {
-  all: () => JSON.parse(localStore.get("courseNames", "{}")),
+  all: () => {
+    try {
+      const data = JSON.parse(localStore.get("courseNames", "{}"));
+      if (data && typeof data === "object" && !Array.isArray(data)) return Object.assign(Object.create(null), data);
+    } catch { /* unreadable local names */ }
+    return Object.create(null);
+  },
   apply(s) {
     if (!s) return s;
     const names = Names.all();

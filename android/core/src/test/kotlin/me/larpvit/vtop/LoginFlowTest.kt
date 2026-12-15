@@ -72,7 +72,8 @@ class LoginFlowTest {
                         loginPosts++
                         when (script.removeFirst()) {
                             "captcha" -> page(loginPage("Invalid Captcha"))
-                            "creds" -> page(loginPage("Invalid User Id / Password"))
+                            "unknown" -> page(loginPage("Account locked"))
+                            "creds" -> page(loginPage("Captcha   Invalid User Id / Password"))
                             else -> {
                                 validSession = "s${loginPosts}"
                                 MockResponse().setResponseCode(302)
@@ -99,6 +100,13 @@ class LoginFlowTest {
     fun stop() = server.shutdown()
 
     private fun page(html: String) = MockResponse().setBody(html).addHeader("Content-Type", "text/html")
+
+    @Test fun unknownResponseStopsImmediately() {
+        script.add("unknown")
+        script.add("ok")
+        org.junit.Assert.assertThrows(UnexpectedPage::class.java) { client().login("REGNO", "pw") }
+        assertEquals(1, loginPosts)
+    }
 
     private fun client() = VtopClient(stubImage, CaptchaSolver.constant(), server.url("/vtop").toString(), pause = {})
 

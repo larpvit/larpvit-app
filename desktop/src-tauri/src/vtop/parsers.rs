@@ -95,7 +95,7 @@ pub fn login_outcome(html: &str, final_url: &str) -> LoginOutcome {
         return LoginOutcome::Success;
     }
     let t = doc_text(&parse(html)).to_lowercase();
-    if t.contains("invalid captcha") || (t.contains("captcha") && t.contains("invalid")) {
+    if t.contains("invalid captcha") || t.contains("captcha is invalid") || t.contains("incorrect captcha") {
         return LoginOutcome::WrongCaptcha;
     }
     if (t.contains("invalid") && (t.contains("login") || t.contains("credential") || t.contains("user") || t.contains("password"))) || t.contains("bad credentials") {
@@ -1764,4 +1764,11 @@ mod grid_tests {
         assert_eq!(grid_minutes("02:00"), Some(14 * 60));
         assert_eq!(grid_minutes("08:30"), Some(8 * 60 + 30));
     }
+}
+
+#[test]
+fn captcha_label_is_not_a_retry_signal() {
+    assert!(matches!(login_outcome("Captcha Invalid User Id / Password", ""), LoginOutcome::BadCredentials));
+    assert!(matches!(login_outcome("Invalid captcha", ""), LoginOutcome::WrongCaptcha));
+    assert!(matches!(login_outcome("Account locked", ""), LoginOutcome::Unknown));
 }

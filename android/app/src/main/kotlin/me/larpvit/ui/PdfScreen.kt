@@ -68,15 +68,16 @@ private class PdfDocument(file: File) {
     /** Each page's width over its height. */
     suspend fun ratios(): List<Float> = lock.withLock {
         withContext(Dispatchers.IO) {
-            (0 until renderer.pageCount).map { i -> renderer.openPage(i).use { it.width.toFloat() / it.height.coerceAtLeast(1) } }
+            require(renderer.pageCount <= 2000) { "Document too long." }
+            (0 until renderer.pageCount).map { i -> renderer.openPage(i).use { it.width.toFloat() / it.height.coerceAtLeast(1) }.coerceIn(0.1f, 10f) }
         }
     }
 
     suspend fun render(index: Int, width: Int): Bitmap = lock.withLock {
         withContext(Dispatchers.IO) {
             renderer.openPage(index).use { page ->
-                val height = (width.toLong() * page.height / page.width.coerceAtLeast(1)).toInt().coerceAtLeast(1)
-                Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).also {
+                val scale = minOf(width.toDouble() / page.width.coerceAtLeast(1), 2048.0 / maxOf(1, page.width, page.height))
+                Bitmap.createBitmap((page.width * scale).toInt().coerceAtLeast(1), (page.height * scale).toInt().coerceAtLeast(1), Bitmap.Config.ARGB_8888).also {
                     it.eraseColor(Color.WHITE)
                     page.render(it, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
                 }
@@ -102,7 +103,9 @@ internal fun PdfScreen(route: Route.PdfView) {
     // Null while it opens, or the reason it can't.
     val opened by produceState<Result<Pair<PdfDocument, List<Float>>>?>(null, route.path) {
         value = runCatching {
-            withContext(Dispatchers.IO) { PdfDocument(File(route.path)) }.let { it to it.ratios() }
+            withContext(Dispatchers.IO) { PdfDocument(File(route.path)) }.let { doc ->
+                try { doc to doc.ratios() } catch (e: Exception) { doc.close(); throw e }
+            }
         }
     }
     val document = opened?.getOrNull()?.first

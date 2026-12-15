@@ -94,35 +94,34 @@ private val BookJson = Json { ignoreUnknownKeys = true; encodeDefaults = false }
  */
 class PointsStore(private val context: Context, private val scope: CoroutineScope) {
     val dir: File get() = File(context.filesDir, "points").apply { mkdirs() }
-    private val bookFile get() = File(dir, "book.json")
 
     private val _book = MutableStateFlow(load())
     val book: StateFlow<PointsBook> = _book
 
-    private fun load(): PointsBook = runCatching {
-        BookJson.decodeFromString(PointsBook.serializer(), bookFile.readText()).safeAttachments(dir)
-    }.getOrDefault(PointsBook())
+    private fun load(): PointsBook = readBook(dir).safeAttachments(dir)
 
     private fun save(next: PointsBook) {
+        writeBook(dir, next)
         _book.value = next
-        scope.launch(Dispatchers.IO) {
-            val tmp = File(dir, "book.json.tmp")
-            tmp.writeText(BookJson.encodeToString(PointsBook.serializer(), next))
-            tmp.renameTo(bookFile)
-        }
     }
 
-    private fun change(f: (PointsBook) -> PointsBook) = save(f(_book.value))
+    @Synchronized private fun change(f: (PointsBook) -> PointsBook): Boolean {
+        try { save(f(_book.value)); return true } catch (_: Exception) {
+            scope.launch(Dispatchers.Main) {
+                android.widget.Toast.makeText(context, "Couldn't save notes. Check storage or restore a backup.", android.widget.Toast.LENGTH_LONG).show()
+            }
+            return false
+        }
+    }
 
     fun add(course: String, date: String, start: Int, text: String): Point? {
         val t = text.trim()
         if (t.isEmpty()) return null
         val p = Point(UUID.randomUUID().toString(), course, date, start, t, System.currentTimeMillis())
-        change { it.copy(points = it.points + p) }
-        return p
+        return p.takeIf { change { b -> b.copy(points = b.points + p) } }
     }
 
-    fun update(p: Point) = change { b -> b.copy(points = b.points.map { if (it.id == p.id) p else it }) }
+    fun update(p: Point) { change { b -> b.copy(points = b.points.map { if (it.id == p.id) p else it }) } }
 
     /**
      * Rings at [at] with [title] (the class) over the point's words, or no bell when [at] is
@@ -173,14 +172,15 @@ class PointsStore(private val context: Context, private val scope: CoroutineScop
     }
 
     /** Gone for good: out of the book and off the phone. */
-    fun purge(ids: Collection<String>) {
-        val b = _book.value
-        b.files.filter { it.id in ids }.forEach { attachmentFile(dir, it.file)?.delete() }
-        save(b.copy(points = b.points.filterNot { it.id in ids }, files = b.files.filterNot { it.id in ids }))
+    @Synchronized fun purge(ids: Collection<String>) {
+        val before = _book.value
+        change { b -> b.copy(points = b.points.filterNot { it.id in ids }, files = b.files.filterNot { it.id in ids }) }
+        val kept = _book.value.files.map { it.file }.toSet()
+        before.files.filter { it.id in ids && it.file !in kept }.forEach { attachmentFile(dir, it.file)?.delete() }
     }
 
     /** Empties anything that's been in the trash for more than 30 days. */
-    fun purgeOld() {
+    @Synchronized fun purgeOld() {
         val cutoff = System.currentTimeMillis() - 30L * 24 * 3_600_000
         val b = _book.value
         val old = (b.points.mapNotNull { p -> p.id.takeIf { p.trashedAt?.let { it < cutoff } == true } } +
@@ -201,7 +201,7 @@ class PointsStore(private val context: Context, private val scope: CoroutineScop
             val stored = "$id." + (ext.takeIf { it.all(Char::isLetterOrDigit) } ?: "bin")
             resolver.openInputStream(uri)?.use { input -> File(dir, stored).outputStream().use { input.copyTo(it) } } ?: return@runCatching null
             val a = Attachment(id, course, date, start, kind, stored, name, mime, System.currentTimeMillis())
-            change { it.copy(files = it.files + a) }
+            if (!change { it.copy(files = it.files + a) }) { File(dir, stored).delete(); return@runCatching null }
             a
         }.getOrNull()
     }
@@ -219,7 +219,10 @@ class PointsStore(private val context: Context, private val scope: CoroutineScop
     fun newFile(ext: String): File = File(dir, "${UUID.randomUUID()}.$ext")
 
     /** Replaces the book with [next] (a restore), keeping files already here. */
-    fun replace(next: PointsBook) = save(next.safeAttachments(dir))
+    @Synchronized fun replace(next: PointsBook) {
+        writeBook(dir, next, restoring = true)
+        _book.value = next
+    }
 
     /** Sets every future bell ringing again (after a restore). */
     fun rearm() {
@@ -229,16 +232,44 @@ class PointsStore(private val context: Context, private val scope: CoroutineScop
         }
     }
 
-    fun refresh() = _book.update { load() }
+    @Synchronized fun refresh() = _book.update { load() }
 }
 
 /** All attachments live directly beside the book and may never address the book itself. */
 internal fun attachmentFile(dir: File, name: String): File? {
     if (name.isBlank() || name == "." || name == ".." || name.any { it == '/' || it == '\\' || it.isISOControl() } ||
-        name.equals("book.json", true) || name.equals("book.json.tmp", true)) return null
+        name.startsWith("book.json", true) || name.equals("book.json.tmp", true)) return null
     val file = File(dir, name)
     if (java.nio.file.Files.isSymbolicLink(file.toPath()) || file.isDirectory) return null
     return file.takeIf { it.canonicalFile.parentFile == dir.canonicalFile }
 }
 
 internal fun PointsBook.safeAttachments(dir: File) = copy(files = files.filter { attachmentFile(dir, it.file) != null })
+
+private fun parseBook(file: File): PointsBook? = runCatching {
+    BookJson.decodeFromString(PointsBook.serializer(), file.readText())
+}.getOrNull()
+
+internal fun readBook(dir: File): PointsBook =
+    parseBook(File(dir, "book.json")) ?: parseBook(File(dir, "book.json.bak")) ?: PointsBook()
+
+internal fun writeBook(dir: File, next: PointsBook, restoring: Boolean = false) {
+    val current = File(dir, "book.json")
+    val last = File(dir, "book.json.bak")
+    fun publish(target: File, data: ByteArray) {
+        val tmp = File.createTempFile("book.json-", ".tmp", dir)
+        try {
+            tmp.outputStream().use { it.write(data); it.fd.sync() }
+            java.nio.file.Files.move(tmp.toPath(), target.toPath(), java.nio.file.StandardCopyOption.ATOMIC_MOVE,
+                java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+        } finally { tmp.delete() }
+    }
+    if (current.exists() || last.exists()) {
+        if (parseBook(current) != null) publish(last, current.readBytes())
+        else if (parseBook(last) == null) {
+            check(restoring) { "Unreadable notes. Restore a backup first." }
+            if (current.exists()) publish(File(dir, "book.json.damaged-" + UUID.randomUUID()), current.readBytes())
+        }
+    }
+    publish(current, BookJson.encodeToString(PointsBook.serializer(), next).toByteArray())
+}

@@ -45,8 +45,8 @@ class VtopClient(
 ) {
     private val solver: CaptchaSolver by lazy { solver ?: CaptchaSolver.load() }
     private val base: HttpUrl = baseUrl.trimEnd('/').toHttpUrl()
-    private val cookies = MemoryCookieJar()
-    private val http = OkHttpClient.Builder()
+    private var cookies = MemoryCookieJar()
+    @Volatile private var http = OkHttpClient.Builder()
         .cookieJar(cookies)
         .addInterceptor(ReadOnlyGuard(base))
         .addNetworkInterceptor(ReadOnlyGuard(base, network = true))
@@ -57,7 +57,8 @@ class VtopClient(
         .writeTimeout(60, TimeUnit.SECONDS)
         .build()
 
-    var session: VtopSession? = null
+    @Volatile private var generation = 0L
+    @Volatile var session: VtopSession? = null
         private set
 
     /** Stage name → milliseconds, for the timing log. Never holds tokens or values. */
@@ -66,22 +67,27 @@ class VtopClient(
     // ---- session persistence -------------------------------------------------------
 
     /** Cookies + tokens as an opaque string; the app encrypts it before storing. */
-    fun exportSession(): String? {
+    @Synchronized fun exportSession(): String? {
         val s = session ?: return null
         return (listOf(s.csrf, s.authorizedId) + cookies.export()).joinToString("\n")
     }
 
-    fun restoreSession(saved: String) {
+    @Synchronized fun restoreSession(saved: String) {
+        clearSession()
         val lines = saved.split('\n')
         if (lines.size < 2) return
         session = VtopSession(lines[0], lines[1])
         cookies.import(lines.drop(2), base)
     }
 
-    fun clearSession() {
+    @Synchronized fun clearSession() {
+        generation++
         session = null
+        lastPage = null
         pendingOtp = null
-        cookies.clear()
+        // In-flight responses still own the previous jar and cannot repopulate this one.
+        cookies = MemoryCookieJar()
+        http = http.newBuilder().cookieJar(cookies).build()
     }
 
     /** The code page's token while VTOP waits for the emailed code; null otherwise. */
@@ -110,7 +116,7 @@ class VtopClient(
         maxDodges: Int = 10,
         onProgress: (Progress) -> Unit = {},
     ): VtopSession = timed("login") {
-        clearSession()
+        val attemptId = synchronized(this) { clearSession(); generation }
         onProgress(Progress.Connecting)
         val newPage = { freshLoginPage(maxDodges, onProgress) }
         var page = newPage()
@@ -120,7 +126,7 @@ class VtopClient(
             // An unreadable guess costs one small request for a new captcha, not a new page walk.
             var swaps = 0
             while (!solver.isConfident(text) && swaps < 3) {
-                val block = get("/get/new/captcha").use { it.body?.string().orEmpty() }
+                val block = get("/get/new/captcha").use { it.body?.limitedText().orEmpty() }
                 val uri = Parsers.captchaBlock(block) ?: break
                 page = page.copy(captchaDataUri = uri)
                 text = solveDataUri(uri)
@@ -139,16 +145,20 @@ class VtopClient(
             when (Parsers.loginOutcome(html, url)) {
                 Parsers.LoginOutcome.Success -> {
                     val s = Parsers.session(html) ?: throw UnexpectedPage("Signed in, but couldn't read the session.")
-                    session = s
+                    synchronized(this) { if (generation != attemptId) throw SessionExpired(); session = s }
                     return@timed s
                 }
                 Parsers.LoginOutcome.BadCredentials -> throw BadCredentials()
                 Parsers.LoginOutcome.OtpRequired -> {
                     // Stop here: another sign-in would mail a new code and void this one.
-                    pendingOtp = Parsers.csrfOf(org.jsoup.Jsoup.parse(html)) ?: page.csrf
+                    synchronized(this) {
+                        if (generation != attemptId) throw SessionExpired()
+                        pendingOtp = Parsers.csrfOf(org.jsoup.Jsoup.parse(html)) ?: page.csrf
+                    }
                     throw LoginOtpRequired()
                 }
-                Parsers.LoginOutcome.WrongCaptcha, Parsers.LoginOutcome.Unknown -> {
+                Parsers.LoginOutcome.Unknown -> throw UnexpectedPage("Unrecognised sign-in response. Check VTOP before retrying.")
+                Parsers.LoginOutcome.WrongCaptcha -> {
                     // VTOP re-renders the login page on a wrong captcha; reuse it if it parses.
                     page = runCatching { Parsers.loginPage(html) }.getOrElse { newPage() }
                 }
@@ -163,6 +173,7 @@ class VtopClient(
      * carries the session.
      */
     fun submitLoginOtp(code: String): VtopSession = timed("login code") {
+        val attemptId = generation
         val csrf = pendingOtp ?: throw LoginOtpExpired()
         val body = okhttp3.MultipartBody.Builder().setType(okhttp3.MultipartBody.FORM)
             .addFormDataPart("otpCode", code.filter(Char::isLetterOrDigit))
@@ -176,10 +187,13 @@ class VtopClient(
             else -> throw UnexpectedPage(jsonField(reply, "message") ?: "VTOP didn't take the code.")
         }
         val next = jsonField(reply, "redirectUrl")?.let { base.resolve(it) } ?: url("/content")
-        val html = call(Request.Builder().url(next).get().build()).use { it.body?.string().orEmpty() }
+        val html = call(Request.Builder().url(next).get().build()).use { it.body?.limitedText().orEmpty() }
         val s = Parsers.session(html) ?: throw UnexpectedPage("The code went through, but couldn't read the session.")
-        pendingOtp = null
-        session = s
+        synchronized(this) {
+            if (generation != attemptId) throw SessionExpired()
+            pendingOtp = null
+            session = s
+        }
         s
     }
 
@@ -196,7 +210,7 @@ class VtopClient(
             .header("Referer", url("/login").toString())
             .header("X-Requested-With", "XMLHttpRequest")
             .build()
-        return call(req).use { it.body?.string().orEmpty() }
+        return call(req).use { it.body?.limitedText().orEmpty() }
     }
 
     /**
@@ -218,7 +232,7 @@ class VtopClient(
     }
 
     private fun walkToLoginPage(): Parsers.LoginPage {
-        val open = get("/open/page").use { it.body?.string().orEmpty() }
+        val open = get("/open/page").use { it.body?.limitedText().orEmpty() }
         val csrf = Parsers.openPageCsrf(open) ?: throw UnexpectedPage("Couldn't read VTOP's start page.")
         val (html, _) = post("/prelogin/setup", mapOf("_csrf" to csrf, "flag" to "VTOP"), referer = "/open/page")
         return Parsers.loginPage(html)
@@ -232,8 +246,7 @@ class VtopClient(
     }
 
     fun logout() {
-        val s = session ?: return
-        runCatching { post("/logout", base(s)) }
+        session?.let { runCatching { post("/logout", base(it)) } }
         clearSession()
     }
 
@@ -307,6 +320,7 @@ class VtopClient(
      */
     fun assignments(semesterId: String): List<CourseAssignments> = timed("assignments") {
         val courses = Parsers.assignmentCourses(authed("/examinations/doDigitalAssignment", mapOf("semesterSubId" to semesterId)))
+        checkListSize(courses.size)
         courses.map { c ->
             val items = try {
                 Parsers.assignments(authed("/examinations/processDigitalAssignment", mapOf("classId" to c.classId)))
@@ -348,6 +362,7 @@ class VtopClient(
         val months = Parsers.calendarMonths(
             authed("/getListForSemester", mapOf("paramReturnId" to "getListForSemester", "semSubId" to semesterId, "classGroupId" to group)),
         ).filter { only == null || it.uppercase().substringAfter('-') in only }
+        checkListSize(months.size)
         months.flatMap { m ->
             Parsers.calendarMonth(authed("/processViewCalendar", mapOf("calDate" to m, "semSubId" to semesterId, "classGroupId" to group)), m)
         }
@@ -434,6 +449,7 @@ class VtopClient(
     /** Curriculum categories, then each category's courses. */
     fun curriculum(): Pair<List<CurriculumCategory>, List<CurriculumCourse>> = timed("curriculum") {
         val cats = Feeds.curriculumCategories(authed("/academics/common/Curriculum", mapOf("verifyMenu" to "true")))
+        checkListSize(cats.size)
         val courses = cats.flatMap { c ->
             Feeds.curriculumCourses(authed("/academics/common/curriculumCategoryView", mapOf("categoryId" to c.id)))
                 .map { it.copy(group = it.group.ifEmpty { c.name }) }
@@ -483,13 +499,7 @@ class VtopClient(
     /** Which of [Portal.Windows] are open now; a page that won't load is left out. */
     fun openWindows(): List<VtopWindow> = timed("windows") {
         Portal.Windows.mapNotNull { (id, title, path) ->
-            try {
-                Portal.window(id, title, authed(path, mapOf("verifyMenu" to "true")))
-            } catch (e: SessionExpired) {
-                throw e
-            } catch (_: VtopException) {
-                null
-            }
+            Portal.window(id, title, authed(path, mapOf("verifyMenu" to "true")))
         }
     }
 
@@ -515,11 +525,14 @@ class VtopClient(
         val out = mutableListOf<FaqItem>()
         try {
             val domains = Records.options(authed("/academics/common/FaqPreview", mapOf("verifyMenu" to "true")), "domainName").map { it.first }
+            var budget = 256
             for (domain in domains) {
+                if (--budget < 0) break
                 val processes = Records.options(
                     authed("/getFaqProcessSec", mapOf("paramReturnId" to "getFaqProcessSec", "domainName" to domain, "process" to "")), "process",
                 ).map { it.first }
                 for (process in processes) {
+                    if (--budget < 0) break
                     out += Portal.faqs(authed("/processPreviewFaqList", mapOf("domainName" to domain, "process" to process)), domain, process)
                 }
             }
@@ -676,7 +689,7 @@ class VtopClient(
             val type = body.contentType()?.let { "${it.type}/${it.subtype}" }.orEmpty()
             val disposition = resp.header("Content-Disposition")
             if (!resp.isSuccessful || (type == "text/html" && disposition?.contains("attachment", true) != true)) {
-                val html = body.string()
+                val html = body.limitedText()
                 if (Parsers.isLoggedOutPage(html, resp.request.url.toString())) throw SessionExpired()
                 throw UnexpectedPage(Feeds.warnings(org.jsoup.Jsoup.parse(html)) ?: "VTOP sent a page instead of the file.")
             }
@@ -687,6 +700,7 @@ class VtopClient(
                 while (true) {
                     val n = input.read(buffer)
                     if (n < 0) break
+                    if (done + n > 512L * 1024 * 1024) throw UnexpectedPage("Download exceeds 512 MiB.")
                     sink.write(buffer, 0, n)
                     done += n
                     onProgress(done, total)
@@ -1003,7 +1017,7 @@ class VtopClient(
     }
 
     /** Raw HTML of the last authenticated page, for the opt-in debug dump. */
-    var lastPage: Pair<String, String>? = null
+    @Volatile var lastPage: Pair<String, String>? = null
         private set
 
     // ---- plumbing ------------------------------------------------------------------
@@ -1014,8 +1028,7 @@ class VtopClient(
         val (html, url) = post(path, base(s) + extra, permit = permit, signedIn = true)
         if (Parsers.isLoggedOutPage(html, url)) throw SessionExpired()
         // Keep the CSRF token current if the page carries a newer one.
-        Parsers.csrfOf(org.jsoup.Jsoup.parse(html))?.let { if (it != s.csrf) session = s.copy(csrf = it) }
-        lastPage = path to html
+        rememberPage(s, path, html)
         return html
     }
 
@@ -1033,13 +1046,19 @@ class VtopClient(
             .header("Accept", "*/*")
             .apply { if (permit != null) tag(WritePermit::class.java, permit) }
             .build()
+        val active = session ?: throw SessionExpired()
         return call(req, slow).use { resp ->
-            val html = resp.body?.string().orEmpty()
+            val html = resp.body?.limitedText().orEmpty()
             if (Parsers.isLoggedOutPage(html, resp.request.url.toString())) throw SessionExpired()
-            Parsers.csrfOf(org.jsoup.Jsoup.parse(html))?.let { t -> session?.let { if (it.csrf != t) session = it.copy(csrf = t) } }
-            lastPage = path to html
+            rememberPage(active, path, html)
             html to listOfNotNull(resp.header("error")?.let { "error" to it }, resp.header("message")?.let { "message" to it }).toMap()
         }
+    }
+
+    @Synchronized private fun rememberPage(active: VtopSession, path: String, html: String) {
+        if (session !== active) return
+        Parsers.csrfOf(org.jsoup.Jsoup.parse(html))?.let { if (it != active.csrf) session = active.copy(csrf = it) }
+        lastPage = path to html
     }
 
     private fun base(s: VtopSession) = mapOf("_csrf" to s.csrf, "authorizedID" to s.authorizedId, "x" to utcNow())
@@ -1059,17 +1078,18 @@ class VtopClient(
             // A page behind sign-in answers 404 once VTOP has ended the session (signing in on the
             // website ends the app's), not its sign-in page.
             if (signedIn && it.code == 404) throw SessionExpired()
-            (it.body?.string().orEmpty()) to it.request.url.toString()
+            (it.body?.limitedText().orEmpty()) to it.request.url.toString()
         }
     }
 
     /** Uploads: VTOP can take a while to answer once a file is in. */
-    private val slow by lazy { http.newBuilder().readTimeout(90, TimeUnit.SECONDS).build() }
+    private val slow get() = http.newBuilder().readTimeout(90, TimeUnit.SECONDS).build()
 
     private fun call(req: Request, client: OkHttpClient = http): Response = try {
         client.newCall(req.newBuilder().header("User-Agent", USER_AGENT).build()).execute()
     } catch (e: IOException) {
-        throw Offline(e)
+        if (e.message?.startsWith("blocked:") == true) throw UnexpectedPage("Blocked an unexpected VTOP request.").apply { initCause(e) }
+        throw Offline(e).apply { initCause(e) }
     }
 
     private fun url(path: String): HttpUrl =
@@ -1082,6 +1102,17 @@ class VtopClient(
         } finally {
             timings += stage to (System.nanoTime() - t0) / 1_000_000
         }
+    }
+
+    /** Debug exports contain page structure, never scripts, form values or token-bearing URLs. */
+    fun diagnosticPage(regNo: String): String? {
+        val doc = org.jsoup.Jsoup.parse(lastPage?.second ?: return null)
+        doc.select("script, style, meta, textarea, input, iframe, object, embed").remove()
+        doc.allElements.forEach { element ->
+            element.attributes().asList().map { it.key }.filterNot { it in setOf("class", "id", "colspan", "rowspan") }
+                .forEach { element.removeAttr(it) }
+        }
+        return doc.outerHtml().replace(regNo, "REGNO", ignoreCase = true)
     }
 
     companion object {
@@ -1137,6 +1168,8 @@ internal class ReadOnlyGuard(private val base: HttpUrl, private val network: Boo
         if (url.host != base.host || url.port != base.port || url.scheme != base.scheme ||
             url.username.isNotEmpty() || url.password.isNotEmpty()) throw IOException("blocked: unexpected VTOP origin")
         val path = url.pathSegments.joinToString("/", prefix = "/")
+        val root = base.encodedPath.trimEnd('/')
+        if ((path != root && !path.startsWith("$root/")) || "//" in path || path.any { it == ';' || it.isISOControl() }) throw IOException("blocked: unexpected VTOP path")
         if (path.any { it == '%' || it == '\\' } || url.pathSegments.any { '/' in it } ||
             NEVER.any { path.contains(it, ignoreCase = true) }) throw IOException("blocked: larpVIT never does this")
         if (WRITES.any { path.contains(it, ignoreCase = true) } && permit?.allows(path) != true) {
@@ -1293,4 +1326,13 @@ private class NetLog(private val path: String, private val log: (String) -> Unit
     override fun responseHeadersEnd(call: okhttp3.Call, response: Response) = at("response ${response.code}")
     override fun responseFailed(call: okhttp3.Call, ioe: IOException) = at("response failed ${ioe.javaClass.simpleName}: ${ioe.message}")
     override fun callFailed(call: okhttp3.Call, ioe: IOException) = at("call failed ${ioe.javaClass.simpleName}: ${ioe.message}")
+}
+
+private fun checkListSize(n: Int) {
+    if (n > 128) throw UnexpectedPage("VTOP returned too many items.")
+}
+
+internal fun okhttp3.ResponseBody.limitedText(limit: Long = 8L * 1024 * 1024): String {
+    if (contentLength() > limit || source().request(limit + 1)) throw UnexpectedPage("Response too large.")
+    return string()
 }

@@ -6,15 +6,21 @@
 const Yours = {
   data: {},
   async load() {
+    const saved = await api("yours_load");
     try {
-      Yours.data = JSON.parse((await api("yours_load")) || "{}") || {};
+      Yours.data = JSON.parse(saved || "{}") || {};
     } catch {
-      Yours.data = {};
+      throw new Error("Could not read your saved notes. The original was preserved.");
     }
-    Yours.data.reminders ||= [];
-    Yours.data.corrections ||= [];
-    Yours.data.friends ||= [];
-    Yours.data.points ||= [];
+    if (typeof Yours.data !== "object" || Array.isArray(Yours.data)) Yours.data = {};
+    for (const key of ["reminders", "corrections", "friends", "points"]) {
+      const list = Yours.data[key];
+      Yours.data[key] = Array.isArray(list) ? list.filter(x => x && typeof x === "object" && !Array.isArray(x)) : [];
+    }
+    Yours.data.reminders = Yours.data.reminders.filter(r => typeof r.date === "string" && typeof r.title === "string");
+    Yours.data.points = Yours.data.points.filter(p => typeof p.date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(p.date) && typeof p.text === "string");
+    Yours.data.friends = Yours.data.friends.filter(f => typeof f.name === "string" && typeof f.week === "string");
+    for (const f of Yours.data.friends) if (!Array.isArray(f.groups)) f.groups = [];
   },
   save: () => api("yours_save", { text: JSON.stringify(Yours.data) }),
 };
@@ -273,7 +279,7 @@ const MessBook = {
 // ---- calendar files -------------------------------------------------------------------------------
 
 const Ics = {
-  escape: (s) => String(s || "").replace(/\\/g, "\\\\").replace(/;/g, "\\;").replace(/,/g, "\\,").replace(/\n/g, "\\n"),
+  escape: (s) => String(s || "").replace(/\\/g, "\\\\").replace(/;/g, "\\;").replace(/,/g, "\\,").replace(/\r\n?|\n/g, "\\n"),
   fold(line) {
     let out = "";
     let bytes = 0;
@@ -294,7 +300,7 @@ const Ics = {
     const stamp = new Date().toISOString().replace(/[-:]|\.\d{3}/g, "");
     const lines = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//larpVIT//EN", "CALSCALE:GREGORIAN", `X-WR-CALNAME:${Ics.escape(name)}`];
     for (const e of events) {
-      lines.push("BEGIN:VEVENT", `UID:${e.uid}`, `DTSTAMP:${stamp}`);
+      lines.push("BEGIN:VEVENT", `UID:${Ics.escape(e.uid)}`, `DTSTAMP:${stamp}`);
       if (e.allDay) lines.push(`DTSTART;VALUE=DATE:${Dates.iso(e.date).replace(/-/g, "")}`);
       else lines.push(`DTSTART:${Ics.utc(e.date, e.start)}`, `DTEND:${Ics.utc(e.date, e.end)}`);
       lines.push(`SUMMARY:${Ics.escape(e.title)}`, `LOCATION:${Ics.escape(e.location)}`, `DESCRIPTION:${Ics.escape(e.notes)}`, "END:VEVENT");
@@ -507,6 +513,7 @@ const WeekCode = {
   encode: (name, classes) => `${WeekCode.PREFIX}${encodeURIComponent(name.trim().slice(0, 30))}:${[...new Set(classes.map((c) => `${c.slot}@${c.block}`))].join(",")}`,
   /** The name and classes in a text, which may be a whole message with the code inside. */
   decode(text) {
+    if (typeof text !== "string" || text.length > 16384) return null;
     const at = text.indexOf(WeekCode.PREFIX);
     if (at < 0) return null;
     const body = text.slice(at + WeekCode.PREFIX.length).trim().split(/[ \n]/)[0];
@@ -515,10 +522,11 @@ const WeekCode = {
     try {
       name = decodeURIComponent((colon >= 0 ? body.slice(0, colon) : body).replace(/\+/g, " ")).trim();
     } catch { /* a bad name still leaves the classes */ }
+    if (name.length > 60 || body.split(",").length > 128) return null;
     const classes = (colon >= 0 ? body.slice(colon + 1) : "").split(",").map((c) => {
       const [slot, block] = c.split("@");
       const s = (slot || "").trim().toUpperCase();
-      return s && /^[A-Z0-9+]+$/.test(s) ? { slot: s, block: (block || "").trim().toUpperCase().slice(0, 8) } : null;
+      return s && s.length <= 128 && /^[A-Z0-9+]+$/.test(s) ? { slot: s, block: (block || "").trim().toUpperCase().slice(0, 8) } : null;
     }).filter(Boolean);
     return !name && !classes.length ? null : { name: name || "Friend", classes };
   },
@@ -641,7 +649,7 @@ function screenFriends(s, args = {}) {
   const save = async () => { await Yours.save(); draw(); };
   let note = "";
   let pasting = false;
-  let scanner = null;
+  let scanner = null, cameraRequest = 0;
   let sharePlan = false;
   const thisTerm = sharedWeek(s);
   // Your FFCS plan travels the same way, for friends lining up next semester.
@@ -663,7 +671,7 @@ function screenFriends(s, args = {}) {
     note = previous ? "Week updated." : "Added " + name + ".";
     return true;
   };
-  const stopCamera = () => { if (scanner) { clearInterval(scanner.timer); scanner.stream.getTracks().forEach((t) => t.stop()); scanner = null; } };
+  const stopCamera = () => { cameraRequest++; if (scanner) { scanner.watch.disconnect(); clearInterval(scanner.timer); scanner.stream.getTracks().forEach((t) => t.stop()); scanner = null; } };
   const picture = h("input", { type: "file", accept: "image/*", hidden: true, onchange: async (e) => {
     const f = e.target.files[0];
     e.target.value = "";
@@ -675,23 +683,31 @@ function screenFriends(s, args = {}) {
   } });
   const scan = async () => {
     try {
+      stopCamera();
+      const request = cameraRequest;
       const stream = await navigator.mediaDevices.getUserMedia({ video: true });
+      if (request !== cameraRequest || !page.isConnected) { stream.getTracks().forEach(t => t.stop()); return; }
+      const watch = new MutationObserver(() => { if (!page.isConnected || !video.isConnected) stopCamera(); });
+      watch.observe(document.body, { childList: true, subtree: true });
+      let decoding = false;
       const video = h("video", { autoplay: true, muted: true, playsinline: true, style: { width: "100%", maxWidth: "420px" } });
       video.srcObject = stream;
       const c = h("canvas");
       const timer = setInterval(async () => {
-        if (!video.videoWidth) return;
+        if (decoding || !video.isConnected || !video.videoWidth) return;
+        decoding = true;
         c.width = video.videoWidth;
         c.height = video.videoHeight;
         c.getContext("2d").drawImage(video, 0, 0);
         const text = await api("qr_decode", { data: c.toDataURL("image/jpeg", 0.8).split(",")[1] }).catch(() => null);
-        if (text && scanner) {
+        decoding = false;
+        if (text && scanner?.stream === stream && video.isConnected) {
           stopCamera();
           if (!(await addFriend(text))) note = "That QR code isn't a larpVIT week.";
           draw();
         }
       }, 700);
-      scanner = { stream, video, timer };
+      scanner = { stream, video, timer, watch };
       draw();
     } catch {
       note = "No camera larpVIT can use. Pick a picture of the code, or paste it.";

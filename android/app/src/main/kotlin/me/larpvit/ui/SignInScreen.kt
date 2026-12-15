@@ -59,6 +59,7 @@ import me.larpvit.vtop.Campus
 internal fun SignInScreen(state: UiState, onSignIn: (String, String, Campus) -> Unit, onLook: (() -> Unit)? = null) {
     var regNo by rememberSaveable { mutableStateOf("") }
     var campus by rememberSaveable { mutableStateOf(state.campus) }
+    SecureWhile(true)
     var password by remember { mutableStateOf("") }
     val focus = LocalFocusManager.current
     val busy = state.busy != null

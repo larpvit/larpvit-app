@@ -1151,6 +1151,7 @@ function mapScreen(map, s, args, ui) {
         dialog.setAttribute("aria-label", "Just Bake menu");
         dialog.style.cssText = "padding:10px;border:0;border-radius:14px;width:min(640px,90vw);background:Canvas;color:CanvasText";
         const frame = document.createElement("iframe");
+        frame.setAttribute("sandbox", "");
         frame.title = "Just Bake menu";
         frame.src = "data/just-bake/index.html";
         frame.style.cssText = "display:block;border:0;width:100%;height:78vh;margin-top:8px";

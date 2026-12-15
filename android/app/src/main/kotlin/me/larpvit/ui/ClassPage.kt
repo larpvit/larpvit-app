@@ -523,13 +523,13 @@ internal fun Thumb(a: Attachment, modifier: Modifier = Modifier) {
     }
 }
 
-/** A photo decoded at no more than [px] on its short side, turned as the camera held it. */
+/** A photo decoded at no more than [px] on its long side, turned as the camera held it. */
 internal fun decodeThumb(file: File, px: Int): android.graphics.Bitmap? {
     if (!file.exists()) return null
     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
     BitmapFactory.decodeFile(file.path, bounds)
     var sample = 1
-    while (minOf(bounds.outWidth, bounds.outHeight) / (sample * 2) >= px) sample *= 2
+    while (maxOf(bounds.outWidth, bounds.outHeight) / sample > px.coerceIn(1, 2048)) sample *= 2
     val bmp = BitmapFactory.decodeFile(file.path, BitmapFactory.Options().apply { inSampleSize = sample }) ?: return null
     val turn = runCatching {
         when (android.media.ExifInterface(file.path).getAttributeInt(android.media.ExifInterface.TAG_ORIENTATION, 1)) {

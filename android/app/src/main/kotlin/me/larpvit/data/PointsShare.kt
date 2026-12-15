@@ -88,7 +88,13 @@ suspend fun shareMeetings(context: Context, store: PointsStore, meetings: List<C
         }
         ShareAs.Pdf -> {
             val out = File(exports(context), safeName(title) + ".pdf")
-            withContext(Dispatchers.IO) { writePdf(store, meetings, title, out) }
+            try {
+                withContext(Dispatchers.IO) { writePdf(store, meetings, title, out) }
+            } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                android.widget.Toast.makeText(context, "Couldn't make this PDF. Try fewer pages or files.", android.widget.Toast.LENGTH_LONG).show()
+                return false
+            }
             val uri = uriOf(context, out)
             Intent(Intent.ACTION_SEND).setType("application/pdf").putExtra(Intent.EXTRA_STREAM, uri)
                 .also { it.clipData = ClipData.newRawUri(null, uri) }
@@ -113,10 +119,10 @@ internal fun writePdf(store: PointsStore, meetings: List<ClassMeeting>, title: S
     val doc = PdfDocument()
     var number = 0
     fun page(draw: (android.graphics.Canvas) -> Unit) {
+        require(number < 200) { "Share fewer than 200 pages at once." }
         val p = doc.startPage(PdfDocument.PageInfo.Builder(PageW, PageH, ++number).create())
         p.canvas.drawColor(Color.WHITE)
-        draw(p.canvas)
-        doc.finishPage(p)
+        try { draw(p.canvas) } finally { doc.finishPage(p) }
     }
     val head = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { textSize = 22f; typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD); color = Color.BLACK }
     val small = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { textSize = 10f; typeface = Typeface.MONOSPACE; color = Color.DKGRAY; letterSpacing = 0.08f }
@@ -130,7 +136,9 @@ internal fun writePdf(store: PointsStore, meetings: List<ClassMeeting>, title: S
             // The points, as many pages as they take.
             val lines = m.points.filter { !it.done }.map { "•  " + it.text } + m.points.filter { it.done }.map { "✓  " + it.text }
             val others = m.files.filter { !it.image && it.mime != "application/pdf" }.map { "▢  " + it.name }
-            var queue = lines + others
+            val queue = (lines + others).iterator()
+            var current = if (queue.hasNext()) layout(queue.next(), body) else null
+            var line = 0
             var first = true
             do {
                 page { c ->
@@ -142,29 +150,43 @@ internal fun writePdf(store: PointsStore, meetings: List<ClassMeeting>, title: S
                         c.save(); c.translate(Margin.toFloat(), y); h.draw(c); c.restore()
                         y += h.height + 18f
                     }
-                    while (queue.isNotEmpty()) {
-                        val l = layout(queue.first(), body)
-                        if (y + l.height > PageH - Margin && !(first && y < 140f)) break
-                        c.save(); c.translate(Margin.toFloat(), y); l.draw(c); c.restore()
-                        y += l.height + 8f
-                        queue = queue.drop(1)
+                    while (true) {
+                        val l = current ?: break
+                        val top = l.getLineTop(line)
+                        val end = pageEnd(line, l.lineCount, (PageH - Margin - y).toInt(), l::getLineTop)
+                        if (end == line) {
+                            check(first || y > Margin) { "Text does not fit the page." }
+                            break
+                        }
+                        val height = l.getLineTop(end) - top
+                        c.save()
+                        c.translate(Margin.toFloat(), y)
+                        c.clipRect(0, 0, width, height)
+                        c.translate(0f, -top.toFloat())
+                        l.draw(c)
+                        c.restore()
+                        y += height + 8f
+                        if (end < l.lineCount) { line = end; break }
+                        line = 0
+                        current = if (queue.hasNext()) layout(queue.next(), body) else null
                     }
                     if (number == 1) c.drawText(title.uppercase(), Margin.toFloat(), (PageH - 24).toFloat(), small)
                 }
                 first = false
-            } while (queue.isNotEmpty())
+            } while (current != null)
 
             m.files.forEach { a ->
                 val file = store.fileOf(a)
                 if (!file.exists()) return@forEach
                 when {
                     a.image -> imagePage(file)?.let { bmp -> page { c -> drawFitted(c, bmp); bmp.recycle() } }
-                    a.mime == "application/pdf" -> runCatching {
+                    a.mime == "application/pdf" -> {
                         ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY).use { fd ->
                             PdfRenderer(fd).use { r ->
+                                require(r.pageCount <= 200 - number) { "Too many PDF pages." }
                                 for (i in 0 until r.pageCount) {
                                     r.openPage(i).use { p ->
-                                        val scale = 2f
+                                        val scale = minOf(2f, 1600f / maxOf(1, p.width, p.height))
                                         val bmp = Bitmap.createBitmap((p.width * scale).toInt().coerceAtLeast(1), (p.height * scale).toInt().coerceAtLeast(1), Bitmap.Config.ARGB_8888)
                                         bmp.eraseColor(Color.WHITE)
                                         p.render(bmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_PRINT)
@@ -212,4 +234,10 @@ private fun drawFitted(c: android.graphics.Canvas, bmp: Bitmap) {
     val h = bmp.height * s
     val dst = RectF(box.centerX() - w / 2, box.centerY() - h / 2, box.centerX() + w / 2, box.centerY() + h / 2)
     c.drawBitmap(bmp, Rect(0, 0, bmp.width, bmp.height), dst, Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG))
+}
+
+internal fun pageEnd(start: Int, count: Int, available: Int, top: (Int) -> Int): Int {
+    var end = start
+    while (end < count && top(end + 1) - top(start) <= available) end++
+    return end
 }

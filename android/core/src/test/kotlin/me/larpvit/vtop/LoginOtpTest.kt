@@ -48,7 +48,7 @@ class LoginOtpTest {
                         bodies += body
                         when {
                             expired -> json("""{"status":"EXPIRED","message":"OTP expired"}""")
-                            "123456" in body && "otp-csrf" in body -> json("""{"status":"SUCCESS","redirectUrl":"/vtop/content"}""")
+                            "123456" in body && "otp-csrf" in body -> json("""{"status":"SUCCESS","redirectUrl":"$redirect"}""")
                             else -> json("""{"status":"INVALID","message":"Invalid OTP"}""")
                         }
                     }
@@ -69,6 +69,16 @@ class LoginOtpTest {
 
     private fun page(html: String) = MockResponse().setBody(html).addHeader("Content-Type", "text/html")
     private fun json(text: String) = MockResponse().setBody(text).addHeader("Content-Type", "application/json")
+    private var redirect = "/vtop/content"
+
+    @Test fun codeCannotLeaveCampus() {
+        val c = client()
+        signInToCode(c)
+        redirect = "https://other.invalid/vtop/content"
+        org.junit.Assert.assertThrows(UnexpectedPage::class.java) { c.submitLoginOtp("123456") }
+        org.junit.Assert.assertNull(c.session)
+    }
+
     private fun client() = VtopClient(stubImage, CaptchaSolver.constant(), server.url("/vtop").toString(), pause = {})
 
     private fun signInToCode(c: VtopClient) {

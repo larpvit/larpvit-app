@@ -181,8 +181,8 @@ class CampusStore(private val context: Context, private val repo: Repo) {
     private fun fetch(section: Section, c: VtopClient, now: Long): (Campus) -> Campus = when (section) {
         Section.People -> {
             val p = c.proctor()
-            val h = runCatching { c.hodDean() }.getOrDefault(emptyList())
-            ({ it.copy(proctor = p, hodDean = h, peopleAt = now) })
+            val h = runCatching { c.hodDean() }.getOrNull()
+            ({ it.copy(proctor = p, hodDean = h ?: it.hodDean, peopleAt = if (h != null) now else it.peopleAt) })
         }
         Section.Messages -> {
             val cls = c.classMessages()
@@ -197,9 +197,10 @@ class CampusStore(private val context: Context, private val repo: Repo) {
         }
         Section.Money -> {
             val r = c.receipts()
-            val f = runCatching { c.feeLetters() }.getOrDefault(emptyList())
-            val l = runCatching { c.libraryDues() }.getOrDefault(emptyList()).map { (k, v) -> LibraryLine(k, v) }
-            ({ it.copy(receipts = r, feeLetters = f, library = l, moneyAt = now) })
+            val f = runCatching { c.feeLetters() }.getOrNull()
+            val l = runCatching { c.libraryDues() }.getOrNull()?.map { (k, v) -> LibraryLine(k, v) }
+            ({ it.copy(receipts = r, feeLetters = f ?: it.feeLetters, library = l ?: it.library,
+                moneyAt = if (f != null && l != null) now else it.moneyAt) })
         }
         Section.Curriculum -> c.curriculum().let { (cats, courses) -> { it.copy(categories = cats, curriculum = courses, curriculumAt = now) } }
         // One semester at a time, on a tap: see [loadSemester].
@@ -219,8 +220,8 @@ class CampusStore(private val context: Context, private val repo: Repo) {
         Section.Certificates -> c.certificates().let { l -> { it.copy(certificates = l, certificatesAt = now) } }
         Section.Clubs -> {
             val e = c.clubEvents()
-            val g = runCatching { c.generalCertificates() }.getOrDefault(emptyList())
-            ({ it.copy(clubs = e, generalCertificates = g, clubsAt = now) })
+            val g = runCatching { c.generalCertificates() }.getOrNull()
+            ({ it.copy(clubs = e, generalCertificates = g ?: it.generalCertificates, clubsAt = if (g != null) now else it.clubsAt) })
         }
     }
 

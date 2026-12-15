@@ -39,7 +39,7 @@ function fieldShown(f, value) {
 
 /** The first thing missing, in the form's words; null when it can be sent. */
 function firstProblem(fields, values) {
-  const f = fields.find((x) => x.required && !x.readOnly && !(values[x.name] ?? "").trim());
+  const f = fields.find((x) => x.required && !x.readOnly && !(Object.hasOwn(values, x.name) ? String(values[x.name] ?? "") : "").trim());
   if (!f) return null;
   return f.kind === "Choice" ? `Pick ${fieldTitle(f).toLowerCase()}.` : `Fill in ${fieldTitle(f).toLowerCase()}.`;
 }
@@ -268,14 +268,14 @@ function uploadStep(target, st, set, pick, scan) {
 function formFlow(opts) {
   const box = h("div");
   let page = null;
-  let values = {};
+  let values = Object.create(null);
   let reviewing = false;
   let reply = null;
   const open = async (btn) => {
     if (btn) { btn.disabled = true; btn.textContent = "Opening VTOP's form"; }
     try {
       page = await opts.read();
-      values = {};
+      values = Object.create(null);
       for (const f of page.form?.fields || []) values[f.name] = f.value;
       reviewing = false;
       draw();
@@ -319,7 +319,7 @@ function screenBonafide() {
   let kinds = null;
   let code = "";
   let form = null;
-  let values = {};
+  let values = Object.create(null);
   let reviewing = false;
   let reply = null;
   let message = "";
@@ -341,7 +341,7 @@ function screenBonafide() {
       const p = await api("form_read", { name: "bonafide", args: { code: c } });
       form = p.form;
       message = p.message;
-      values = {};
+      values = Object.create(null);
       for (const f of form?.fields || []) values[f.name] = f.value;
     } catch (e) {
       message = String(e);
@@ -438,7 +438,7 @@ function screenPaperSeeing() {
   const body = h("div", null, empty("Reading VTOP's paper seeing form"));
   page.append(body);
   let form = null;
-  const values = {};
+  const values = Object.create(null);
   let courses = null;
   let chosen = new Set();
   let reviewing = false;
@@ -877,7 +877,8 @@ function screenScanner(s, args) {
   let cropping = null;
   let result = null;
   let working = false;
-  const stop = () => { stream?.getTracks().forEach((t) => t.stop()); stream = null; camera = null; };
+  let cameraRequest = 0, watch;
+  const stop = () => { cameraRequest++; watch?.disconnect(); stream?.getTracks().forEach((t) => t.stop()); stream = null; camera = null; };
   const addImage = (image) => { Scan.pages.push({ id: Scan.nextId++, image, turn: 0, filter: 0, quad: null }); };
   const input = h("input", { type: "file", hidden: true, multiple: true, accept: "image/*", onchange: async (e) => {
     for (const f of e.target.files) {
@@ -892,7 +893,13 @@ function screenScanner(s, args) {
   } });
   const openCamera = async () => {
     try {
-      stream = await navigator.mediaDevices.getUserMedia({ video: { width: { ideal: 2560 }, height: { ideal: 1440 } } });
+      stop();
+      const request = cameraRequest;
+      const opened = await navigator.mediaDevices.getUserMedia({ video: { width: { ideal: 2560 }, height: { ideal: 1440 } } });
+      if (request !== cameraRequest || !page.isConnected) { opened.getTracks().forEach(t => t.stop()); return; }
+      stream = opened;
+      watch = new MutationObserver(() => { if (!page.isConnected || !camera?.isConnected) stop(); });
+      watch.observe(document.body, { childList: true, subtree: true });
       camera = h("video", { autoplay: true, muted: true, playsinline: true, style: { width: "100%", maxHeight: "60vh", background: "#111" } });
       camera.srcObject = stream;
       draw();

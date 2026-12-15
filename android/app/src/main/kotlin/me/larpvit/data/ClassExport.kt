@@ -72,7 +72,7 @@ fun icsOf(events: List<ClassEvent>, stamp: Instant, name: String = "larpVIT clas
     for (e in events) {
         lines += listOf(
             "BEGIN:VEVENT",
-            "UID:${e.uid}",
+            "UID:${escape(e.uid)}",
             "DTSTAMP:${utc.format(stamp)}",
             "DTSTART:${utc.format(e.startAt.toInstant())}",
             "DTEND:${utc.format(e.endAt.toInstant())}",
@@ -86,7 +86,7 @@ fun icsOf(events: List<ClassEvent>, stamp: Instant, name: String = "larpVIT clas
     return lines.joinToString("") { fold(it) + "\r\n" }
 }
 
-private fun escape(s: String) = s.replace("\\", "\\\\").replace(";", "\\;").replace(",", "\\,").replace("\n", "\\n")
+private fun escape(s: String) = s.replace("\r\n", "\n").replace("\r", "\n").replace("\\", "\\\\").replace(";", "\\;").replace(",", "\\,").replace("\n", "\\n")
 
 /** Long lines folded at 75 bytes, as the format asks, never splitting a character. */
 private fun fold(line: String): String {

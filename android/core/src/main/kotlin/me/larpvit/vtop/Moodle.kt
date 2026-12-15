@@ -112,7 +112,7 @@ class MoodleClient(baseUrl: String) {
     /** The final address after redirects, and the body. */
     private fun text(req: Request): Pair<HttpUrl, String> = http.newCall(req).execute().use { res ->
         if (!res.isSuccessful) throw IOException("Moodle answered ${res.code}")
-        res.request.url to (res.body?.string() ?: "")
+        res.request.url to (res.body?.limitedText() ?: "")
     }
 
     private class Jar : CookieJar {

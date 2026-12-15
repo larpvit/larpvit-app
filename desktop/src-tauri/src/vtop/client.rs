@@ -110,6 +110,8 @@ impl Consent {
 }
 
 pub fn check(path: &str) -> Res<()> {
+    if path.contains(['%', '\\', ';']) || path.contains("//") || path.chars().any(char::is_control)
+        || path.split('/').any(|s| s == "." || s == "..") { return Err(VtopError::Blocked); }
     let low = path.to_lowercase();
     if NEVER.iter().chain(WRITES).any(|n| low.contains(n)) {
         Err(VtopError::Blocked)
@@ -120,6 +122,8 @@ pub fn check(path: &str) -> Res<()> {
 
 /// [check] for a request made with [Consent]: the writes open up, NEVER doesn't.
 pub fn check_write(path: &str, _consent: &Consent) -> Res<()> {
+    if path.contains(['%', '\\', ';']) || path.contains("//") || path.chars().any(char::is_control)
+        || path.split('/').any(|s| s == "." || s == "..") { return Err(VtopError::Blocked); }
     let low = path.to_lowercase();
     if NEVER.iter().any(|n| low.contains(n)) {
         Err(VtopError::Blocked)
@@ -135,6 +139,10 @@ fn check_redirect(base: &reqwest::Url, target: &reqwest::Url) -> Res<()> {
     }
     let path = percent_encoding::percent_decode_str(target.path()).decode_utf8().map_err(|_| VtopError::Blocked)?;
     if path.contains(['%', '\\', ';']) || path.split('/').any(|s| s == ".." || s == ".") {
+        return Err(VtopError::Blocked);
+    }
+    let root = base.path().trim_end_matches('/');
+    if (path != root && !path.starts_with(&format!("{root}/"))) || target.path().to_lowercase().contains("%2f") {
         return Err(VtopError::Blocked);
     }
     check(&path)
@@ -154,7 +162,7 @@ fn campus_redirects(base: reqwest::Url) -> reqwest::redirect::Policy {
 fn redirects_require_same_origin_and_read_access() {
     let base = reqwest::Url::parse("https://campus.test/vtop").unwrap();
     assert!(check_redirect(&base, &base.join("/vtop/content").unwrap()).is_ok());
-    for path in ["https://other.test/", "https://campus.test:444/", "http://campus.test/",
+    for path in ["/outside", "/vtopOther", "/vtop/a//b", "/vtop/a%00", "/vtop/a;b", "/vtop/a%2fb", "https://other.test/", "https://campus.test:444/", "http://campus.test/",
         "/vtop/paymentGateway", "/vtop/hostels/student/leave/3", "/vtop/messComplaint/%73ave"] {
         assert!(check_redirect(&base, &base.join(path).unwrap()).is_err(), "{path}");
     }
@@ -225,6 +233,8 @@ impl Vtop {
         self.session.is_some()
     }
 
+    pub fn campus_id(&self) -> &'static str { CAMPUSES.iter().find(|c| c.1 == self.base).map_or("vellore", |c| c.0) }
+
     fn url(&self, path: &str) -> String {
         format!("{}/{}", self.base, path.trim_start_matches('/'))
     }
@@ -267,7 +277,7 @@ impl Vtop {
     }
 
     async fn walk_to_login(&self) -> Res<Result<p::LoginPage, p::PageError>> {
-        let open = self.http.get(self.url("/open/page")).send().await?.text().await?;
+        let open = limited_text(self.http.get(self.url("/open/page")).send().await?).await?;
         let csrf = p::open_page_csrf(&open).ok_or_else(|| VtopError::Unexpected("Couldn't read VTOP's start page.".into()))?;
         let (html, _) = self.post_raw("/prelogin/setup", &[("_csrf".into(), csrf), ("flag".into(), "VTOP".into())], "/open/page").await?;
         Ok(p::login_page(&html))
@@ -299,7 +309,7 @@ impl Vtop {
             let mut guess = self.solve_uri(&page.captcha)?;
             let mut swaps = 0;
             while !Solver::is_confident(&guess) && swaps < 3 {
-                let block = self.http.get(self.url("/get/new/captcha")).send().await?.text().await?;
+                let block = limited_text(self.http.get(self.url("/get/new/captcha")).send().await?).await?;
                 let Some(uri) = p::captcha_block(&block) else { break };
                 page.captcha = uri;
                 guess = self.solve_uri(&page.captcha)?;
@@ -318,7 +328,8 @@ impl Vtop {
                 }
                 p::LoginOutcome::BadCredentials => return Err(VtopError::BadCredentials),
                 p::LoginOutcome::OtpRequired => return Err(self.wait_for_code(&html, &page.csrf)),
-                _ => {
+                p::LoginOutcome::Unknown => return Err(VtopError::Unexpected("Unrecognised sign-in response. Check VTOP before retrying.".into())),
+                p::LoginOutcome::WrongCaptcha => {
                     page = match p::login_page(&html) {
                         Ok(again) => again,
                         Err(_) => self.fresh_login_page().await?,
@@ -346,7 +357,7 @@ impl Vtop {
         if self.pending.is_none() {
             return self.begin_typed_login().await;
         }
-        let block = self.http.get(self.url("/get/new/captcha")).send().await?.text().await?;
+        let block = limited_text(self.http.get(self.url("/get/new/captcha")).send().await?).await?;
         match p::captcha_block(&block) {
             Some(uri) if !uri.is_empty() => Ok(uri),
             _ => self.begin_typed_login().await,
@@ -371,7 +382,8 @@ impl Vtop {
                 let csrf = self.pending.clone().unwrap_or_default();
                 Err(self.wait_for_code(&html, &csrf))
             }
-            _ => {
+            p::LoginOutcome::Unknown => Err(VtopError::Unexpected("Unrecognised sign-in response.".into())),
+            p::LoginOutcome::WrongCaptcha => {
                 self.pending = p::login_page(&html).ok().map(|again| again.csrf);
                 Err(VtopError::WrongCaptcha)
             }
@@ -424,7 +436,7 @@ impl Vtop {
         }
         let next = reqwest::Url::parse(&next).map_err(|_| VtopError::Blocked)?;
         check_redirect(&reqwest::Url::parse(&self.base).map_err(|_| VtopError::Blocked)?, &next)?;
-        let html = self.http.get(next).send().await?.text().await?;
+        let html = limited_text(self.http.get(next).send().await?).await?;
         self.session = Some(p::session(&html).ok_or_else(|| VtopError::Unexpected("The code went through, but couldn't read the session.".into()))?);
         self.pending_otp = None;
         self.otp_wait = false;
@@ -444,7 +456,7 @@ impl Vtop {
 
     async fn code_call(&self, path: &str, form: reqwest::multipart::Form) -> Res<serde_json::Value> {
         check(path)?;
-        let text = self.http.post(self.url(path)).multipart(form).header(REFERER, self.url("/login")).header("X-Requested-With", "XMLHttpRequest").send().await?.text().await?;
+        let text = limited_text(self.http.post(self.url(path)).multipart(form).header(REFERER, self.url("/login")).header("X-Requested-With", "XMLHttpRequest").send().await?).await?;
         Ok(serde_json::from_str(&text).unwrap_or(serde_json::Value::Null))
     }
 
@@ -466,7 +478,7 @@ impl Vtop {
         check(path)?;
         let resp = self.http.post(self.url(path)).form(form).header(REFERER, self.url(referer)).header("X-Requested-With", "XMLHttpRequest").send().await?;
         let url = resp.url().to_string();
-        Ok((resp.text().await?, url))
+        Ok((limited_text(resp).await?, url))
     }
 
     async fn once(&mut self, path: &str, extra: &[(&str, &str)]) -> Res<String> {
@@ -505,7 +517,7 @@ impl Vtop {
         form.extend(extra.iter().cloned());
         let resp = self.http.post(self.url(path)).form(&form).header(REFERER, self.url("/content")).header("X-Requested-With", "XMLHttpRequest").send().await?;
         let url = resp.url().to_string();
-        let html = resp.text().await?;
+        let html = limited_text(resp).await?;
         if p::is_logged_out_page(&html, &url) {
             return Err(VtopError::SessionExpired);
         }
@@ -527,7 +539,7 @@ impl Vtop {
         let url = resp.url().to_string();
         let header = |name: &str| resp.headers().get(name).and_then(|v| v.to_str().ok()).map(str::to_string);
         let (error, message) = (header("error"), header("message"));
-        let html = resp.text().await?;
+        let html = limited_text(resp).await?;
         if p::is_logged_out_page(&html, &url) {
             return Err(VtopError::SessionExpired);
         }
@@ -567,7 +579,7 @@ impl Vtop {
             let is_page = kind == "text/html" && !disposition.as_deref().unwrap_or("").to_lowercase().contains("attachment");
             if !resp.status().is_success() || is_page {
                 let url = resp.url().to_string();
-                let html = resp.text().await.unwrap_or_default();
+                let html = limited_text(resp).await.unwrap_or_default();
                 if attempt == 0 && p::is_logged_out_page(&html, &url) {
                     self.login_saved().await?;
                     continue;
@@ -577,10 +589,11 @@ impl Vtop {
             let mut file = tokio::fs::File::create(target).await.map_err(|_| VtopError::Unexpected("Couldn't write the file.".into()))?;
             let mut written = 0u64;
             while let Some(chunk) = resp.chunk().await? {
+                if written + chunk.len() as u64 > 512 * 1024 * 1024 { return Err(VtopError::Unexpected("Download exceeds 512 MiB.".into())); }
                 file.write_all(&chunk).await.map_err(|_| VtopError::Unexpected("Couldn't write the file.".into()))?;
                 written += chunk.len() as u64;
             }
-            file.flush().await.ok();
+            file.flush().await.map_err(|_| VtopError::Unexpected("Could not finish the download.".into()))?;
             if written == 0 {
                 return Err(VtopError::Unexpected(EMPTY_FILE.into()));
             }
@@ -635,6 +648,7 @@ impl Vtop {
     pub async fn assignments(&mut self, sem: &str) -> Res<Vec<CourseAssignments>> {
         let courses = p::assignment_courses(&self.authed("/examinations/doDigitalAssignment", &[("semesterSubId", sem)]).await?);
         let mut out = vec![];
+        if courses.len() > 128 { return Err(VtopError::Unexpected("VTOP returned too many items.".into())); }
         for c in courses {
             let items = match self.authed("/examinations/processDigitalAssignment", &[("classId", &c.class_id)]).await {
                 Ok(html) => p::assignments(&html),
@@ -678,6 +692,7 @@ impl Vtop {
     pub async fn calendar(&mut self, sem: &str, group: &str) -> Res<Vec<CalendarCell>> {
         let months = p::calendar_months(&self.authed("/getListForSemester", &[("paramReturnId", "getListForSemester"), ("semSubId", sem), ("classGroupId", group)]).await?);
         let mut out = vec![];
+        if months.len() > 128 { return Err(VtopError::Unexpected("VTOP returned too many items.".into())); }
         for m in months {
             out.extend(p::calendar_month(&self.authed("/processViewCalendar", &[("calDate", &m), ("semSubId", sem), ("classGroupId", group)]).await?, &m));
         }
@@ -760,6 +775,7 @@ impl Vtop {
     pub async fn curriculum(&mut self) -> Res<(Vec<CurriculumCategory>, Vec<CurriculumCourse>)> {
         let cats = p::curriculum_categories(&self.menu("/academics/common/Curriculum").await?);
         let mut courses = vec![];
+        if cats.len() > 128 { return Err(VtopError::Unexpected("VTOP returned too many items.".into())); }
         for c in &cats {
             for mut x in p::curriculum_courses(&self.authed("/academics/common/curriculumCategoryView", &[("categoryId", &c.id)]).await?) {
                 if x.group.is_empty() {
@@ -875,9 +891,14 @@ impl Vtop {
         let mut out = vec![];
         let run: Res<()> = async {
             let domains = p::options(&self.menu("/academics/common/FaqPreview").await?, "domainName");
+            let mut budget = 256;
             for (domain, _) in domains {
+                if budget == 0 { break; }
+                budget -= 1;
                 let processes = p::options(&self.authed("/getFaqProcessSec", &[("paramReturnId", "getFaqProcessSec"), ("domainName", &domain), ("process", "")]).await?, "process");
                 for (process, _) in processes {
+                    if budget == 0 { break; }
+                    budget -= 1;
                     out.extend(p::faqs(&self.authed("/processPreviewFaqList", &[("domainName", &domain), ("process", &process)]).await?, &domain, &process));
                 }
             }
@@ -1299,4 +1320,14 @@ mod code_tests {
         v.submit_login_otp(" 123 456 ").await.unwrap();
         assert!(v.has_session() && !v.otp_wait && !v.has_pending_code());
     }
+}
+
+pub async fn limited_text(mut resp: reqwest::Response) -> Res<String> {
+    const LIMIT: usize = 8 * 1024 * 1024;
+    let mut bytes = Vec::new();
+    while let Some(chunk) = resp.chunk().await? {
+        if bytes.len() + chunk.len() > LIMIT { return Err(VtopError::Unexpected("Response too large.".into())); }
+        bytes.extend_from_slice(&chunk);
+    }
+    Ok(String::from_utf8_lossy(&bytes).into_owned())
 }
