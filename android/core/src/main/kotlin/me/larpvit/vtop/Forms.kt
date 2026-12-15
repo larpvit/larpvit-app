@@ -82,7 +82,7 @@ object Forms {
                 e.tagName() == "textarea" -> fields += FormField(name, cleanLabel, FormField.Kind.LongText, e.text(), maxLength = max, required = required, readOnly = readOnly)
                 e.attr("type").equals("radio", true) -> {
                     if (!radios.add(name)) continue
-                    val group = form.select("input[type=radio][name=$name]")
+                    val group = form.select("input[type=radio]").filter { it.attr("name") == name }
                     val options = group.map { r -> r.attr("value") to (labelFor(r, doc) ?: radioText(r)).ifEmpty { r.attr("value") } }
                     val chosen = group.firstOrNull { it.hasAttr("checked") }?.attr("value").orEmpty()
                     fields += FormField(name, groupLabel(group.first()!!).ifEmpty { cleanLabel }, FormField.Kind.Choice, chosen, options, null, true, readOnly)
@@ -103,7 +103,7 @@ object Forms {
         }
         val hidden = form.select("input[type=hidden]").mapNotNull { h -> h.attr("name").takeIf { it.isNotEmpty() }?.let { it to h.attr("value") } }
         val button = form.select("[data-urltext]").firstOrNull { it.attr("data-isprimarycontrol") == "true" || it.attr("data-formname") == form.id() }
-            ?: doc.select("[data-urltext][data-formname=${form.id().ifEmpty { "-" }}]").firstOrNull()
+            ?: doc.select("[data-urltext][data-formname]").firstOrNull { it.attr("data-formname") == form.id().ifEmpty { "-" } }
         return FormPage(
             VtopForm(form.id(), fields, hidden, button?.attr("data-controlname").orEmpty(), button?.attr("data-urltext").orEmpty()),
             message(doc),

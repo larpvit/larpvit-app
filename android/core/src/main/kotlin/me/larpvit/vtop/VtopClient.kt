@@ -498,9 +498,23 @@ class VtopClient(
 
     /** Which of [Portal.Windows] are open now; a page that won't load is left out. */
     fun openWindows(): List<VtopWindow> = timed("windows") {
-        Portal.Windows.mapNotNull { (id, title, path) ->
-            Portal.window(id, title, authed(path, mapOf("verifyMenu" to "true")))
+        var firstFailure: VtopException? = null
+        val windows = Portal.Windows.mapNotNull { (id, title, path) ->
+            try {
+                Portal.window(id, title, authed(path, mapOf("verifyMenu" to "true")))
+            } catch (e: SessionExpired) {
+                throw e
+            } catch (e: BadCredentials) {
+                throw e
+            } catch (e: VtopException) {
+                if (firstFailure == null) firstFailure = e
+                null
+            }
         }
+        // Every page failing is a failed reading, not "nothing is open": say so, so the
+        // caller keeps the last good list instead of replacing it with an empty one.
+        if (windows.isEmpty()) firstFailure?.let { throw it }
+        windows
     }
 
     /** The home page's list of upcoming assignments as text: when it hasn't changed, neither have they. */

@@ -1,6 +1,7 @@
 package me.larpvit.vtop
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -53,5 +54,33 @@ class SlotGridTest {
         assertEquals(14 * 60, SlotGrid.minutes("02:00"))
         assertEquals(14 * 60, SlotGrid.minutes("2:00 PM"))
         assertEquals(8 * 60 + 30, SlotGrid.minutes("08:30"))
+        assertEquals(0, SlotGrid.minutes("12:00 AM"))
+        assertEquals(12 * 60, SlotGrid.minutes("12:00 PM"))
+        assertEquals(23 * 60 + 59, SlotGrid.minutes("23:59"))
+    }
+
+    @Test
+    fun outOfRangeGridTimesAreSkipped() {
+        for (bad in listOf("24:00", "99:00", "08:60", "99:99", "13:00 PM", "00:30 PM")) {
+            assertNull(bad, SlotGrid.minutes(bad))
+        }
+        val badGrid = """
+            <table id="timeTableStyle">
+            <tr><td>THEORY</td><td>Start</td><td>24:00</td><td>09:00</td><td>10:00</td></tr>
+            <tr><td>End</td><td>24:50</td><td>09:50</td><td>09:00</td></tr>
+            <tr><td>TUE</td><td>THEORY</td><td>A1</td><td>B1</td><td>C1</td></tr>
+            </table>"""
+        assertEquals("B1 2:0900-0950", SlotGrid.parse(badGrid))
+    }
+
+    @Test
+    fun malformedSlotTimesAreSkipped() {
+        val tables = SlotTimes.parse(
+            "A1 garbage 0:0900-0950 8:0900-0950 1:2400-2450 1:0860-0950 1:0900-0900 " +
+                "1:0950-0900 1:8-9 x:0900-0950 1:0900 1:0900-0950-1000 2:0900-0950\n" +
+                "B1 nope\n",
+        )
+        assertEquals(listOf(Meeting(2, 540, 590, "A1")), SlotTimes.meetings("A1", tables.getValue("vellore")))
+        assertTrue(SlotTimes.meetings("B1", tables.getValue("vellore")).isEmpty())
     }
 }

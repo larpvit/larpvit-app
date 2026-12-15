@@ -156,7 +156,7 @@ class MoodleClient(baseUrl: String) {
                 throw IOException((ex?.get("message") as? JsonPrimitive)?.contentOrNull ?: "Moodle said no.")
             }
             val events = (first["data"] as? JsonObject)?.get("events") as? JsonArray ?: return emptyList()
-            return events.mapNotNull { e ->
+            return events.take(500).mapNotNull { e ->
                 val o = e as? JsonObject ?: return@mapNotNull null
                 fun s(k: String) = (o[k] as? JsonPrimitive)?.contentOrNull
                 val course = o["course"] as? JsonObject
@@ -165,7 +165,7 @@ class MoodleClient(baseUrl: String) {
                     id = (o["id"] as? JsonPrimitive)?.longOrNull ?: return@mapNotNull null,
                     name = (s("activityname")?.takeIf { it.isNotBlank() } ?: s("name").orEmpty()).trim(),
                     course = ((course?.get("fullname") ?: course?.get("shortname")) as? JsonPrimitive)?.contentOrNull.orEmpty().trim(),
-                    due = (o["timesort"] as? JsonPrimitive)?.longOrNull ?: return@mapNotNull null,
+                    due = (o["timesort"] as? JsonPrimitive)?.longOrNull?.takeIf { it in 1L..253402300799L } ?: return@mapNotNull null,
                     url = s("url").orEmpty(),
                     kind = s("modulename").orEmpty(),
                     action = (action?.get("name") as? JsonPrimitive)?.contentOrNull.orEmpty(),

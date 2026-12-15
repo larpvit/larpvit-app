@@ -73,7 +73,7 @@ object CoursePages {
                 semester = course.firstOrNull().orEmpty(),
             )
         }
-        return CourseMaterials(modules, materials)
+        return CourseMaterials(modules, materials.distinctBy { it.fileId })
     }
 
     private fun spans(td: Element): List<String> =

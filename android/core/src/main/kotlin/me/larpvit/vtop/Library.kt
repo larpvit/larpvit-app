@@ -87,5 +87,5 @@ object LibraryCatalog {
         return LibraryResults(total ?: books.size, books)
     }
 
-    private fun detail(base: String, id: String) = "$base/cgi-bin/koha/opac-detail.pl?biblionumber=$id"
+    private fun detail(base: String, id: String) = "$base/cgi-bin/koha/opac-detail.pl?biblionumber=" + java.net.URLEncoder.encode(id, "UTF-8")
 }

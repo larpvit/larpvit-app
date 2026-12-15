@@ -69,12 +69,16 @@ object SlotGrid {
         }
     }
 
-    /** "08:00", "8.00", "2:00 PM" → minutes; a bare hour before 8 is afternoon. */
+    /** "08:00", "8.00", "2:00 PM" → minutes; a bare hour before 8 is afternoon. Null when out of range. */
     internal fun minutes(text: String?): Int? {
         val m = Regex("^(\\d{1,2})[:.](\\d{2})\\s*([AP]M)?$", RegexOption.IGNORE_CASE).find(text?.trim().orEmpty()) ?: return null
         var h = m.groupValues[1].toInt()
         val min = m.groupValues[2].toInt()
         val ap = m.groupValues[3].uppercase()
+        if (min !in 0..59) return null
+        if (ap.isNotEmpty()) {
+            if (h !in 1..12) return null
+        } else if (h !in 0..23) return null
         if (ap == "PM" && h < 12) h += 12 else if (ap == "AM" && h == 12) h = 0 else if (ap.isEmpty() && h in 1..7) h += 12
         return h * 60 + min
     }
