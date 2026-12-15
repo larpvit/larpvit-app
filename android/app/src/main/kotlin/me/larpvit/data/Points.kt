@@ -213,9 +213,14 @@ class PointsStore(private val context: Context, private val scope: CoroutineScop
         return a
     }
 
-    fun rename(a: Attachment, stem: String): Boolean {
-        val name = a.renamed(stem) ?: return false
-        return change { b -> b.copy(files = b.files.map { if (it.id == a.id) it.copy(name = name) else it }) }
+    /**
+     * Rename one live attachment in the book. The extension comes from its stored file,
+     * never from its display name, so a rename cannot change what the file appears to be.
+     * False when the id is missing, duplicated or trashed, or when the stem is not allowed.
+     */
+    @Synchronized fun rename(a: Attachment, stem: String): Boolean {
+        if (_book.value.withRenamedFile(a.id, stem) == null) return false
+        return change { b -> b.withRenamedFile(a.id, stem) ?: b }
     }
 
     fun fileOf(a: Attachment): File = requireNotNull(attachmentFile(dir, a.file)) { "Invalid attachment name." }
@@ -243,11 +248,55 @@ class PointsStore(private val context: Context, private val scope: CoroutineScop
 internal val Attachment.stem: String
     get() = name.substringBeforeLast('.').ifEmpty { name }
 
+/** The longest display name a rename may produce, extension included. */
+internal const val MaxAttachmentName = 120
+
+/**
+ * The book with one attachment renamed, or null when the rename must not happen:
+ * the id is not in the book exactly once, that attachment is in the trash, or
+ * [input] is not an allowed stem for its stored file. Other files are untouched.
+ */
+internal fun PointsBook.withRenamedFile(id: String, input: String): PointsBook? {
+    val matches = files.filter { it.id == id }
+    if (matches.size != 1) return null
+    val current = matches.single()
+    if (current.trashedAt != null) return null
+    val name = current.renamed(input) ?: return null
+    return copy(files = files.map { if (it.id == id) it.copy(name = name) else it })
+}
+
+/**
+ * Characters that reorder or hide the text around them. A name carrying one can
+ * display with a different extension from the one it really ends with, so a
+ * rename rejects them rather than stripping them out silently.
+ */
+private val BidiControls = setOf(
+    '\u061C', '\u200E', '\u200F', '\uFEFF',
+    '\u202A', '\u202B', '\u202C', '\u202D', '\u202E',
+    '\u2066', '\u2067', '\u2068', '\u2069',
+)
+
 internal fun Attachment.renamed(input: String): String? {
-    val suffix = name.removePrefix(stem)
-    val clean = input.trim().removeSuffix(suffix).trim()
-    if (clean.isBlank() || clean.all { it == '.' } || clean.any { it.isISOControl() || it == '/' || it == '\\' }) return null
-    return clean + suffix
+    // Only the stored file decides the extension. A stored name with no short
+    // alphanumeric extension contributes no suffix at all.
+    val stored = file.substringAfterLast('.', "")
+    val suffix = if (stored.length in 1..8 && stored.all { it.isLetterOrDigit() }) ".$stored" else ""
+    var clean = input.trim()
+    // Allow room for a typed copy of the stored extension, which is stripped below,
+    // but do not accept an unbounded input and then trim it into shape.
+    if (clean.length > MaxAttachmentName + suffix.length) return null
+    while (suffix.isNotEmpty() && clean.endsWith(suffix, ignoreCase = true)) {
+        clean = clean.dropLast(suffix.length).trim()
+    }
+    if (
+        clean.isBlank() || clean.all { it == '.' } || clean.endsWith('.') ||
+        clean.any { it == '/' || it == '\\' || it.isISOControl() || it in BidiControls }
+    ) return null
+    // A different extension-like ending would disguise the stored type. The one
+    // exception is the existing stem, so a dotted name already in use survives.
+    val tail = clean.substringAfterLast('.', "")
+    if (tail.length in 1..16 && tail.all { it.isLetterOrDigit() } && clean != stem) return null
+    return (clean + suffix).takeIf { it.length <= MaxAttachmentName }
 }
 
 /** All attachments live directly beside the book and may never address the book itself. */
