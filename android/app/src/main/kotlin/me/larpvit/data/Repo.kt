@@ -92,6 +92,8 @@ class Repo(private val context: Context) {
     private val prefs = context.getSharedPreferences("larpvit", Context.MODE_PRIVATE)
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val lock = Mutex()
+    // Look changes are read, changed and saved as one step, so two at once can't lose one.
+    private val lookLock = Any()
     private var client = newClient(me.larpvit.vtop.Campus.of(prefs.getString(K_CAMPUS, null)))
 
     private fun newClient(campus: me.larpvit.vtop.Campus): VtopClient {
@@ -345,13 +347,13 @@ class Repo(private val context: Context) {
         sync()
     }
 
-    fun setLook(l: Look) {
+    fun setLook(l: Look) = synchronized(lookLock) {
         prefs.edit().putString(K_LOOK, l.toJson()).apply()
         _state.update { it.copy(look = l) }
         NowWidget.refresh(context)
     }
 
-    fun updateLook(change: (Look) -> Look) = setLook(change(_state.value.look))
+    fun updateLook(change: (Look) -> Look) = synchronized(lookLock) { setLook(change(_state.value.look)) }
 
     fun setAppLock(on: Boolean) {
         prefs.edit().putBoolean(K_LOCK, on).apply()
@@ -410,8 +412,12 @@ class Repo(private val context: Context) {
 
     /** A restore from a .larpvit file: your look, short codes and course names, all at once. */
     fun restoreYours(look: Look, codes: Map<String, String>, aliases: Map<String, String>) {
-        check(prefs.edit().putString(K_LOOK, look.toJson()).putString(K_CODES, aliasesToJson(codes)).putString(K_ALIASES, aliasesToJson(aliases)).commit()) { "Could not save settings." }
-        _state.update { it.copy(look = look, codes = codes, aliases = aliases, pictureAt = picturePhoto.lastModified()) }
+        // A restored look is held to the same palette and Home migration as a loaded one.
+        val kept = look.sanitized()
+        synchronized(lookLock) {
+            check(prefs.edit().putString(K_LOOK, kept.toJson()).putString(K_CODES, aliasesToJson(codes)).putString(K_ALIASES, aliasesToJson(aliases)).commit()) { "Could not save settings." }
+            _state.update { it.copy(look = kept, codes = codes, aliases = aliases, pictureAt = picturePhoto.lastModified()) }
+        }
         NowWidget.refresh(context)
     }
 
