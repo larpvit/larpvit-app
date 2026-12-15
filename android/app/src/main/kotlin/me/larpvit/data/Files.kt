@@ -10,17 +10,29 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import java.io.File
+import java.security.MessageDigest
 
 /**
  * Files fetched from VTOP (course materials, question papers, your submissions, letters),
  * kept in the app's private storage so they open again offline. Each lives in its own
- * folder named by a key ("mat:2026039827"), under VTOP's own file name.
+* folder named by a key ("mat:2026039827"), under VTOP's own file name.
+ * The folder name ends with a SHA-256 of the exact key, so keys that differ only in
+ * punctuation still get folders of their own.
  */
 class FileStore(private val context: Context) {
     private val root = File(context.filesDir, "vtop-files").apply { mkdirs() }
 
     /** Files fetched just to read in the app: not in Downloads, and Android may clear them. */
     private val previews = File(context.cacheDir, "previews")
+
+    // Old preview folders and temp files from a stopped download are dropped at
+    // startup: a preview can always be fetched again, and a temp file is not a copy.
+    init {
+        previews.listFiles().orEmpty().filter { it.isDirectory && !isCacheName(it.name) }
+            .forEach { it.deleteRecursively() }
+        root.listFiles().orEmpty().filter { it.isFile && it.name.startsWith(".part-") }
+            .forEach { it.delete() }
+    }
 
     /** Bytes so far and the total when VTOP says it; null while it hasn't. */
     data class Progress(val done: Long, val total: Long?) {
@@ -37,8 +49,6 @@ class FileStore(private val context: Context) {
     fun file(key: String): File? = _saved.value[key]?.takeIf { it.exists() }
 
     private fun dir(key: String) = File(root, folderName(key))
-
-    private fun folderName(key: String) = key.replace(Regex("[^A-Za-z0-9_.-]"), "_")
 
     /** [key]'s copy fetched just to read, if it's still there. */
     fun preview(key: String): File? =
@@ -74,7 +84,16 @@ class FileStore(private val context: Context) {
         root.listFiles().orEmpty().filter { it.isDirectory }.mapNotNull { d ->
             val key = File(d, KEY).takeIf { it.exists() }?.readText() ?: return@mapNotNull null
             // An empty file from an older version isn't saved: it can be fetched again.
-            val file = d.listFiles().orEmpty().firstOrNull { it.isFile && !it.name.startsWith(".") && it.length() > 0 } ?: return@mapNotNull null
+            // A folder saved under the old name is renamed to the hash name, so the
+            // copy stays saved; a duplicate under the new name makes the old one go.
+            val target = dir(key)
+            val folder = when {
+                d == target -> d
+                target.exists() -> { d.deleteRecursively(); target }
+                d.renameTo(target) -> target
+                else -> d
+            }
+            val file = folder.listFiles().orEmpty().firstOrNull { it.isFile && !it.name.startsWith(".") && it.length() > 0 } ?: return@mapNotNull null
             key to file
         }.toMap()
 
@@ -161,6 +180,20 @@ class FileStore(private val context: Context) {
         private const val KEY = ".key"
         private const val TYPE = ".type"
         private const val PreviewBytes = 200L * 1024 * 1024
+
+        /** A name for [key]: a readable prefix of at most 40 characters, then a hyphen and
+         * the full SHA-256 of the exact key in hex, so no two keys share a cache name. */
+        internal fun folderName(key: String): String {
+            val prefix = key.replace(Regex("[^A-Za-z0-9_.-]"), "_").take(40).trim('.', '-')
+                .ifEmpty { "file" }
+            val hash = MessageDigest.getInstance("SHA-256").digest(key.toByteArray(Charsets.UTF_8))
+            return prefix + "-" + hash.joinToString("") { "%02x".format(it.toInt() and 0xff) }
+        }
+
+        /** Whether [name] came from [folderName]: a prefix, a hyphen, and 64 hex digits. */
+        internal fun isCacheName(name: String): Boolean =
+            name.length > 65 && name[name.length - 65] == '-' &&
+                name.takeLast(64).all { it in '0'..'9' || it in 'a'..'f' }
 
         /** VTOP's name, made safe for a file system; with an extension from the type when it has none. */
         internal fun cleanName(name: String, mime: String): String {
