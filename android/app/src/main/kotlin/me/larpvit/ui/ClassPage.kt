@@ -487,19 +487,26 @@ internal fun AttachmentGrid(files: List<Attachment>, onOpen: (Attachment) -> Uni
     var editing by remember { mutableStateOf<Attachment?>(null) }
     editing?.let { file ->
         var stem by remember(file) { mutableStateOf(file.stem) }
+        var note by remember(file) { mutableStateOf<String?>(null) }
         val name = file.renamed(stem)
         PaperSheet({ editing = null }) {
             Mono("Rename attachment")
             Spacer(Modifier.height(10.dp))
-            BasicTextField(stem, { stem = it }, Modifier.fillMaxWidth().clip(TileShape)
+            BasicTextField(stem, { stem = it; note = null }, Modifier.fillMaxWidth().clip(TileShape)
                 .background(inks.raised).padding(12.dp).semantics { contentDescription = "File name" },
                 singleLine = true, textStyle = RisoType.body.copy(color = inks.text), cursorBrush = SolidColor(inks.a))
             Spacer(Modifier.height(6.dp))
-            Mono(name ?: "Enter a name without slashes", maxLines = 2)
+            Mono(
+                note ?: name ?: "Enter a name up to 120 characters, without slashes or another extension",
+                maxLines = 2,
+            )
             Spacer(Modifier.height(12.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 InkButton("Remove", { editing = null; onDelete(file) }, Modifier.weight(1f), quiet = true)
-                InkButton("Rename", { if (repo.points.rename(file, stem)) editing = null },
+                InkButton("Rename", {
+                    if (repo.points.rename(file, stem)) editing = null
+                    else note = "Couldn't rename it. It may have been removed."
+                },
                     Modifier.weight(1f), enabled = name != null && name != file.name)
             }
         }
