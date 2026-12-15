@@ -89,7 +89,11 @@ suspend fun shareMeetings(context: Context, store: PointsStore, meetings: List<C
         ShareAs.Pdf -> {
             val out = File(exports(context), safeName(title) + ".pdf")
             try {
-                withContext(Dispatchers.IO) { writePdf(store, meetings, title, out) }
+                val skipped = withContext(Dispatchers.IO) { writePdf(store, meetings, title, out) }
+                if (skipped > 0) {
+                    val what = if (skipped == 1) "A PDF could not be read in full, so it was skipped." else "$skipped PDFs could not be read in full, so they were skipped."
+                    android.widget.Toast.makeText(context, "$what The rest is in this PDF.", android.widget.Toast.LENGTH_LONG).show()
+                }
             } catch (e: Exception) {
                 if (e is kotlinx.coroutines.CancellationException) throw e
                 android.widget.Toast.makeText(context, "Couldn't make this PDF. Try fewer pages or files.", android.widget.Toast.LENGTH_LONG).show()
@@ -114,10 +118,13 @@ private const val Margin = 48
 /**
  * One PDF: for each meeting a page of its points, then its photos (one to a page, fitted)
  * and the pages of its PDFs, redrawn. Other files are listed by name.
+ * A PDF attachment that cannot be read is skipped rather than failing the whole share;
+ * the count of those is returned so the caller can say so. Page limit failures still throw.
  */
-internal fun writePdf(store: PointsStore, meetings: List<ClassMeeting>, title: String, out: File) {
+internal fun writePdf(store: PointsStore, meetings: List<ClassMeeting>, title: String, out: File): Int {
     val doc = PdfDocument()
     var number = 0
+    var skippedPdfs = 0
     fun page(draw: (android.graphics.Canvas) -> Unit) {
         require(number < 200) { "Share fewer than 200 pages at once." }
         val p = doc.startPage(PdfDocument.PageInfo.Builder(PageW, PageH, ++number).create())
@@ -181,20 +188,27 @@ internal fun writePdf(store: PointsStore, meetings: List<ClassMeeting>, title: S
                 when {
                     a.image -> imagePage(file)?.let { bmp -> page { c -> drawFitted(c, bmp); bmp.recycle() } }
                     a.mime == "application/pdf" -> {
-                        ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY).use { fd ->
-                            PdfRenderer(fd).use { r ->
-                                require(r.pageCount <= 200 - number) { "Too many PDF pages." }
-                                for (i in 0 until r.pageCount) {
-                                    r.openPage(i).use { p ->
-                                        val scale = minOf(2f, 1600f / maxOf(1, p.width, p.height))
-                                        val bmp = Bitmap.createBitmap((p.width * scale).toInt().coerceAtLeast(1), (p.height * scale).toInt().coerceAtLeast(1), Bitmap.Config.ARGB_8888)
-                                        bmp.eraseColor(Color.WHITE)
-                                        p.render(bmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_PRINT)
-                                        page { c -> drawFitted(c, bmp) }
-                                        bmp.recycle()
+                        try {
+                            ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY).use { fd ->
+                                PdfRenderer(fd).use { r ->
+                                    require(r.pageCount <= 200 - number) { "Too many PDF pages." }
+                                    for (i in 0 until r.pageCount) {
+                                        r.openPage(i).use { p ->
+                                            val scale = minOf(2f, 1600f / maxOf(1, p.width, p.height))
+                                            val bmp = Bitmap.createBitmap((p.width * scale).toInt().coerceAtLeast(1), (p.height * scale).toInt().coerceAtLeast(1), Bitmap.Config.ARGB_8888)
+                                            bmp.eraseColor(Color.WHITE)
+                                            p.render(bmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_PRINT)
+                                            page { c -> drawFitted(c, bmp) }
+                                            bmp.recycle()
+                                        }
                                     }
                                 }
                             }
+                        } catch (_: java.io.IOException) {
+                            // Corrupt or unreadable: skip this attachment, keep the rest of
+                            // the share. The page limit above is an IllegalArgumentException
+                            // and still propagates, as does any other failure.
+                            skippedPdfs++
                         }
                     }
                 }
@@ -204,6 +218,7 @@ internal fun writePdf(store: PointsStore, meetings: List<ClassMeeting>, title: S
     } finally {
         doc.close()
     }
+    return skippedPdfs
 }
 
 /** A photo at no more than 2000 px on its long side, to keep the PDF small. */
