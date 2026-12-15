@@ -88,7 +88,56 @@ internal fun HomeClasses(state: UiState, snapshot: Snapshot, plan: TodayPlan, no
     }
 }
 
-private data class Due(val day: LocalDate, val course: String?, val title: String, val route: Route?, val time: String? = null)
+internal data class Due(val day: LocalDate, val course: String?, val title: String, val route: Route?, val time: String? = null)
+
+internal const val HomeRemindersShown = 50
+internal const val HomeRemindersScanPerSource = 500
+
+/** The soonest Home entries, with each source scanned only up to a fixed bound. */
+internal fun homeReminderDue(
+    assignments: List<me.larpvit.vtop.CourseAssignments>,
+    points: List<Point>,
+    reminders: List<Reminder>,
+    now: LocalDateTime,
+): List<Due> {
+    val today = now.toLocalDate()
+    val horizon = today.plusYears(5)
+    val due = mutableListOf<Due>()
+    var scannedAssignments = 0
+    assignmentScan@ for (c in assignments) {
+        for ((i, a) in c.items.withIndex()) {
+            if (scannedAssignments++ >= HomeRemindersScanPerSource) break@assignmentScan
+            val day = a.dueDay() ?: continue
+            if (!a.hasSubmission && day in today..horizon) {
+                due += Due(day, c.courseCode, a.title, Route.Assignment(c.classId, a.routeCode(i)))
+            }
+        }
+    }
+    for (p in points.take(HomeRemindersScanPerSource)) {
+        if (p.done) continue
+        val remindAt = p.remindAt ?: continue
+        val at = runCatching {
+            LocalDateTime.ofInstant(Instant.ofEpochMilli(remindAt), ZoneId.systemDefault())
+        }.getOrNull() ?: continue
+        if (at < now || at.toLocalDate() > horizon) continue
+        if (classPageDateOrNull(p.date) == null || p.start !in 0..1439) continue
+        due += Due(
+            at.toLocalDate(),
+            p.course,
+            p.text,
+            Route.ClassPage(p.course, p.date, p.start),
+            clock(at.hour * 60 + at.minute),
+        )
+    }
+    for (reminder in reminders.take(HomeRemindersScanPerSource)) {
+        if (reminder.date in today..horizon) {
+            due += Due(reminder.date, null, reminder.title, null)
+        }
+    }
+    return due
+        .sortedWith(compareBy({ it.day }, { it.time ?: "24:00" }))
+        .take(HomeRemindersShown)
+}
 
 @Composable
 internal fun HomeReminders(state: UiState, snapshot: Snapshot, now: LocalDateTime, hold: () -> Unit) {
@@ -97,21 +146,7 @@ internal fun HomeReminders(state: UiState, snapshot: Snapshot, now: LocalDateTim
     val book by repo.points.book.collectAsState()
     val today = now.toLocalDate()
     val due = remember(snapshot, state.reminders, book, now) {
-        buildList {
-            snapshot.assignments.forEach { c ->
-                c.items.forEachIndexed { i, a ->
-                    val date = a.dueDay()
-                    if (!a.hasSubmission && date != null && date >= today)
-                        add(Due(date, c.courseCode, a.title, Route.Assignment(c.classId, a.routeCode(i))))
-                }
-            }
-            book.livePoints.filterNot { it.done }.forEach { p ->
-                val at = p.remindAt?.let { Instant.ofEpochMilli(it).atZone(ZoneId.systemDefault()).toLocalDateTime() }
-                if (at != null && at >= now) add(Due(at.toLocalDate(), p.course, p.text,
-                    Route.ClassPage(p.course, p.date, p.start), clock(at.hour * 60 + at.minute)))
-            }
-            state.reminders.filter { it.date >= today }.forEach { add(Due(it.date, null, it.title, null)) }
-        }.sortedWith(compareBy<Due> { it.day }.thenBy { it.time ?: "24:00" })
+        homeReminderDue(snapshot.assignments, book.livePoints, state.reminders, now)
     }
     ListTitle("Upcoming Reminders", if (due.isEmpty()) "No upcoming reminders" else null)
     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
