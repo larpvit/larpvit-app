@@ -36,7 +36,7 @@ async function submit(req,env,url){
   r.lat=Number(r.lat);r.lon=Number(r.lon)
   if(!valid(r))return error(400,'Check the selected campus, pin and description')
   if(!local(env,url)){
-    const result=await fetch('https://challenges.cloudflare.com/turnstile/v0/siteverify',{method:'POST',body:new URLSearchParams({secret:env.TURNSTILE_SECRET,response:r['cf-turnstile-response']||''})}).then(res=>res.json())
+    const result=await fetch('https://challenges.cloudflare.com/turnstile/v0/siteverify',{method:'POST',signal:AbortSignal.timeout(8000),body:new URLSearchParams({secret:env.TURNSTILE_SECRET,response:r['cf-turnstile-response']||''})}).then(res=>res.json())
     if(!result.success||result.hostname!==url.hostname||result.action!=='report')return error(403,'Please complete verification again')
   }
   const id=crypto.randomUUID()
@@ -60,7 +60,8 @@ async function route(req,env){
     if(p==='/admin/reports' && req.method==='GET'){
       const status=u.searchParams.get('status')||'pending'
       if(!statuses.includes(status))return error(400,'Invalid status')
-      const offset=Math.max(0,parseInt(u.searchParams.get('offset'))||0)
+      const offset=Number(u.searchParams.get('offset')||0)
+      if(!Number.isSafeInteger(offset)||offset<0||offset>100000)return error(400,'Invalid offset')
       return json((await env.DB.prepare('SELECT * FROM reports WHERE status=? ORDER BY created DESC,id LIMIT 50 OFFSET ?').bind(status,offset).all()).results)
     }
     const id=p.match(/^\/admin\/reports\/([0-9a-f-]{36})$/)?.[1]
