@@ -97,12 +97,25 @@ class MaterialsStore(private val context: Context, private val repo: Repo, val f
     private val _errors = MutableStateFlow<Map<String, String>>(emptyMap())
     val errors: StateFlow<Map<String, String>> = _errors
 
-    private fun fileFor(key: String) = File(dir, key.hashCode().toUInt().toString(16) + ".enc")
+    private fun fileFor(key: String) = File(dir, FileStore.folderName(key) + ".enc")
 
-    private fun loadAll(): Map<String, CachedCourse> =
+    private fun loadAll(): Map<String, CachedCourse> {
+        val cached =
         dir.listFiles().orEmpty().mapNotNull { f ->
             runCatching { Vault.decrypt(f.readText())?.let { CacheJson.decodeFromString(CachedCourse.serializer(), it) } }.getOrNull()
-        }.associateBy { it.course.key }
+        }
+        // A page saved under the old hashCode name is renamed to its hash name, so it
+        // stays available offline; if the new name is already there, the old copy goes.
+        cached.forEach { page ->
+            val key = page.course.key
+            val old = File(dir, key.hashCode().toUInt().toString(16) + ".enc")
+            val target = fileFor(key)
+            if (old.exists()) {
+                if (target.exists()) old.delete() else old.renameTo(target)
+            }
+        }
+        return cached.associateBy { it.course.key }
+    }
 
     /** Fetches [course]'s page unless it's under six hours old (or [force]). */
     fun load(course: CourseOption, force: Boolean = false) {
