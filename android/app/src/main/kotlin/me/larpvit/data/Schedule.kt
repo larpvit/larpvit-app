@@ -251,7 +251,9 @@ fun countOn(meetings: List<Meeting>, cal: AcademicCalendar?, d: LocalDate, at: L
 
 /** How many of the [remaining] classes you can miss and still finish at or above 75%. Negative: out of reach. */
 fun AttendanceRow.skipTillEnd(remaining: Int): Int =
-    if (total + remaining == 0) 0 else Math.floorDiv(100 * attended + 26 * remaining - 74 * total - 1, 100)
+    if (total.toLong() + remaining == 0L) 0
+    else Math.floorDiv(100L * attended + 26L * remaining - 74L * total - 1, 100L)
+        .coerceIn(Int.MIN_VALUE.toLong(), Int.MAX_VALUE.toLong()).toInt()
 
 /** Short form for the home card and collapsed rows, using the same rule as the full hint. */
 fun AttendanceRow.summary(remaining: Int?): String = when {
@@ -320,9 +322,13 @@ fun Snapshot.recoveryDate(row: AttendanceRow, at: LocalDateTime): LocalDate? {
 
 internal data class ExamBudget(val exam: String, val skips: Int, val reachable: Boolean)
 
+/** Furthest day [examBudget] counts to, so a far-future calendar date cannot spin the day loop. */
+private const val EXAM_BUDGET_MAX_DAYS = 400L
+
 /** Project the cumulative percentage at the next cutoff, attending every other meeting. */
 internal fun Snapshot.examBudget(slot: ClassSlot, at: LocalDateTime): ExamBudget? {
     val row = slot.attendance ?: return null
+    if (row.attended < 0 || row.total < 0 || row.attended > row.total) return null
     if (attendanceExempt) return null
     val today = at.toLocalDate()
     val cal = effectiveCalendar()
@@ -336,17 +342,24 @@ internal fun Snapshot.examBudget(slot: ClassSlot, at: LocalDateTime): ExamBudget
     }.mapNotNull { vtopDate(it.date) }.filter { it > today }.minOrNull()
     val calendarFat = cal?.days?.filter { it.date > today && it.type.filter(Char::isLetter).equals(finalName.replace(" ", ""), true) }?.minOfOrNull { it.date }
     val finalDay = listOfNotNull(end, finalStart?.minusDays(1), calendarFat?.minusDays(1)).minOrNull()
-    val cutoff = cat?.takeIf { finalDay == null || it.second <= finalDay.plusDays(1) }
-    val through = cutoff?.second?.minusDays(1) ?: finalDay ?: return null
-    if (through < today) return null
+    // Compare by stepping back from the CAT start: finalDay can be LocalDate.MAX, where
+    // plusDays(1) would throw. The CAT start is after today, so minusDays(1) is safe.
+    val cutoff = cat?.takeIf { finalDay == null || it.second.minusDays(1) <= finalDay }
+    val rawThrough = cutoff?.second?.minusDays(1) ?: finalDay ?: return null
+    if (rawThrough < today) return null
+    val limit = if (today.isAfter(LocalDate.MAX.minusDays(EXAM_BUDGET_MAX_DAYS))) LocalDate.MAX
+        else today.plusDays(EXAM_BUDGET_MAX_DAYS)
+    val through = minOf(rawThrough, limit)
     val meetings = meetingsFor(row)
     if (meetings.isEmpty()) return null
-    var remaining = 0
+    var remaining = 0L
     var date = today
-    while (date <= through) {
+    while (true) {
         remaining += countOn(meetings, cal, date, at)
+        if (date == through) break
         date = date.plusDays(1)
     }
-    val possible = row.skipTillEnd(remaining)
-    return ExamBudget(cutoff?.first ?: finalName, possible.coerceIn(0, remaining), possible >= 0)
+    val remainingCount = remaining.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+    val possible = row.skipTillEnd(remainingCount)
+    return ExamBudget(cutoff?.first ?: finalName, possible.coerceIn(0, remainingCount), possible >= 0)
 }
