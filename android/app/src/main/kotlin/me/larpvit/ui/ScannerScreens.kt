@@ -603,9 +603,15 @@ private fun EditorScreen(s: ScanState, onCamera: (Into) -> Unit, onCrop: (Long) 
                     export(null) { pdf ->
                         val f = repo.points.newFile("pdf")
                         withContext(Dispatchers.IO) { f.writeBytes(pdf.bytes) }
-                        repo.points.keep(spot.course, spot.date, spot.start, f, me.larpvit.data.Attachment.Scan, fileName, "application/pdf")
-                        haptics.confirm()
-                        repo.scanner.close()
+                        if (repo.points.keep(spot.course, spot.date, spot.start, f, me.larpvit.data.Attachment.Scan, fileName, "application/pdf") != null) {
+                            haptics.confirm()
+                            repo.scanner.close()
+                        } else {
+                            // Not kept: stay open with the pages intact so it can be retried,
+                            // saved or shared instead of being lost behind a success close.
+                            haptics.reject()
+                            note = "Couldn't keep this scan in the class. Try again, or Save or Share it instead."
+                        }
                     }
                 }, enabled = s.pages.isNotEmpty() && busy == null, accent = true, fillWidth = true, modifier = Modifier.fillMaxWidth())
                 Spacer(Modifier.height(10.dp))
