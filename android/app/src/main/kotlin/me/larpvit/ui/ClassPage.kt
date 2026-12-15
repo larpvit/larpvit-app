@@ -173,7 +173,8 @@ internal fun ClassPageScreen(route: Route.ClassPage) {
 
     var date by rememberSaveable { mutableStateOf(route.date) }
     var start by rememberSaveable { mutableStateOf(route.start) }
-    val day = LocalDate.parse(date)
+    // A restored date that no longer parses falls back to today instead of crashing.
+    val day = classPageDateOrNull(date) ?: LocalDate.now()
     val slot = remember(snapshot, date, start) { snapshot.slotAt(route.code, day, start) }
     val meetings = remember(snapshot, route.code) { snapshot.meetingsOf(route.code, LocalDate.now()) }
     val here = meetings.indexOfFirst { it.first == day && it.second.meeting.start == start }
