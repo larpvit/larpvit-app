@@ -3,6 +3,19 @@
 "use strict";
 
 /** Kept encrypted with the rest, loaded before anything draws. */
+function clearAccountData() {
+  const keys = ["chosenGroup", "chosenSemester", "alertPrefs", "alertsSeen", "courseNames", "ffcs",
+    "lastBackground", "lockHash", "lockSalt", "messName", "plan", "recentSearches", "savePages",
+    "setupDone", "shareName", "banner"];
+  for (const key of keys) localStorage.removeItem(key);
+  Uploads.state.clear();
+  Scan.reset();
+  Yours.data = {};
+  App.snapshot = App.args = null;
+  App.signedIn = false;
+  history.replaceState(null, "");
+}
+
 const Yours = {
   data: {},
   async load() {
@@ -18,7 +31,7 @@ const Yours = {
       Yours.data[key] = Array.isArray(list) ? list.filter(x => x && typeof x === "object" && !Array.isArray(x)) : [];
     }
     Yours.data.reminders = Yours.data.reminders.filter(r => typeof r.date === "string" && typeof r.title === "string");
-    Yours.data.points = Yours.data.points.filter(p => typeof p.date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(p.date) && typeof p.text === "string");
+    Yours.data.points = Yours.data.points.filter(p => typeof p.id === "string" && typeof p.course === "string" && typeof p.date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(p.date) && typeof p.text === "string");
     Yours.data.friends = Yours.data.friends.filter(f => typeof f.name === "string" && typeof f.week === "string");
     for (const f of Yours.data.friends) if (!Array.isArray(f.groups)) f.groups = [];
   },
@@ -1079,6 +1092,7 @@ function screenSearch(s) {
     const list = courses.length ? courses : r.data;
     let read = 0;
     for (const c of list) {
+      if (!page.isConnected) return;
       sub.textContent = `${docs.length} files across ${read} course${read === 1 ? "" : "s"} · fetching ${list.length - read} more`;
       try {
         const m = await api("section", { name: "materials", arg: JSON.stringify(c), force: null });
@@ -1383,7 +1397,7 @@ function screenSettings(s) {
   page.append(...pageTitle("Settings", null).flat().filter(Boolean), you,
     h("input.field", { placeholder: "Find a setting", "aria-label": "Find a setting", style: { marginBottom: "12px" }, oninput: (e) => { query = e.target.value; draw(); } }), list,
     h("div", { style: { marginTop: "16px" } }, button("Sign out", () => {
-      confirmBox.replaceChildren(small("This erases your password and everything larpVIT stored here."), h("div.row", { style: { marginTop: "6px" } }, button("Yes, sign out", async () => { await api("sign_out"); boot(); }, "solid"), button("Keep me signed in", () => confirmBox.replaceChildren())));
+      confirmBox.replaceChildren(small("This clears the account and app lock. Files in Downloads and display preferences stay on this device."), h("div.row", { style: { marginTop: "6px" } }, button("Yes, sign out", async () => { await api("sign_out"); clearAccountData(); location.reload(); }, "solid"), button("Keep me signed in", () => confirmBox.replaceChildren())));
     }), confirmBox));
   return page;
 }
@@ -1510,7 +1524,7 @@ function aboutSettings(_, redraw) {
       settingRow("Map data", "© OpenStreetMap contributors, under the Open Database Licence.", "OSM", link("https://www.openstreetmap.org/copyright")),
       small("Font: Syne Mono, under the SIL Open Font Licence. Not affiliated with VIT.")),
     settingsCard("Debugging",
-      toggleRow("Save VTOP pages", "Keeps the last raw page of each kind in Downloads/larpVIT/vtop-pages so a broken parser can be fixed. Your username and tokens are scrubbed.", pages, () => { localStore.set("savePages", pages ? "0" : "1"); api("save_pages", { on: !pages }).catch(() => {}); redraw(); })),
+      toggleRow("Save VTOP pages", "Keeps the last raw page of each kind in Downloads/larpVIT/vtop-pages so a broken parser can be fixed. Pages may contain private information. Never share these files.", pages, () => { localStore.set("savePages", pages ? "0" : "1"); api("save_pages", { on: !pages }).catch(() => {}); redraw(); })),
   ];
 }
 
@@ -1835,7 +1849,7 @@ function byHandPanel() {
               }
               draw();
             } }, h("div.strong", null, `${code} ${Names.all()[code] || title}`), small(chosen.length ? `In your plan: ${chosen.map((c) => c.slot).join(", ")}` : "Not in your plan · open for its classes")),
-            isOpen ? (!options ? empty("Reading the classes") : !options.length ? small("VTOP lists no classes for this course yet.") : Object.entries(options.reduce((m, o) => ((m[o.type] ||= []).push(o), m), {})).map(([type, group]) => [
+            isOpen ? (!options ? empty("Reading the classes") : !options.length ? small("VTOP lists no classes for this course yet.") : Object.entries(options.reduce((m, o) => ((m[o.type] ||= []).push(o), m), Object.create(null))).map(([type, group]) => [
               h("div.label", { style: { marginTop: "12px" } }, type || "Classes"),
               group.map((o) => {
                 const pick = { code: o.code, title: o.title, slot: o.slot, venue: o.venue, faculty: o.faculty, type: o.type };

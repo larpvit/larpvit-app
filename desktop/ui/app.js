@@ -118,19 +118,22 @@ const STANDALONE = new Set(["emergency", "moodle", "map", "library", "more", "re
 /** Screens that redraw when a sync brings new data; the rest keep your place, your forms above all. */
 const LIVE = new Set(["overview", "home", "attendance", "academics", "week", "examboard", "corrections", "course"]);
 
+const navigationSession = crypto.randomUUID();
+
 function go(route, args, keep) {
+  if (App.route === "scanner" && route !== "scanner") Scan.reset();
   // Notes live under Study, as on the phone.
   if (route === "notes") { route = "academics"; args = { ...(args || {}), tab: 6 }; }
   // What your campus doesn't have, nothing links to; a stray route lands on Campus.
   if ((route === "map" && !here().map) || (route === "mess" && !here().mess) || (route === "library" && !here().library)) { route = "more"; args = null; }
-  if (!keep) history.pushState({ route, args: args || null }, "");
+  if (!keep) history.pushState({ navigationSession, route, args: args || null }, "");
   App.route = route;
   App.args = args || null;
   render();
 }
 
 addEventListener("popstate", (e) => {
-  if (e.state?.route) go(e.state.route, e.state.args, true);
+  if (e.state?.navigationSession === navigationSession && e.state.route) go(e.state.route, e.state.args, true);
 });
 
 function syncLine() {
@@ -218,7 +221,7 @@ async function sync(everything) {
   const bar = document.getElementById("progress");
   if (bar && !App.error) bar.hidden = true;
   // The first time there's data to set up around.
-  if (App.snapshot && !old && localStore.get("setupDone", "") !== "1") screenSetup(App.snapshot, () => { history.replaceState({ route: "home", args: null }, ""); App.route = "home"; render(); });
+  if (App.snapshot && !old && localStore.get("setupDone", "") !== "1") screenSetup(App.snapshot, () => { history.replaceState({ navigationSession, route: "home", args: null }, ""); App.route = "home"; render(); });
 }
 
 /** Home's "Since you last looked": new marks, and each course whose count moved. An empty sync keeps the last list. */
@@ -405,7 +408,7 @@ async function boot() {
     return;
   }
   if (localStore.get("lockHash", "")) await Lock.ask();
-  history.replaceState({ route: "home", args: null }, "");
+  history.replaceState({ navigationSession, route: "home", args: null }, "");
   App.route = "home";
   MessBook.load().catch(() => {});
   Background.apply();
@@ -445,7 +448,7 @@ async function boot() {
 }
 
 boot().catch((e) => {
-  document.getElementById("app").replaceChildren(h("div.page", null, h("div.err", null, String(e))));
+  document.getElementById("app").replaceChildren(h("div.page", null, h("div.err", null, String(e)), button("Retry", () => location.reload())));
 });
 
 /** Pull Today, or any tab, down from the top to sync, as on Android. Returns the cue that shows the pull. */

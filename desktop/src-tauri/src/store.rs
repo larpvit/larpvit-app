@@ -45,6 +45,8 @@ impl Store {
 
     /// Writes [name], encrypted. Replaced in one step, so a crash can't leave half a file.
     pub fn write(&self, name: &str, text: &str) -> Result<(), String> {
+        static WRITES: std::sync::Mutex<()> = std::sync::Mutex::new(());
+        let _guard = WRITES.lock().map_err(|_| "Storage unavailable.")?;
         let key = self.key(true)?;
         let cipher = Aes256Gcm::new(Key::<Aes256Gcm>::from_slice(&key));
         let mut nonce = [0u8; 12];
@@ -52,9 +54,10 @@ impl Store {
         let sealed = cipher.encrypt(Nonce::from_slice(&nonce), text.as_bytes()).map_err(|_| "Couldn't encrypt.".to_string())?;
         let mut out = nonce.to_vec();
         out.extend(sealed);
-        let tmp = self.dir.join(format!("{name}.tmp"));
-        std::fs::write(&tmp, out).map_err(|e| e.to_string())?;
-        std::fs::rename(&tmp, self.dir.join(name)).map_err(|e| e.to_string())
+        use std::io::Write;
+        let mut tmp = tempfile::NamedTempFile::new_in(&self.dir).map_err(|e| e.to_string())?;
+        tmp.write_all(&out).and_then(|_| tmp.as_file().sync_all()).map_err(|e| e.to_string())?;
+        tmp.persist(self.dir.join(name)).map(|_| ()).map_err(|e| e.to_string())
     }
 
     pub fn read_checked(&self, name: &str) -> Result<Option<String>, String> {

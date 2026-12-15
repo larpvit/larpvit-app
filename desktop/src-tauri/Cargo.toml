@@ -13,6 +13,8 @@ crate-type = ["lib", "cdylib", "staticlib"]
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
+sha2 = "0.10"
+tempfile = "3"
 tauri = { version = "2", features = ["protocol-asset", "tray-icon", "image-png"] }
 tauri-plugin-notification = "2"
 qrcode = { version = "0.14", default-features = false }

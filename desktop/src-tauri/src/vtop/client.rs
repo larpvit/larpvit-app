@@ -172,7 +172,14 @@ fn utc_now() -> String {
     chrono::Utc::now().format("%a, %d %b %Y %H:%M:%S GMT").to_string()
 }
 
+#[derive(Clone)]
+struct PendingUpload {
+    fields: Vec<(String, String)>,
+    otp_field: String,
+}
+
 pub struct Vtop {
+    uploads: std::collections::HashMap<(String, String), PendingUpload>,
     http: reqwest::Client,
     jar: Arc<CookieStoreMutex>,
     session: Option<Session>,
@@ -201,7 +208,7 @@ impl Vtop {
             .read_timeout(std::time::Duration::from_secs(25))
             .build()
             .expect("the HTTP client");
-        Vtop { http, jar, session: None, solver, creds: None, base: base.trim_end_matches('/').to_string(), pages: None, pending: None, pending_otp: None, otp_wait: false }
+        Vtop { uploads: Default::default(), http, jar, session: None, solver, creds: None, base: base.trim_end_matches('/').to_string(), pages: None, pending: None, pending_otp: None, otp_wait: false }
     }
 
     pub fn set_page_folder(&mut self, folder: Option<std::path::PathBuf>) {
@@ -215,6 +222,12 @@ impl Vtop {
         if let Some(s) = &self.session {
             text = text.replace(&s.authorized_id, "USERNAME").replace(&s.csrf, "TOKEN");
         }
+        if let Some(token) = p::csrf_of(html).filter(|t| !t.is_empty()) {
+            text = text.replace(&token, "TOKEN");
+        }
+        // Parser diagnostics need the table layout, not form values.
+        let inputs = regex::Regex::new(r"(?is)<input\b[^>]*>").unwrap();
+        let text = inputs.replace_all(&text, "<input>").into_owned();
         let name: String = path.chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '_' }).collect();
         if std::fs::create_dir_all(dir).is_ok() {
             let _ = std::fs::write(dir.join(format!("{name}.html")), text);
@@ -256,6 +269,7 @@ impl Vtop {
     }
 
     pub fn clear(&mut self) {
+        self.uploads.clear();
         self.session = None;
         self.pending = None;
         self.pending_otp = None;
@@ -1052,10 +1066,25 @@ impl Vtop {
             body = body.part(form.file_field.clone(), f);
         }
         let (html, error, message) = self.multipart("/examinations/doDAssignmentUploadMethod", body, Some(consent)).await?;
-        Ok(forms::upload_outcome(&html, &form.code, error.as_deref(), message.as_deref()))
+        let outcome = forms::upload_outcome(&html, &form.code, error.as_deref(), message.as_deref());
+        Ok(self.remember_upload(&form.class_id, &form.code, outcome))
     }
 
-    pub async fn submit_upload_otp(&mut self, consent: &Consent, fields: &[(String, String)], otp_field: &str, otp: &str, code: &str) -> Res<UploadOutcome> {
+    fn remember_upload(&mut self, class: &str, code: &str, outcome: UploadOutcome) -> UploadOutcome {
+        let key = (class.to_owned(), code.to_owned());
+        if let UploadOutcome::NeedsOtp { fields, otp_field, .. } = &outcome {
+            self.uploads.insert(key, PendingUpload { fields: fields.clone(), otp_field: otp_field.clone() });
+        } else {
+            self.uploads.remove(&key);
+        }
+        outcome
+    }
+
+    pub async fn submit_upload_otp(&mut self, consent: &Consent, class: &str, otp: &str, code: &str) -> Res<UploadOutcome> {
+        let pending = self.uploads.get(&(class.to_owned(), code.to_owned())).cloned()
+            .ok_or_else(|| refused("Reopen this assignment and upload the file again."))?;
+        let fields = &pending.fields;
+        let otp_field = pending.otp_field;
         let s = self.session.as_ref().ok_or(VtopError::SessionExpired)?;
         let (csrf, id) = (s.csrf.clone(), s.authorized_id.clone());
         let mut body = reqwest::multipart::Form::new();
@@ -1067,11 +1096,13 @@ impl Vtop {
         }
         body = body.text(otp_field.to_string(), otp.trim().to_string());
         let (html, error, message) = self.multipart("/examinations/doDAssignmentOtpUpload", body, Some(consent)).await?;
-        Ok(forms::upload_outcome(&html, code, error.as_deref(), message.as_deref()))
+        let outcome = forms::upload_outcome(&html, code, error.as_deref(), message.as_deref());
+        Ok(self.remember_upload(class, code, outcome))
     }
 
     /// Leaves an upload or an OTP page the way VTOP's Cancel does: by reopening the course.
     pub async fn cancel_upload(&mut self, class_id: &str) {
+        self.uploads.retain(|(class, _), _| class != class_id);
         let _ = self.authed("/examinations/processDigitalAssignment", &[("classId", class_id)]).await;
     }
 

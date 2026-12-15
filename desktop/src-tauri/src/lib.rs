@@ -181,7 +181,7 @@ fn point_at(app: &App, v: &mut Vtop, campus_id: Option<String>, user: Option<&st
         if !same_owner(&old, current, user, picked.0) {
             return Err("Sign out before changing account or campus.".into());
         }
-    } else if [SNAPSHOT, SESSION, MOODLE_CREDS, MOODLE_LIST, MOODLE_SESSION, COLD].iter().any(|key| app.store.read_checked(key).map_or(true, |data| data.is_some())) {
+    } else if [SNAPSHOT, SESSION, MOODLE_CREDS, MOODLE_LIST, MOODLE_SESSION, COLD, YOURS].iter().any(|key| app.store.read_checked(key).map_or(true, |data| data.is_some())) {
         return Err("Sign out before changing account.".into());
     }
     if picked.0 != v.campus_id() {
@@ -249,8 +249,11 @@ async fn section(app: State<'_, App>, name: String, arg: Option<String>, force: 
         Some(a) => format!("{name}|{a}"),
         None => name.clone(),
     };
-    let key = serde_json::to_string(&(v.campus_id(), owner, section_key)).map_err(|e| e.to_string())?;
+    let key = serde_json::to_string(&(v.campus_id(), &owner, section_key)).map_err(|e| e.to_string())?;
     let mut cold: BTreeMap<String, Value> = app.store.read_checked(COLD)?.and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
+    // Only keep entries for this campus and account.
+    cold.retain(|k, _| serde_json::from_str::<(String, String, String)>(k)
+        .is_ok_and(|(campus, user, _)| campus == v.campus_id() && user == owner));
     let fresh_for = match name.as_str() {
         "rules" | "curriculum" => 14 * 86400,
         "people" | "courses" | "materials" => 86400,
@@ -316,6 +319,10 @@ async fn section(app: State<'_, App>, name: String, arg: Option<String>, force: 
             keep_session(&app, &v).await;
             let entry = json!({ "at": now, "data": data });
             cold.insert(key, entry.clone());
+            while cold.len() > 128 {
+                let oldest = cold.iter().min_by_key(|(_, item)| item["at"].as_i64().unwrap_or_default()).unwrap().0.clone();
+                cold.remove(&oldest);
+            }
             let _ = app.store.write(COLD, &serde_json::to_string(&cold).unwrap_or_default());
             Ok(entry)
         }
@@ -433,8 +440,7 @@ async fn vtop_send(app: State<'_, App>, action: String, args: Option<Value>, fil
                 j(outcome)
             }
             "uploadOtp" => {
-                let fields: Vec<(String, String)> = serde_json::from_value(args["fields"].clone()).unwrap_or_default();
-                j(v.submit_upload_otp(&consent, &fields, &g("otpField"), &g("otp"), &g("code")).await?)
+                j(v.submit_upload_otp(&consent, &g("classId"), &g("otp"), &g("code")).await?)
             }
             "uploadCancel" => {
                 v.cancel_upload(&g("classId")).await;
@@ -460,6 +466,8 @@ async fn yours_load(app: State<'_, App>) -> Out<Option<String>> {
 #[tauri::command]
 async fn yours_save(app: State<'_, App>, text: String) -> Out<()> {
     if text.len() > 16 * 1024 * 1024 { return Err("Local data too large.".into()); }
+    let _session = app.vtop.lock().await;
+    if app.store.owner()?.is_none() { return Err("Sign in first.".into()); }
     app.store.write(YOURS, &text)
 }
 
@@ -522,6 +530,34 @@ async fn file_delete(app: State<'_, App>, path: String) -> Out<()> {
     Ok(())
 }
 
+/// Publish only complete files. Preserve earlier downloads with the same name.
+fn save_download(dir: &std::path::Path, name: &str, mut input: impl std::io::Read) -> Out<PathBuf> {
+    let name = safe_name(name);
+    let original = std::path::Path::new(&name);
+    let stem = original.file_stem().and_then(|s| s.to_str()).unwrap_or("file");
+    let ext = original.extension().and_then(|s| s.to_str()).map(|s| format!(".{s}")).unwrap_or_default();
+    let mut tmp = tempfile::NamedTempFile::new_in(dir).map_err(|e| e.to_string())?;
+    std::io::copy(&mut input, &mut tmp).map_err(|e| e.to_string())?;
+    for n in 0..10000 {
+        let dest = if n == 0 { dir.join(&name) } else { dir.join(format!("{stem} ({n}){ext}")) };
+        match tmp.persist_noclobber(&dest) {
+            Ok(_) => return Ok(dest),
+            Err(e) if e.error.kind() == std::io::ErrorKind::AlreadyExists => tmp = e.file,
+            Err(e) => return Err(e.to_string()),
+        }
+    }
+    Err("Choose a different file name.".into())
+}
+
+#[test]
+fn repeated_download_preserves_both_files() {
+    let root = tempfile::tempdir().unwrap();
+    let one = save_download(root.path(), "report.pdf", &b"old"[..]).unwrap();
+    let two = save_download(root.path(), "report.pdf", &b"new"[..]).unwrap();
+    assert_eq!(std::fs::read(one).unwrap(), b"old");
+    assert_eq!(std::fs::read(two).unwrap(), b"new");
+}
+
 /// A file made here (a scan as a PDF, the classes as .ics) into Downloads/larpVIT.
 #[tauri::command]
 async fn save_made(name: String, text: Option<String>, data: Option<String>) -> Out<Value> {
@@ -533,9 +569,8 @@ async fn save_made(name: String, text: Option<String>, data: Option<String>) -> 
         (_, Some(d)) => base64::engine::general_purpose::STANDARD.decode(d).map_err(|_| "Couldn't read that.".to_string())?,
         _ => return Err("Nothing to save.".into()),
     };
-    let path = dir.join(safe_name(&name));
-    std::fs::write(&path, bytes).map_err(|e| e.to_string())?;
-    Ok(json!({ "path": path.to_string_lossy(), "name": safe_name(&name), "pdf": name.to_lowercase().ends_with(".pdf") }))
+    let path = save_download(&dir, &name, &bytes[..])?;
+    Ok(json!({ "path": path.to_string_lossy(), "name": path.file_name().and_then(|s| s.to_str()), "pdf": name.to_lowercase().ends_with(".pdf") }))
 }
 
 /// A week as a QR code's squares, row by row.
@@ -651,9 +686,35 @@ fn make_tray(handle: &tauri::AppHandle) -> tauri::Result<()> {
     Ok(())
 }
 
+fn trim_previews(root: &std::path::Path, active: &std::path::Path) {
+    let mut files = Vec::new();
+    let mut bytes = 0u64;
+    for dir in std::fs::read_dir(root).into_iter().flatten().flatten() {
+        if !dir.file_type().is_ok_and(|t| t.is_dir()) { continue; }
+        for file in std::fs::read_dir(dir.path()).into_iter().flatten().flatten() {
+            let Ok(meta) = file.metadata() else { continue };
+            bytes += meta.len();
+            if dir.path() != active { files.push((meta.modified().ok(), meta.len(), file.path())); }
+        }
+    }
+    files.sort_by_key(|item| item.0);
+    for (_, len, path) in files {
+        if bytes <= 512 * 1024 * 1024 { break; }
+        if std::fs::remove_file(&path).is_ok() {
+            bytes -= len;
+            if let Some(dir) = path.parent() { std::fs::remove_dir(dir).ok(); }
+        }
+    }
+}
+
 fn safe_name(name: &str) -> String {
     let n: String = name.chars().map(|c| if "<>:\"/\\|?*".contains(c) || c.is_control() { '_' } else { c }).collect();
     let n = n.trim().trim_matches('.').to_string();
+    let base = n.split('.').next().unwrap_or("").trim().to_ascii_uppercase();
+    if matches!(base.as_str(), "CON" | "PRN" | "AUX" | "NUL") ||
+        (base.len() == 4 && (base.starts_with("COM") || base.starts_with("LPT")) && base.ends_with(|c: char| c.is_ascii_digit())) {
+        return format!("_{n}");
+    }
     if n.is_empty() {
         "file".to_string()
     } else {
@@ -691,13 +752,14 @@ fn finished_file(folder: &std::path::Path) -> Option<PathBuf> {
 /// copy in Downloads/larpVIT.
 #[tauri::command]
 async fn fetch_file(app: State<'_, App>, kind: String, args: BTreeMap<String, String>, key: String, save: bool) -> Out<Value> {
-    let folder = app.store.previews().join(safe_name(&key));
+    use sha2::{Digest, Sha256};
+    let mut v = app.vtop.lock().await;
+    let folder = app.store.previews().join(format!("{:x}", Sha256::digest(key.as_bytes())));
     let path = match finished_file(&folder) {
         Some(p) => p,
         None => {
             std::fs::create_dir_all(&folder).map_err(|e| e.to_string())?;
             let tmp = folder.join(".part");
-            let mut v = app.vtop.lock().await;
             let fetched = v.fetch_file(&kind, &args, &tmp).await;
             if fetched.is_err() {
                 std::fs::remove_file(&tmp).ok();
@@ -713,13 +775,13 @@ async fn fetch_file(app: State<'_, App>, kind: String, args: BTreeMap<String, St
             target
         }
     };
+    trim_previews(app.store.previews(), &folder);
     let name = path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
     let mut saved = Value::Null;
     if save {
         let dir = downloads().ok_or("No Downloads folder on this computer.")?;
         std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-        let copy = dir.join(&name);
-        std::fs::copy(&path, &copy).map_err(|e| e.to_string())?;
+        let copy = save_download(&dir, &name, std::fs::File::open(&path).map_err(|e| e.to_string())?)?;
         saved = json!(copy.to_string_lossy());
     }
     Ok(json!({ "path": path.to_string_lossy(), "name": name, "pdf": name.to_lowercase().ends_with(".pdf"), "saved": saved }))
@@ -749,7 +811,7 @@ fn open_link(url: String) -> Out<()> {
 /// The newest release on GitHub, for "a new version is out". Sends nothing about you.
 #[tauri::command]
 async fn latest_version() -> Out<Option<String>> {
-    let client = reqwest::Client::builder().user_agent("larpVIT").build().map_err(|e| e.to_string())?;
+    let client = reqwest::Client::builder().user_agent("larpVIT").timeout(std::time::Duration::from_secs(30)).build().map_err(|e| e.to_string())?;
     let resp = client.get("https://api.github.com/repos/larpvit/larpvit-app/releases/latest").send().await.map_err(|e| e.to_string())?;
     let v: Value = serde_json::from_str(&vtop::client::limited_text(resp).await.map_err(err)?).map_err(|e| e.to_string())?;
     Ok(v["tag_name"].as_str().map(|t| t.trim_start_matches('v').to_string()))
@@ -758,7 +820,7 @@ async fn latest_version() -> Out<Option<String>> {
 /// The newest release with what's new in it: its "- " lines, without their markdown.
 #[tauri::command]
 async fn latest_release() -> Out<Option<Value>> {
-    let client = reqwest::Client::builder().user_agent("larpVIT").build().map_err(|e| e.to_string())?;
+    let client = reqwest::Client::builder().user_agent("larpVIT").timeout(std::time::Duration::from_secs(30)).build().map_err(|e| e.to_string())?;
     let resp = client.get("https://api.github.com/repos/larpvit/larpvit-app/releases/latest").send().await.map_err(|e| e.to_string())?;
     let v: Value = serde_json::from_str(&vtop::client::limited_text(resp).await.map_err(err)?).map_err(|e| e.to_string())?;
     let notes: Vec<String> = v["body"]
@@ -942,4 +1004,14 @@ mod tests {
         assert_eq!(finished_file(&dir), Some(dir.join("notes.pdf")));
         std::fs::remove_dir_all(&dir).ok();
     }
+}
+
+#[test]
+fn private_upload_fields_stay_in_the_client() {
+    let result = vtop::forms::UploadOutcome::NeedsOtp {
+        email: "sample".into(), fields: vec![("name".into(), "private".into())],
+        otp_field: "code".into(), error: None,
+    };
+    assert_eq!(json!(result), json!({"kind":"NeedsOtp", "email":"sample", "error":null}));
+    assert_eq!(safe_name("CON.pdf"), "_CON.pdf");
 }

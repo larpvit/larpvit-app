@@ -203,7 +203,12 @@ function planGrid(picks) {
 }
 
 function screenFfcs() {
-  const saved = () => JSON.parse(localStore.get("ffcs", "[]"));
+  const saved = () => {
+    try {
+      const list = JSON.parse(localStore.get("ffcs", "[]"));
+      return Array.isArray(list) ? list.filter(x => x && typeof x === "object") : [];
+    } catch { return []; }
+  };
   const rules = { earliest: EIGHT, latest: null, eightAmDays: null, shortLunchDays: null, daysOff: true, fewGaps: true, sameFaculty: true, rank: "balanced" };
   // Friends (by id) whose weeks yours should line up with.
   const withFriends = new Set();

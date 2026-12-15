@@ -489,14 +489,14 @@ function facultyTab(s, args) {
 function facultyBody(s, args, people) {
   let q = args.faculty ? titleCase(args.faculty) : "";
   const details = new Map(s.faculty.map((f) => [facultyKey(f.name), f]));
-  const courses = Object.values(s.timetable.filter((t) => t.courseCode).reduce((m, t) => ((m[t.courseCode] ||= []).push(t), m), {}));
+  const courses = Object.values(s.timetable.filter((t) => t.courseCode).reduce((m, t) => ((m[t.courseCode] ||= []).push(t), m), Object.create(null)));
   const list = h("div.grid2");
   const draw = () => {
     const words = q.toLowerCase().split(" ").filter(Boolean);
     const found = courses.filter((parts) => words.every((w) => parts.map((p) => `${p.courseName} ${p.courseCode} ${p.faculty} ${p.slot} ${p.venue}`).join(" ").toLowerCase().includes(w)));
     list.replaceChildren(...found.map((parts) => h("div.card.classes", null,
       h("div.strong", null, parts[0].courseName), small(parts[0].courseCode),
-      Object.values(parts.reduce((m, p) => ((m[facultyKey(p.faculty)] ||= []).push(p), m), {})).map((same) => {
+      Object.values(parts.reduce((m, p) => ((m[facultyKey(p.faculty)] ||= []).push(p), m), Object.create(null))).map((same) => {
         const who = same[0].faculty;
         const f = details.get(facultyKey(who));
         return h("div", null, h("hr.hair"),

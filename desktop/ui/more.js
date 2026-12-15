@@ -9,10 +9,12 @@ async function sectionView(name, draw, arg) {
 }
 
 function sectionInto(box, name, draw, arg) {
+  const request = Symbol();
+  box.sectionRequest = request;
   box.replaceChildren(empty("Reading VTOP…"));
   return api("section", { name, arg: arg ?? null, force: null }).then(
-    (r) => box.replaceChildren(...[draw(r.data)].flat(Infinity).filter((x) => x != null && x !== false).map((x) => (x.nodeType ? x : document.createTextNode(String(x))))),
-    (e) => box.replaceChildren(h("div.err", null, e), button("Try again", () => sectionInto(box, name, draw, arg))),
+    (r) => box.sectionRequest === request && box.replaceChildren(...[draw(r.data)].flat(Infinity).filter((x) => x != null && x !== false).map((x) => (x.nodeType ? x : document.createTextNode(String(x))))),
+    (e) => box.sectionRequest === request && box.replaceChildren(h("div.err", null, e), button("Try again", () => sectionInto(box, name, draw, arg))),
   );
 }
 

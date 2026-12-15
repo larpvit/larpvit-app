@@ -144,4 +144,14 @@ async function verify() {
   area.append(dayView(s, weekOf(s, App.slots), null, Dates.parse("2026-12-14"), () => {}));
   assert(area.lastElementChild.textContent.includes("20 free"), "Week gap");
   area.append(screenHome(s));
+  Scan.pages = [{ image: { close() {} } }];
+  Scan.name = "Private";
+  screenScanner(s, { target: { classId: "another", code: "T2", title: "Second" } });
+  assert(!Scan.pages.length && Scan.name === "Second", "scanner resets on target change");
+  localStore.set("courseNames", "private");
+  localStore.set("theme", "light");
+  Uploads.state.set("item", {});
+  clearAccountData();
+  assert(!Uploads.state.size && !Scan.pages.length && !Scan.name, "pending work cleared");
+  assert(!localStore.get("courseNames", "") && localStore.get("theme") === "light", "account cleared, theme retained");
 }

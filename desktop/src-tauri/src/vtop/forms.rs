@@ -99,7 +99,14 @@ pub struct UploadForm {
 #[serde(tag = "kind", rename_all_fields = "camelCase")]
 pub enum UploadOutcome {
     Uploaded { updated: Option<String> },
-    NeedsOtp { email: String, fields: Vec<(String, String)>, otp_field: String, error: Option<String> },
+    NeedsOtp {
+        email: String,
+        #[serde(skip)]
+        fields: Vec<(String, String)>,
+        #[serde(skip)]
+        otp_field: String,
+        error: Option<String>,
+    },
     Refused { message: String },
 }
 

@@ -232,7 +232,7 @@ function uploadStep(target, st, set, pick, scan) {
     const confirmBtn = h("button.btn.solid.wide", { type: "button", disabled: true, onclick: async () => {
       confirmBtn.disabled = true;
       try {
-        const r = await api("vtop_send", { action: "uploadOtp", args: { fields: st.fields, otpField: st.otpField, otp: code.value, code: target.code } });
+        const r = await api("vtop_send", { action: "uploadOtp", args: { classId: target.classId, otp: code.value, code: target.code } });
         if (r.kind === "Uploaded") {
           set({ step: "done", updated: r.updated, replaced: true });
           sync(false);
@@ -722,6 +722,12 @@ function listingCard(s, e, onreply) {
 
 /** Pictures of pages into one PDF: from files or a webcam, cropped, turned and cleaned, under 4 MB. */
 const Scan = {
+  reset() {
+    for (const p of this.pages) p.image.close?.();
+    this.pages = [];
+    this.name = "";
+    this.target = null;
+  },
   FILTERS: ["Clean", "Original", "Black and white"],
   pages: [],
   name: "",
@@ -871,6 +877,10 @@ const toBase64 = (bytes) => {
 function screenScanner(s, args) {
   const target = args.target || null;
   const page = h("div.page");
+  const scope = JSON.stringify(target && [target.semesterId, target.classId, target.code]);
+  if (scope !== Scan.target) Scan.reset();
+  Scan.target = scope;
+  const pages = Scan.pages;
   if (!Scan.name) Scan.name = target ? target.title.replace(/[^\w -]/g, "").trim() || "Scan" : "Scan";
   let camera = null;
   let stream = null;
@@ -879,7 +889,7 @@ function screenScanner(s, args) {
   let working = false;
   let cameraRequest = 0, watch;
   const stop = () => { cameraRequest++; watch?.disconnect(); stream?.getTracks().forEach((t) => t.stop()); stream = null; camera = null; };
-  const addImage = (image) => { Scan.pages.push({ id: Scan.nextId++, image, turn: 0, filter: 0, quad: null }); };
+  const addImage = (image) => { if (pages !== Scan.pages || !page.isConnected) { image.close?.(); return; } Scan.pages.push({ id: Scan.nextId++, image, turn: 0, filter: 0, quad: null }); };
   const input = h("input", { type: "file", hidden: true, multiple: true, accept: "image/*", onchange: async (e) => {
     for (const f of e.target.files) {
       try {
@@ -941,7 +951,9 @@ function screenScanner(s, args) {
             x.fillRect(0, 0, c.width, c.height);
             x.drawImage(a, (width - a.width) / 2, 0);
             x.drawImage(b, (width - b.width) / 2, a.height);
-            Scan.pages.splice(i, 2, { id: Scan.nextId++, image: await createImageBitmap(c), turn: 0, filter: 1, quad: null });
+            const image = await createImageBitmap(c);
+            if (pages !== Scan.pages || !page.isConnected) { image.close?.(); return; }
+            Scan.pages.splice(i, 2, { id: Scan.nextId++, image, turn: 0, filter: 1, quad: null });
             draw();
           }) : null,
           button("Remove", () => { Scan.pages.splice(i, 1); draw(); })),
@@ -953,6 +965,7 @@ function screenScanner(s, args) {
         working = true;
         draw();
         const built = await Scan.build();
+        if (pages !== Scan.pages || !page.isConnected) return;
         working = false;
         if (!built.fits) toast("Even at the smallest size this is over 4 MB, so VTOP won't take it. Use fewer pages.");
         await use(built);
@@ -966,8 +979,7 @@ function screenScanner(s, args) {
             if (!b.fits) return;
             const key = `${target.classId}|${target.code}`;
             Uploads.state.set(key, { step: "ready", file: { name: fileName(), mime: "application/pdf", size: b.bytes.length, data: toBase64(b.bytes), note: `${Scan.pages.length} page${Scan.pages.length > 1 ? "s" : ""}, compressed to fit` } });
-            Scan.pages = [];
-            Scan.name = "";
+            Scan.reset();
             stop();
             history.back();
           }), "solid") : null,
