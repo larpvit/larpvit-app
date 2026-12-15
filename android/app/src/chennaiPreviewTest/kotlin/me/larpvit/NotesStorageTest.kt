@@ -78,4 +78,43 @@ class NotesStorageTest {
             root.deleteRecursively()
         }
     }
+
+    @Test fun corruptPdfSkippedAndKeepFailureReported() {
+        val app = InstrumentationRegistry.getInstrumentation().targetContext
+        val root = Files.createTempDirectory(app.cacheDir.toPath(), "notes-").toFile()
+        val isolated = object : ContextWrapper(app) {
+            override fun getFilesDir() = root
+            override fun getSharedPreferences(name: String, mode: Int) = app.getSharedPreferences(root.name, mode)
+        }
+        val repo = Repo(isolated)
+        try {
+            val store = repo.points
+            val date = "2026-12-15"
+            val point = checkNotNull(store.add("MA", date, 540, "Kept point"))
+            val corrupt = store.newFile("pdf").apply { writeText("not a pdf") }
+            val kept = checkNotNull(store.keep("MA", date, 540, corrupt, "file", "corrupt.pdf", "application/pdf"))
+
+            // One corrupt PDF attachment is skipped, the points page still shares.
+            val pdf = File(root, "shared.pdf")
+            val skipped = writePdf(store, listOf(ClassMeeting("MA", "Test", date, 540, listOf(point), listOf(kept))), "Test", pdf)
+            assertEquals(1, skipped)
+            PdfRenderer(ParcelFileDescriptor.open(pdf, ParcelFileDescriptor.MODE_READ_ONLY)).use {
+                assertTrue(it.pageCount >= 1)
+            }
+
+            // A book that cannot be saved makes keep report failure and remove the orphan.
+            val book = File(store.dir, "book.json")
+            val saved = File(root, "saved.json")
+            check(book.renameTo(saved) && book.mkdir())
+            val orphan = store.newFile("txt").apply { writeText("synthetic") }
+            assertNull(store.keep("MA", date, 540, orphan, "file", "orphan.txt", "text/plain"))
+            assertFalse(orphan.exists())
+            assertEquals(1, store.book.value.files.size)
+            check(book.delete() && saved.renameTo(book))
+        } finally {
+            repo.scope.cancel()
+            app.deleteSharedPreferences(root.name)
+            root.deleteRecursively()
+        }
+    }
 }
