@@ -9,6 +9,10 @@ import java.security.MessageDigest
 internal fun cacheId(key: String) = MessageDigest.getInstance("SHA-256")
     .digest(key.toByteArray()).joinToString("") { "%02x".format(it) }
 
+/** True for a [cacheId] folder or file stem: 64 lowercase hex digits. */
+internal fun isCacheId(name: String): Boolean =
+    name.length == 64 && name.all { it in '0'..'9' || it in 'a'..'f' }
+
 internal fun File.publishText(text: String) {
     val tmp = File.createTempFile("save-", ".tmp", parentFile)
     try {
