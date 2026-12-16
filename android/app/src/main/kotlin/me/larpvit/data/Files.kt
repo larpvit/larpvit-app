@@ -55,7 +55,6 @@ class FileStore(private val context: Context) {
         }
     }
 
-
     // Saved files predate hashed paths. Adopt them only when the stored key matches.
     private fun migrate(folder: File): File {
         val key = File(folder, KEY).takeIf { it.isFile }?.readText() ?: return folder
