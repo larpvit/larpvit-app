@@ -1,15 +1,10 @@
-## Accepted issue
+## Scope
 
-Link the issue and the maintainer response agreeing to the scope.
-
-## Problem and fix
-
-Describe one user-visible problem and why this change fixes it.
+Link the maintainer's approval for this change. Who benefits and how?
 
 ## Verification
 
-Include the failing case, exact commands and results, and any checks you could not run. Use synthetic data only.
+Show the failing case or before and after. Include relevant test commands, results and any gaps. Use synthetic data only.
 
-- [ ] I reviewed the full diff and kept unrelated changes out.
-- [ ] I checked for private data, credentials and generated artifacts.
-- [ ] I disclosed substantial AI assistance and described my own verification.
+- [ ] I reviewed the full diff, removed private data and verified the change myself.
+- [ ] I disclosed any substantial AI assistance.

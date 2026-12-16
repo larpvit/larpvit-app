@@ -1,17 +1,17 @@
 # Contributing to larpVIT
 
-## Reporting a problem
+We welcome useful features, UX improvements and reproducible bug fixes. Explain who benefits and what changes for them.
 
-Search open and closed issues and pull requests first. If the problem is already reported, add new evidence there. Use the [issue forms](https://github.com/larpvit/larpvit-app/issues/new/choose) for one reproducible problem at a time.
+## Reporting problems
 
-- Tell us which release, device and campus you used, what you did, what you expected and what happened. Intermittent failures are welcome. Describe how often you see them.
-- A first-hand report is enough. Screenshots and code are optional. Remove student details and never post logs, backups, OTPs or VTOP pages.
-- For findings from reading code, include a minimal reproducer or failing test with synthetic data and the revision you checked. Explain the effect on a user. A list of file locations, lint warnings or speculative improvements alone is insufficient.
-- [Report security issues privately](https://github.com/larpvit/larpvit-app/security/advisories/new). Do not test against live accounts or services.
-- For a series of findings, send the highest-impact example first and wait for a maintainer response before submitting more. Do not split an audit into a burst of tickets.
+- Search open and closed threads first. Add new evidence there. For a new problem, use an [issue form](https://github.com/larpvit/larpvit-app/issues/new/choose). Start with your highest-impact report and wait for triage before sending more.
+- Include your release, device, campus, steps and expected vs. actual behavior. For intermittent bugs, estimate frequency. For code findings, include the revision and a minimal reproducer or failing test.
+- Remove personal details. Never post logs, backups, OTPs or VTOP pages. [Report security issues privately](https://github.com/larpvit/larpvit-app/security/advisories/new). Use synthetic data and avoid live accounts and services.
 
-## Sending changes
+## Pull requests
 
-Wait for a maintainer to accept the scope on the issue before opening a PR. Keep one fix per PR. Include a regression test where practical, the commands you ran, their results, and anything you could not test. For UI work, use sample data and describe the before and after. See the [Android setup](android/README.md).
+- Get maintainer approval for one specific change before opening a PR. Closed issues require fresh approval.
+- Propose preventive work or refactors only with a demonstrated problem or measurable benefit. We may close speculative, bulk or unapproved submissions without review.
+- Run relevant tests and share commands and results. Show before and after for UI changes. Disclose substantial AI use and verify every change yourself.
 
-AI assistance is allowed. Disclose substantial use, review every change yourself and say what you verified. You are responsible for the submission. Automated bulk reports, duplicate PRs and unverified generated patches may be closed without review. A maintainer may ask for missing evidence or close a report until it is available. Add new evidence to the original thread.
+[Android setup](android/README.md)
