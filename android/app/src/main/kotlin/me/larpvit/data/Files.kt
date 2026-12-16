@@ -40,6 +40,22 @@ class FileStore(private val context: Context) {
 
     private fun folderName(key: String) = cacheId(key)
 
+    init {
+        // Folders named before previews used a SHA-256 cacheId are
+        // orphans: nothing looks them up now, so clear them instead of
+        // letting the size trim reach them eventually. Saved files are
+        // separate and migrate in scan() above.
+        previews.listFiles()?.forEach {
+            if (it.isDirectory && !isCacheId(it.name)) it.deleteRecursively()
+        }
+        // A .part- file is a download that never finished; it only
+        // inflates the storage total until cleared here.
+        root.listFiles()?.forEach {
+            if (it.isFile && it.name.contains(".part-")) it.delete()
+        }
+    }
+
+
     // Saved files predate hashed paths. Adopt them only when the stored key matches.
     private fun migrate(folder: File): File {
         val key = File(folder, KEY).takeIf { it.isFile }?.readText() ?: return folder
