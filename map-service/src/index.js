@@ -54,6 +54,9 @@ async function submit(req,env,url){
 }
 async function route(req,env){
   const u=new URL(req.url),p=u.pathname
+  // Older apps put the pin in the fragment. Browsers carry it across this redirect.
+  if(p==='/' && u.hostname==='larpvit-map.sirmedrid.workers.dev' && ['GET','HEAD'].includes(req.method))
+    return Response.redirect('https://map.larpvit.me/'+u.search,302)
   if(req.method!=='GET' && req.headers.get('Origin')!==u.origin)return error(403,'Origin mismatch')
   if(p.startsWith('/admin/reports')){
     if(!(await admin(req,env,u)))return error(403,'Access required')

@@ -10,6 +10,6 @@ if(process.argv.includes('--init')){
 }else{
  const key=await importJWK(JSON.parse(fs.readFileSync(name)),'ES256')
  const token=await new SignJWT({}).setProtectedHeader({alg:'ES256'}).setSubject('reviewer').setAudience('larpvit-map').setIssuedAt().setExpirationTime('15m').sign(key)
- const url='https://larpvit-map.sirmedrid.workers.dev/admin/#'+token
+ const url='https://map.larpvit.me/admin/#'+token
  execFileSync('rundll32.exe',['url.dll,FileProtocolHandler',url])
 }

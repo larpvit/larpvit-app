@@ -21,7 +21,7 @@ internal class ChennaiUpdates(private val context: Context) {
     private val root = File(context.noBackupFilesDir, "chennai-preview")
     private val pointer = AtomicFile(File(root, "active"))
     private val names = listOf("campus.json", "geo.json", "structures.bin")
-    private val origin = "https://larpvit-map.sirmedrid.workers.dev/maps/chennai/native/"
+    private val origin = "https://map.larpvit.me/maps/chennai/native/"
     private fun fetch(path: String, limit: Int): ByteArray {
         val c = URL(origin + path).openConnection() as HttpsURLConnection
         try {

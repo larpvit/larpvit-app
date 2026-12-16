@@ -10,10 +10,10 @@ function shape(tag,attrs){
 }
 const point=([x,y])=>[(x-80.1507)*108560,(12.8476-y)*110630]
 const byId=new Map(pois.map(p=>[p.id,p]))
-for(const [key,fill,stroke,width] of [['boundary','#faf8ec','#a9bcae',2],['green','#b4d9af','#87b390',1],['water','#90cdda','#67a7b6',1],['roads','none','#d1ccc2',7],['paths','none','#b09d84',3],['buildings','#a7b0be','#606e81',1.6]]){
+for(const [key,fill,stroke,width] of [['boundary','#1e1e20','#444348',1.5],['green','#304537','#527055',1],['water','#264550','#42707a',1],['roads','none','#414043',6],['paths','none','#625b51',2],['buildings','#514e5a','#ffffff38',1]]){
  for(const {properties:p,geometry:g} of geo[key].features){
   const line=g.type==='LineString'
-  const color=key==='buildings'?({academic:'#e49778',admin:'#e49778',hostel:'#99b0da',canteen:'#dfb06c'}[p.cat]||fill):fill
+  const color=key==='buildings'?({academic:'#96564b',admin:'#96564b',hostel:'#415e81',canteen:'#896236'}[p.cat]||fill):fill
   const el=shape(line?'polyline':'polygon',{points:(line?g.coordinates:g.coordinates[0]).map(point).join(' '),fill:color,stroke,'stroke-width':width,'stroke-linejoin':'round'})
   if(byId.has(p.surveyId))el.dataset.id=p.surveyId
  }
@@ -24,12 +24,12 @@ for(const p of pois){
  const [x,y]=point([p.lon,p.lat])
  const label=shape('text',{x,y:y+6+(title==='MH E'?-18:title==='MH D'?12:0),'font-size':21});label.textContent=title;label.dataset.place=p.id
 }
-const dot=shape('circle',{cx:0,cy:0,r:12,fill:'#b42d23',stroke:'white','stroke-width':4,'pointer-events':'none',visibility:'hidden'})
+const dot=shape('circle',{cx:0,cy:0,r:12,fill:'#ed463a',stroke:'#fff4df','stroke-width':4,'pointer-events':'none',visibility:'hidden'})
 let pin,view,drag,widget,busy=false
 function draw(){
  svg.setAttribute('viewBox',view.join(' '))
  const scale=Math.min(svg.clientWidth/view[2],svg.clientHeight/view[3])||1
- const size=Math.min(21,Math.max(12,scale*21))/scale
+ const size=Math.min(16,Math.max(11,scale*18))/scale
  const placed=[]
  for(const el of svg.querySelectorAll('text')){
    el.setAttribute('font-size',size)
@@ -70,6 +70,7 @@ svg.onpointerup=e=>{
 function screen(id){
  for(const k of ['pick','report','done'])$(k).hidden=k!==id
  document.querySelector('main').classList.toggle('edit',id==='report');aside.scrollTop=0
+ for(const el of svg.querySelectorAll('polygon[data-id]'))el.classList.toggle('selected',id==='report'&&el.dataset.id===pin?.id)
 }
 function select(p){
  pin=p;const [x,y]=point([p.lon,p.lat])
@@ -90,13 +91,13 @@ function list(){
  $('places').replaceChildren()
  for(const p of [...pois].sort((a,b)=>Number(!!b.aliases.length)-Number(!!a.aliases.length)||a.name.localeCompare(b.name))){
  if(![p.name,...p.aliases].join(' ').toLowerCase().includes(q))continue
- const btn=document.createElement('button');btn.textContent=display(p);btn.onclick=()=>select(p);$('places').append(btn)
+ const btn=document.createElement('button');btn.textContent=display(p);btn.dataset.category=p.cat;btn.onclick=()=>select(p);$('places').append(btn)
  }
  if(!$('places').children.length)$('places').textContent='No matches. Tap the map to add a missing place.'
 }
 list();$('search').oninput=list
 $('back').onclick=$('again').onclick=()=>{if(!busy){screen('pick');dot.setAttribute('visibility','hidden');form.reset();reset();$('error').textContent=''}}
-function verify(){widget=window.turnstile.render('#verify',{sitekey:config.site,action:'report',size:'flexible'})}
+function verify(){widget=window.turnstile.render('#verify',{sitekey:config.site,action:'report',size:'flexible',theme:'dark'})}
 if(!config.local&&config.site){
  const script=document.createElement('script');script.src='https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit'
  script.onload=()=>{if(!form.hidden)verify()};script.onerror=()=>$('error').textContent='Verification could not load. Refresh to try again.'

@@ -1,6 +1,6 @@
 # larpVIT campus corrections
 
-[Chennai preview](https://larpvit-map.sirmedrid.workers.dev/) • [version manifest](https://larpvit-map.sirmedrid.workers.dev/maps/chennai/manifest.json)
+[Chennai preview](https://map.larpvit.me/) • [version manifest](https://map.larpvit.me/maps/chennai/manifest.json)
 
 The Android and desktop previews open the correction form in a browser using a selected map pin. Reports stay separate from VTOP. No user account or location permission is needed. Public map files are served as Worker assets. D1 holds reports and R2 holds private images. Nothing here edits the Vellore map.
 

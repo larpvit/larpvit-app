@@ -129,7 +129,7 @@ For releases, link to the exact source revision and include the build scripts an
 
 ## Report a problem
 
-[Timetable or sync problem](https://github.com/larpvit/larpvit-app/issues/new?template=01-timetable.yml) · [Other app bug](https://github.com/larpvit/larpvit-app/issues/new?template=02-bug.yml) · [Chennai map correction](https://larpvit-map.sirmedrid.workers.dev/)
+[Timetable or sync problem](https://github.com/larpvit/larpvit-app/issues/new?template=01-timetable.yml) · [Other app bug](https://github.com/larpvit/larpvit-app/issues/new?template=02-bug.yml) · [Chennai map correction](https://map.larpvit.me/)
 
 Read the [contribution rules](CONTRIBUTING.md) before filing an issue or opening a PR. Send one reproducible problem and wait for triage before submitting a series.
 

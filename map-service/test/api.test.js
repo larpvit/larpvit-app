@@ -7,6 +7,15 @@ import fs from 'node:fs'
 import {NodeIO} from '@gltf-transform/core'
 const r={campus:'chennai',version:'1',lat:12.843,lon:80.156,kind:'path',detail:'Synthetic test correction'}
 const origin='https://map.example.org'
+test('legacy report links redirect while installed apps still fetch native maps directly',async()=>{
+ const legacy='https://larpvit-map.sirmedrid.workers.dev'
+ const res=await worker.fetch(new Request(legacy+'/?v=3'),{})
+ assert.equal(res.status,302)
+ assert.equal(res.headers.get('location'),'https://map.larpvit.me/?v=3')
+ const assets={ASSETS:{fetch:()=>new Response('asset')}}
+ for(const url of [legacy+'/maps/chennai/native/manifest.json','https://map.larpvit.me/'])
+  assert.equal(await (await worker.fetch(new Request(url),assets)).text(),'asset')
+})
 const request=(path,init={},env={})=>worker.fetch(new Request(origin+path,init),env)
 test('campus, description, ID and coordinates',()=>{
  assert.ok(valid(r))

@@ -2,7 +2,7 @@ import {SignJWT,importJWK} from 'jose'
 import fs from 'node:fs'
 import assert from 'node:assert/strict'
 import {createHash,createPublicKey,verify} from 'node:crypto'
-const origin='https://larpvit-map.sirmedrid.workers.dev'
+const origin='https://map.larpvit.me'
 async function check(path,expected=200,init={}){
  const res=await fetch(origin+path,init)
  console.log(path,res.status)

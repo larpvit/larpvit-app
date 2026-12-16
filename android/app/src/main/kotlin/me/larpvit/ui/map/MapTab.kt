@@ -796,7 +796,7 @@ private fun MapScreen(scene: Scene, snapshot: Snapshot, onBack: (() -> Unit)?, d
                     InkText("Open this pin in your browser to describe the issue or add a photo. Your timetable and live location stay on this device.")
                     InkButton("Open report form", {
                         reportPin = null
-                        context.openResource("https://larpvit-map.sirmedrid.workers.dev/#pin=$lat,$lon&v=${data.version}")
+                        context.openResource("https://map.larpvit.me/#pin=$lat,$lon&v=${data.version}")
                     }, fillWidth = true, accent = true)
                     InkButton("Cancel", { reportPin = null }, fillWidth = true, quiet = true)
                 }

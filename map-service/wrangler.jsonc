@@ -1,6 +1,7 @@
 {
  "name":"larpvit-map","main":"src/index.js","compatibility_date":"2026-10-01",
  "workers_dev":true,"preview_urls":false,
+ "routes":[{"pattern":"map.larpvit.me","custom_domain":true}],
  "assets":{"directory":"public","binding":"ASSETS","run_worker_first":true},
  "d1_databases":[{"binding":"DB","database_name":"larpvit-reports","database_id":"876c5414-f2ac-415a-9336-f050482282dd"}],
  "r2_buckets":[{"binding":"PHOTOS","bucket_name":"larpvit-private-reports"}],

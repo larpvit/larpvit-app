@@ -1165,7 +1165,7 @@ function mapScreen(map, s, args, ui) {
       h("div.row", { style: { marginTop: "9px" } }, map.chennai ? button("Report correction ↗", () => {
         const point = p.poi || p;
         const pin = map.fromY(point.y).toFixed(6) + "," + map.fromX(point.x).toFixed(6);
-        api("open_link", {url:"https://larpvit-map.sirmedrid.workers.dev/#pin="+pin+"&v=3"});
+        api("open_link", {url:"https://map.larpvit.me/#pin="+pin+"&v=3"});
       }, "solid") : button("Route here", () => { routing = { to: p, from: null }; route = null; drawCards(); }, "solid")));
   }
 

@@ -4,5 +4,5 @@ contact_links:
     url: https://github.com/larpvit/larpvit-app/security/advisories/new
     about: Share security concerns directly with maintainers.
   - name: Correct the Chennai campus map
-    url: https://larpvit-map.sirmedrid.workers.dev/
+    url: https://map.larpvit.me/
     about: Report a missing place, incorrect name or misplaced pin.
