@@ -686,6 +686,40 @@ fn make_tray(handle: &tauri::AppHandle) -> tauri::Result<()> {
     Ok(())
 }
 
+/// Folder name for a preview: the SHA-256 of its key, hex encoded.
+/// Keys that differ only in punctuation, or collide under a weaker
+/// hash, still get different folders, and the name stays short.
+fn preview_folder_name(key: &str) -> String {
+    use sha2::{Digest, Sha256};
+    format!("{:x}", Sha256::digest(key.as_bytes()))
+}
+
+/// True for a folder named by [preview_folder_name]: 64 lowercase
+/// hex digits. Anything else predates the hashed naming.
+fn is_preview_folder_name(name: &str) -> bool {
+    name.len() == 64
+        && name
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+}
+
+/// Clear preview folders named before the SHA-256 naming. Nothing
+/// looks them up now, so they would only sit there until the size
+/// trim reached them; saved files live elsewhere and are untouched.
+fn sweep_old_previews(root: &std::path::Path) {
+    let Ok(entries) = std::fs::read_dir(root) else { return };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let hashed = path
+            .file_name()
+            .and_then(|n| n.to_str())
+            .is_some_and(is_preview_folder_name);
+        if path.is_dir() && !hashed {
+            let _ = std::fs::remove_dir_all(&path);
+        }
+    }
+}
+
 fn trim_previews(root: &std::path::Path, active: &std::path::Path) {
     let mut files = Vec::new();
     let mut bytes = 0u64;
@@ -752,9 +786,8 @@ fn finished_file(folder: &std::path::Path) -> Option<PathBuf> {
 /// copy in Downloads/larpVIT.
 #[tauri::command]
 async fn fetch_file(app: State<'_, App>, kind: String, args: BTreeMap<String, String>, key: String, save: bool) -> Out<Value> {
-    use sha2::{Digest, Sha256};
     let mut v = app.vtop.lock().await;
-    let folder = app.store.previews().join(format!("{:x}", Sha256::digest(key.as_bytes())));
+    let folder = app.store.previews().join(preview_folder_name(&key));
     let path = match finished_file(&folder) {
         Some(p) => p,
         None => {
@@ -949,6 +982,7 @@ pub fn run() {
             let dir = tauri_app.path().app_data_dir()?;
             let cache = tauri_app.path().app_cache_dir()?;
             let store = Store::new(dir, cache);
+            sweep_old_previews(store.previews());
             let mut v = Vtop::new(MODEL.and_then(Solver::parse), campus(&store.campus()).1);
             v.otp_wait = store.read(OTP_WAIT).as_deref() == Some("1");
             if let Some((u, p)) = store.credentials() {
@@ -990,6 +1024,7 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     use super::finished_file;
+    use super::{is_preview_folder_name, preview_folder_name, sweep_old_previews};
 
     #[test]
     fn only_a_complete_file_counts_as_fetched() {
@@ -1003,6 +1038,42 @@ mod tests {
         std::fs::write(dir.join("notes.pdf"), b"PDFDATA").unwrap();
         assert_eq!(finished_file(&dir), Some(dir.join("notes.pdf")));
         std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn preview_folder_names_are_hashed() {
+        // Punctuation-only differences and hashCode-style collisions
+        // ("Aa"/"BB") must not share a folder.
+        assert_ne!(preview_folder_name("a/b"), preview_folder_name("a:b"));
+        assert_ne!(preview_folder_name("Aa"), preview_folder_name("BB"));
+        assert_eq!(preview_folder_name("CSE101"), preview_folder_name("CSE101"));
+        assert_eq!(preview_folder_name(&"x".repeat(500)).len(), 64);
+        assert!(is_preview_folder_name(&preview_folder_name("CSE101")));
+        assert!(!is_preview_folder_name("CSE101"));
+        assert!(!is_preview_folder_name(&"A".repeat(64)));
+        assert!(!is_preview_folder_name(&"a".repeat(63)));
+        assert!(!is_preview_folder_name(""));
+    }
+
+    #[test]
+    fn sweep_clears_only_old_preview_folders() {
+        let root = std::env::temp_dir()
+            .join(format!("larpvit-sweep-test-{}", std::process::id()));
+        let hashed = root.join(preview_folder_name("CSE101"));
+        let old = root.join("CSE101");
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&hashed).unwrap();
+        std::fs::create_dir_all(&old).unwrap();
+        std::fs::write(hashed.join("notes.pdf"), b"hashed").unwrap();
+        std::fs::write(old.join("notes.pdf"), b"old").unwrap();
+        std::fs::write(root.join("loose.txt"), b"loose").unwrap();
+
+        sweep_old_previews(&root);
+
+        assert!(hashed.join("notes.pdf").exists());
+        assert!(!old.exists());
+        assert!(root.join("loose.txt").exists());
+        let _ = std::fs::remove_dir_all(&root);
     }
 }
 
