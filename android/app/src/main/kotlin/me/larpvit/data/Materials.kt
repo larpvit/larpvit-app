@@ -101,7 +101,16 @@ class MaterialsStore(private val context: Context, private val repo: Repo, val f
 
     private fun loadAll(): Map<String, CachedCourse> =
         dir.listFiles().orEmpty().filter { it.extension == "enc" }.sortedBy { it.lastModified() }.mapNotNull { f ->
-            runCatching { Vault.decrypt(f.readText())?.let { CacheJson.decodeFromString(CachedCourse.serializer(), it) } }.getOrNull()
+            val cached = runCatching { Vault.decrypt(f.readText())?.let { CacheJson.decodeFromString(CachedCourse.serializer(), it) } }.getOrNull() ?: return@mapNotNull null
+            // Files named before the SHA-256 cacheId (the old hashCode
+            // name) are orphaned: nothing looks them up, so decrypting
+            // them on every launch is waste. Move each one to its
+            // hashed name, or drop it if that copy already exists.
+            val target = fileFor(cached.course.key)
+            if (f.name != target.name) {
+                if (target.exists()) f.delete() else f.renameTo(target)
+            }
+            cached
         }.associateBy { it.course.key }
 
     /** Fetches [course]'s page unless it's under six hours old (or [force]). */
