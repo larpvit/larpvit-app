@@ -1,5 +1,6 @@
 package me.larpvit.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
@@ -120,6 +121,7 @@ internal fun NotesPane(state: UiState, snapshot: Snapshot, only: String? = null,
     val selected = remember { mutableStateListOf<String>() }
     var selecting by rememberSaveable { mutableStateOf(false) }
     var sharing by remember { mutableStateOf(false) }
+    BackHandler(enabled = selecting) { selecting = false; selected.clear() }
 
     if (only == null && all.isEmpty()) {
         val now = java.time.LocalDateTime.now()
@@ -215,6 +217,11 @@ internal fun NotesPane(state: UiState, snapshot: Snapshot, only: String? = null,
                             if (k.key in selected) selected.remove(k.key) else selected.add(k.key)
                         } else nav.go(Route.ClassPage(k.course, k.date, k.start))
                     },
+                    // Hold any class to start picking, with that one picked.
+                    onHold = {
+                        selecting = true
+                        if (k.key !in selected) selected.add(k.key)
+                    },
                 )
             }
         }
@@ -283,13 +290,18 @@ internal fun SmallChip(text: String, on: Boolean, description: String? = null, o
 }
 
 @Composable
-private fun KeptRow(k: Kept, state: UiState, snapshot: Snapshot, showCourse: Boolean, selecting: Boolean, checked: Boolean, onClick: () -> Unit) {
+private fun KeptRow(k: Kept, state: UiState, snapshot: Snapshot, showCourse: Boolean, selecting: Boolean, checked: Boolean, onClick: () -> Unit, onHold: () -> Unit) {
     val inks = LocalInks.current
     val open = k.points.filter { !it.done }
     val top = (open.firstOrNull { it.remindAt != null } ?: open.firstOrNull { it.pinned } ?: open.firstOrNull() ?: k.points.firstOrNull())
     val title = top?.text ?: k.files.firstOrNull()?.name?.substringBeforeLast('.') ?: ""
     val more = k.points.size - (if (top != null) 1 else 0)
-    RuledRow(onClick = onClick, padding = 12.dp, description = "${snapshot.courseTitle(k.course)}, ${k.day.format(DayLong)}. $title") {
+    RuledRow(
+        Modifier.then(if (checked) Modifier.background(inks.a.copy(alpha = 0.12f)) else Modifier),
+        onClick = onClick, onLongClick = onHold, padding = 12.dp,
+        description = (if (selecting) (if (checked) "Selected. " else "Not selected. ") else "") +
+            "${snapshot.courseTitle(k.course)}, ${k.day.format(DayLong)}. $title",
+    ) {
         if (selecting) CheckBox(checked)
         Column(Modifier.width(38.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Mono(k.day.dayOfWeek.name.take(2).lowercase().replaceFirstChar { it.uppercase() })

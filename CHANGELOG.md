@@ -2,6 +2,14 @@
 
 Downloads are on the [releases page](https://github.com/larpvit/larpvit-app/releases). larpVIT updates itself after the first install.
 
+## 0.13.0 — 2026-12-18
+
+- **Android Home** prints Ongoing Classes and Upcoming Reminders at one size, however long the name. Classes get a course-colored band, the skippable count as a stamp and a bar that fills while the class is on. Reminders are tear-off tickets with the date on the stub, in red when due today or tomorrow.
+- **Notes** let you hold a point, photo or file to select it, then tap to pick more. Share the selection as one PDF, the files as they are or text, straight to WhatsApp or any app. Photos go out as images. Remove the selection at once, or rename a single file from the bar. Hold a class in Study › Notes to start selecting there too.
+- **Reliability** fixes from 0.12 follow-ups: exam attendance estimates are bounded and count lab skips conservatively, failed note saves and unreadable PDFs are handled, interrupted restores recover, and cached materials and notifications no longer collide. Timetable, course and event data are checked more strictly.
+- **Campus reports** move to [map.larpvit.me](https://map.larpvit.me/) and match the app's look.
+- **Desktop** clears account state and the PIN on sign-out, isolates scans, redacts diagnostic form inputs and limits cache growth.
+
 ## 0.12.0 — 2026-12-15
 
 - **Android Home** adds Ongoing Classes and Upcoming Reminders below Pinned. Swipe through classes, assignments and note alerts. Move or hide either row in Edit Home.

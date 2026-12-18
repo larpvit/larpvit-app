@@ -76,13 +76,16 @@ suspend fun shareMeetings(context: Context, store: PointsStore, meetings: List<C
     val send = when (as_) {
         ShareAs.Text -> Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text)
         ShareAs.Files -> {
-            val uris = ArrayList(meetings.flatMap { it.files }.map { uriOf(context, store.fileOf(it)) })
+            val files = meetings.flatMap { it.files }
+            val uris = ArrayList(files.map { uriOf(context, store.fileOf(it)) })
             if (uris.isEmpty()) {
                 Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text)
             } else {
-                Intent(Intent.ACTION_SEND_MULTIPLE).setType("*/*")
+                // Only photos goes out as image/*, so chat apps offer to send them as photos.
+                Intent(Intent.ACTION_SEND_MULTIPLE).setType(sharedType(files.map { it.mime }))
                     .putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris)
-                    .putExtra(Intent.EXTRA_TEXT, text)
+                    // Points ride along as the caption; files alone go without one.
+                    .also { i -> if (meetings.any { it.points.isNotEmpty() }) i.putExtra(Intent.EXTRA_TEXT, text) }
                     .also { i -> i.clipData = ClipData.newRawUri(null, uris[0]).apply { uris.drop(1).forEach { addItem(ClipData.Item(it)) } } }
             }
         }
@@ -106,6 +109,15 @@ suspend fun shareMeetings(context: Context, store: PointsStore, meetings: List<C
     }.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
     runCatching { context.startActivity(Intent.createChooser(send, title).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
     return true
+}
+
+// The narrowest type covering every file: one exact type, a whole family such as any image,
+// or anything at all for a mix.
+internal fun sharedType(mimes: List<String>): String {
+    val types = mimes.map { it.ifBlank { "*/*" }.lowercase() }.distinct()
+    if (types.size == 1) return types[0]
+    val families = types.map { it.substringBefore('/') }.distinct()
+    return if (families.size == 1 && families[0] != "*") families[0] + "/*" else "*/*"
 }
 
 private fun safeName(s: String) = s.replace(Regex("""[\\/:*?"<>|]"""), "-").trim().ifEmpty { "Points" }

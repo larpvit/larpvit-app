@@ -212,6 +212,8 @@ fun Words(
     color: Color = Color.Unspecified,
     maxLines: Int = Int.MAX_VALUE,
     align: TextAlign = TextAlign.Start,
+    /** Lines kept even when the words are shorter, so tiles side by side stay one height. */
+    minLines: Int = 1,
 ) {
     val ink = if (color == Color.Unspecified) contentInk().text else color
     BasicText(
@@ -221,7 +223,7 @@ fun Words(
             fontWeight = when { bold -> androidx.compose.ui.text.font.FontWeight.Bold; medium -> androidx.compose.ui.text.font.FontWeight.Medium; else -> null },
             lineHeight = if (size <= 13.sp) (size.value * 1.35f).sp else (size.value * 1.4f).sp,
         ),
-        maxLines = maxLines, overflow = TextOverflow.Ellipsis,
+        maxLines = maxLines, overflow = TextOverflow.Ellipsis, minLines = minLines.coerceAtMost(maxLines),
     )
 }
 

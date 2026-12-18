@@ -7,6 +7,7 @@ import android.app.TimePickerDialog
 import android.graphics.BitmapFactory
 import android.net.Uri
 import android.view.WindowManager
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -49,6 +50,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -205,6 +207,21 @@ internal fun ClassPageScreen(route: Route.ClassPage) {
     var editing by remember { mutableStateOf<Point?>(null) }
     var reminding by remember { mutableStateOf<Point?>(null) }
     var sharing by remember { mutableStateOf(false) }
+    var renaming by remember { mutableStateOf<Attachment?>(null) }
+
+    // Hold a point or a file to start picking; while anything is picked, a tap picks or drops.
+    val picked = remember { mutableStateListOf<String>() }
+    val selecting = picked.isNotEmpty()
+    fun pick(id: String) { if (id in picked) picked.remove(id) else picked.add(id) }
+    // Another class, or a picked thing removed elsewhere: let go of what's no longer here.
+    LaunchedEffect(date, start) { picked.clear() }
+    LaunchedEffect(points, files) {
+        val here = (points.map { it.id } + files.map { it.id }).toSet()
+        picked.retainAll { it in here }
+    }
+    BackHandler(enabled = selecting) { picked.clear() }
+    val pickedPoints = points.filter { it.id in picked }
+    val pickedFiles = files.filter { it.id in picked }
 
     fun trash(ids: List<String>, what: String) {
         repo.points.trash(ids)
@@ -262,7 +279,23 @@ internal fun ClassPageScreen(route: Route.ClassPage) {
                 .padding(horizontal = Gutter)
                 .padding(top = 8.dp, bottom = 16.dp),
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            if (selecting) {
+                SelectionBar(
+                    count = picked.size,
+                    onClose = { picked.clear() },
+                    onAll = {
+                        picked.clear()
+                        picked.addAll(ordered.map { it.id } + files.map { it.id })
+                    },
+                    onRename = pickedFiles.singleOrNull()?.takeIf { pickedPoints.isEmpty() }?.let { a -> { renaming = a } },
+                    onShare = { sharing = true },
+                    onRemove = {
+                        val ids = picked.toList()
+                        picked.clear()
+                        trash(ids, if (ids.size == 1) "1 item removed" else "${ids.size} items removed")
+                    },
+                )
+            } else Row(verticalAlignment = Alignment.CenterVertically) {
                 BackButton { nav.back() }
                 Spacer(Modifier.weight(1f))
                 val spot = remember(slot?.course?.venue) { slot?.course?.venue?.let { repo.indoor.find(it) } }
@@ -332,16 +365,25 @@ internal fun ClassPageScreen(route: Route.ClassPage) {
                     PointRow(
                         p,
                         onTick = { repo.points.tick(p, !p.done); haptics.tick() },
-                        onOpen = { editing = p },
+                        onOpen = { if (selecting) pick(p.id) else editing = p },
+                        selecting = selecting,
+                        checked = p.id in picked,
+                        onHold = { pick(p.id) },
                     )
                 }
             }
 
             if (files.isNotEmpty()) {
                 Spacer(Modifier.height(14.dp))
-                AttachmentGrid(files, onOpen = { a ->
-                    if (!openAttachment(context, repo.points, a)) haptics.reject()
-                }, onDelete = { a -> trash(listOf(a.id), if (a.image) "Photo removed" else "File removed") })
+                AttachmentGrid(
+                    files,
+                    picked = picked,
+                    onOpen = { a ->
+                        if (selecting) pick(a.id)
+                        else if (!openAttachment(context, repo.points, a)) haptics.reject()
+                    },
+                    onHold = { a -> pick(a.id) },
+                )
             }
             if (points.isEmpty() && files.isEmpty()) {
                 Spacer(Modifier.height(18.dp))
@@ -389,13 +431,41 @@ internal fun ClassPageScreen(route: Route.ClassPage) {
             },
         )
     }
+    renaming?.let { file ->
+        RenameSheet(file, onDismiss = { renaming = null }, onRemove = {
+            renaming = null
+            picked.remove(file.id)
+            trash(listOf(file.id), if (file.image) "Photo removed" else "File removed")
+        }, onRenamed = { renaming = null; picked.clear() })
+    }
     if (sharing) {
-        ShareSheet(onDismiss = { sharing = false }) { how ->
+        // What's picked, if anything; else the whole class. Only files picked: send them as they are.
+        val sendPoints = if (selecting) pickedPoints else points
+        val sendFiles = if (selecting) pickedFiles else files
+        ShareSheet(
+            onDismiss = { sharing = false },
+            initial = if (sendPoints.isEmpty() && sendFiles.isNotEmpty()) ShareAs.Files else ShareAs.Pdf,
+            count = if (selecting) picked.size else null,
+        ) { how ->
             sharing = false
             scope.launch {
-                shareMeetings(context, repo.points, listOf(ClassMeeting(route.code, name, date, start, points, files)), how, "$name ${day.format(DayLong)}")
+                shareMeetings(context, repo.points, listOf(ClassMeeting(route.code, name, date, start, sendPoints, sendFiles)), how, "$name ${day.format(DayLong)}")
+                picked.clear()
             }
         }
+    }
+}
+
+/** Over a class page while things are picked: how many, and what to do with them. */
+@Composable
+private fun SelectionBar(count: Int, onClose: () -> Unit, onAll: () -> Unit, onRename: (() -> Unit)?, onShare: () -> Unit, onRemove: () -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        IconBox(RisoIcon.Close, "Cancel selection", onClose)
+        Figure("$count selected", 22.sp, Modifier.weight(1f))
+        Box(Modifier.combinedClickableSafe(onAll).padding(8.dp)) { Mono("All") }
+        if (onRename != null) IconBox(RisoIcon.Pencil, "Rename", onRename)
+        IconBox(RisoIcon.Trash, "Remove selected", onRemove)
+        IconBox(RisoIcon.Share, "Share selected", onShare, fill = LocalInks.current.a, tint = LocalInks.current.on)
     }
 }
 
@@ -434,23 +504,43 @@ private fun AddPoint(focus: Boolean = false, onAdd: (String, Boolean) -> Unit) {
     }
 }
 
-/** A point: the tick, its words, and a chip for its bell or its pin. Done ones go grey and struck through. */
+/**
+ * A point: the tick, its words, and a chip for its bell or its pin. Done ones go grey and
+ * struck through. Hold one to start picking ([onHold]); while [selecting], a box stands in
+ * for the tick and a picked row is washed in the accent.
+ */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-internal fun PointRow(p: Point, onTick: () -> Unit, onOpen: () -> Unit, modifier: Modifier = Modifier) {
+internal fun PointRow(
+    p: Point,
+    onTick: () -> Unit,
+    onOpen: () -> Unit,
+    modifier: Modifier = Modifier,
+    selecting: Boolean = false,
+    checked: Boolean = false,
+    onHold: (() -> Unit)? = null,
+) {
     val inks = LocalInks.current
     val bell = p.remindAt?.let(::bellText)
     Row(
         modifier
             .fillMaxWidth()
-            .feltCombinedClickable(remember { MutableInteractionSource() }, indication = null, role = Role.Button, onClick = onOpen)
-            .drawBehind { drawRect(inks.rule, Offset(0f, size.height - 1.dp.toPx()), Size(size.width, 1.dp.toPx())) }
-            .padding(vertical = 12.dp),
+            .feltCombinedClickable(
+                remember { MutableInteractionSource() }, indication = null,
+                role = if (selecting) Role.Checkbox else Role.Button,
+                onLongClick = onHold, onLongClickLabel = "Select",
+                onClick = onOpen,
+            )
+            .then(if (checked) Modifier.background(inks.a.copy(alpha = 0.12f)) else Modifier)
+            .drawBehind { drawRect(if (checked) inks.a else inks.rule, Offset(0f, size.height - 1.dp.toPx()), Size(size.width, 1.dp.toPx())) }
+            .semantics { if (selecting) contentDescription = (if (checked) "Selected. " else "Not selected. ") + p.text }
+            .padding(vertical = 12.dp, horizontal = if (selecting) 6.dp else 0.dp),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
         verticalAlignment = Alignment.Top,
     ) {
+        if (selecting) Box(Modifier.padding(top = 1.dp)) { CheckBox(checked) }
         // 22 to see; Compose widens the touch to 48 around it.
-        Box(
+        else Box(
             Modifier
                 .padding(top = 1.dp)
                 .size(22.dp)
@@ -495,50 +585,73 @@ internal fun Chip(icon: RisoIcon, text: String, solid: Boolean) {
     }
 }
 
-/** Four to a row, square: photos as themselves, anything else by its type. Hold one to rename or remove it. */
-@OptIn(ExperimentalFoundationApi::class)
+/** Rename one attachment, or remove it. */
 @Composable
-internal fun AttachmentGrid(files: List<Attachment>, onOpen: (Attachment) -> Unit, onDelete: (Attachment) -> Unit) {
+internal fun RenameSheet(file: Attachment, onDismiss: () -> Unit, onRemove: () -> Unit, onRenamed: () -> Unit) {
     val repo = LocalRepo.current
     val inks = LocalInks.current
-    var editing by remember { mutableStateOf<Attachment?>(null) }
-    editing?.let { file ->
-        var stem by remember(file) { mutableStateOf(file.stem) }
-        var note by remember(file) { mutableStateOf<String?>(null) }
-        val name = file.renamed(stem)
-        PaperSheet({ editing = null }) {
-            Mono("Rename attachment")
-            Spacer(Modifier.height(10.dp))
-            BasicTextField(stem, { stem = it; note = null }, Modifier.fillMaxWidth().clip(TileShape)
-                .background(inks.raised).padding(12.dp).semantics { contentDescription = "File name" },
-                singleLine = true, textStyle = RisoType.body.copy(color = inks.text), cursorBrush = SolidColor(inks.a))
-            Spacer(Modifier.height(6.dp))
-            Mono(
-                note ?: name ?: "Enter a name up to 120 characters, without slashes or another extension",
-                maxLines = 2,
-            )
-            Spacer(Modifier.height(12.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                InkButton("Remove", { editing = null; onDelete(file) }, Modifier.weight(1f), quiet = true)
-                InkButton("Rename", {
-                    if (repo.points.rename(file, stem)) editing = null
-                    else note = "Couldn't rename it. It may have been removed."
-                },
-                    Modifier.weight(1f), enabled = name != null && name != file.name)
-            }
+    var stem by remember(file) { mutableStateOf(file.stem) }
+    var note by remember(file) { mutableStateOf<String?>(null) }
+    val name = file.renamed(stem)
+    PaperSheet(onDismiss) {
+        Mono("Rename attachment")
+        Spacer(Modifier.height(10.dp))
+        BasicTextField(stem, { stem = it; note = null }, Modifier.fillMaxWidth().clip(TileShape)
+            .background(inks.raised).padding(12.dp).semantics { contentDescription = "File name" },
+            singleLine = true, textStyle = RisoType.body.copy(color = inks.text), cursorBrush = SolidColor(inks.a))
+        Spacer(Modifier.height(6.dp))
+        Mono(
+            note ?: name ?: "Enter a name up to 120 characters, without slashes or another extension",
+            maxLines = 2,
+        )
+        Spacer(Modifier.height(12.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            InkButton("Remove", onRemove, Modifier.weight(1f), quiet = true)
+            InkButton("Rename", {
+                if (repo.points.rename(file, stem)) onRenamed()
+                else note = "Couldn't rename it. It may have been removed."
+            },
+                Modifier.weight(1f), enabled = name != null && name != file.name)
         }
     }
-    Mono("Hold to rename or remove", Modifier.padding(bottom = 6.dp))
+}
+
+/**
+ * Four to a row, square: photos as themselves, anything else by its type. Hold one to start
+ * picking ([onHold]); a picked one gets an accent frame and a tick in its corner.
+ */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+internal fun AttachmentGrid(files: List<Attachment>, picked: List<String>, onOpen: (Attachment) -> Unit, onHold: (Attachment) -> Unit) {
+    val inks = LocalInks.current
+    val selecting = picked.isNotEmpty()
+    Mono(if (selecting) "Tap to pick more" else "Hold to select, share or rename", Modifier.padding(bottom = 6.dp))
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         files.chunked(4).forEach { row ->
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 row.forEach { a ->
                     androidx.compose.runtime.key(a.id) {
+                        val on = a.id in picked
                         Column(Modifier.weight(1f)
                             .feltCombinedClickable(remember { MutableInteractionSource() }, indication = null,
-                                role = Role.Button, onLongClick = { editing = a }, onClick = { onOpen(a) })
-                            .semantics { contentDescription = a.name + ". Hold to rename or remove" }) {
-                            Thumb(a, Modifier.fillMaxWidth().aspectRatio(1f))
+                                role = if (selecting) Role.Checkbox else Role.Button,
+                                onLongClick = { onHold(a) }, onLongClickLabel = "Select", onClick = { onOpen(a) })
+                            .semantics {
+                                contentDescription = a.name + when {
+                                    on -> ". Selected"
+                                    selecting -> ". Not selected"
+                                    else -> ". Hold to select"
+                                }
+                            }) {
+                            Box {
+                                Thumb(a, Modifier.fillMaxWidth().aspectRatio(1f)
+                                    .then(if (on) Modifier.border(3.dp, inks.a, TileShape).padding(5.dp) else Modifier))
+                                if (selecting) Box(Modifier.align(Alignment.TopEnd).padding(4.dp)) {
+                                    if (on) CheckBox(true)
+                                    else Box(Modifier.size(20.dp).clip(RoundedCornerShape(2.dp)).background(inks.paper.copy(alpha = 0.7f))
+                                        .border(2.dp, inks.muted, RoundedCornerShape(2.dp)))
+                                }
+                            }
                             if (a.image) Mono(a.stem, Modifier.padding(top = 4.dp), maxLines = 2)
                         }
                     }
@@ -770,11 +883,11 @@ private fun RemindTile(label: String, value: String, accent: Boolean, enabled: B
 
 /** One PDF, the files as they are, or text: then the phone's own share sheet. */
 @Composable
-internal fun ShareSheet(onDismiss: () -> Unit, onShare: (ShareAs) -> Unit) {
+internal fun ShareSheet(onDismiss: () -> Unit, initial: ShareAs = ShareAs.Pdf, count: Int? = null, onShare: (ShareAs) -> Unit) {
     val inks = LocalInks.current
-    var how by rememberSaveable { mutableStateOf(ShareAs.Pdf) }
+    var how by rememberSaveable { mutableStateOf(initial) }
     PaperSheet(onDismiss) {
-        Mono("Share as")
+        Mono(if (count == null) "Share as" else "Share $count selected as")
         Spacer(Modifier.height(4.dp))
         ShareAs.entries.forEach { s ->
             me.larpvit.design.RuledRow(onClick = { how = s }, padding = 10.dp, description = "${s.title}. ${s.note}") {
