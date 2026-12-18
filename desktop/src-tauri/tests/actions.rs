@@ -229,8 +229,9 @@ async fn an_upload_then_its_emailed_code() {
     let at = body.find("filename=\"answer.pdf\"").unwrap();
     let before = form.fields.iter().take(form.file_at).all(|(k, _)| body[..at].contains(&format!("name=\"{k}\"")));
     assert!(before, "fields out of the page's order");
-    let UploadOutcome::NeedsOtp { fields, otp_field, .. } = outcome else { panic!("expected the OTP step, got {outcome:?}") };
-    let done = v.submit_upload_otp(&c, &fields, &otp_field, " 123456 ", "D1").await.unwrap();
+    let UploadOutcome::NeedsOtp { otp_field, .. } = outcome else { panic!("expected the OTP step, got {outcome:?}") };
+    // The client keeps the page's fields itself; the code only names the class and assignment.
+    let done = v.submit_upload_otp(&c, &form.class_id, " 123456 ", "D1").await.unwrap();
     assert!(matches!(done, UploadOutcome::Uploaded { .. }), "{done:?}");
     let body = last(&log, "doDAssignmentOtpUpload");
     assert!(body.contains(&format!("name=\"{otp_field}\"")) && body.contains("123456") && !body.contains(" 123456 "), "{body}");

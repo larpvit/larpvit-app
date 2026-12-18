@@ -65,8 +65,16 @@ fn run(parser: &str, html: &str) -> Value {
         "upload_form" => j(f::upload_form(html, "C1", "D1").unwrap()),
         "upload_outcome" => {
             // Android's sealed class dumps its fields only; the desktop's adds a kind for the screen.
-            let mut v = j(f::upload_outcome(html, "NONE", None, None));
-            v.as_object_mut().unwrap().remove("kind");
+            let out = f::upload_outcome(html, "NONE", None, None);
+            let mut v = j(&out);
+            let o = v.as_object_mut().unwrap();
+            o.remove("kind");
+            // The OTP page's own fields stay in Rust and never reach the screen, but they must
+            // still read as on Android.
+            if let f::UploadOutcome::NeedsOtp { fields, otp_field, .. } = &out {
+                o.insert("fields".into(), json!(fields));
+                o.insert("otpField".into(), json!(otp_field));
+            }
             v
         }
         other => panic!("no parser {other}"),
